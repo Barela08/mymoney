@@ -1,4 +1,5 @@
 import { AuthUser, AdminUserListItem } from '../types';
+import { reportApiHttpError } from './errorReporter';
 
 export interface UserProfileData {
   id: string;
@@ -146,6 +147,14 @@ async function request<T = any>(endpoint: string, options: RequestInit = {}): Pr
     const err = new Error(`Server returned non-JSON response (${res.status})`);
     (err as any).status = res.status;
     (err as any).isNonJson = true;
+    if (res.status >= 500) {
+      reportApiHttpError({
+        endpoint,
+        method: options.method || 'GET',
+        status: res.status,
+        message: err.message,
+      });
+    }
     throw err;
   }
 
@@ -176,6 +185,15 @@ async function request<T = any>(endpoint: string, options: RequestInit = {}): Pr
       );
     }
     const errorMsg = data?.message || data?.error || `Request failed with status ${res.status}`;
+    if (res.status >= 500) {
+      reportApiHttpError({
+        endpoint,
+        method: options.method || 'GET',
+        status: res.status,
+        message: errorMsg,
+        errorCode: data?.code || null,
+      });
+    }
     const err = new Error(errorMsg);
     (err as any).status = res.status;
     (err as any).data = data;

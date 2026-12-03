@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useUpiDetection } from '../../context/UpiDetectionContext';
 import { getPlatformCapabilitySummary } from '../../lib/upiNativeBridge';
+import { ModalPortal } from '../common/ModalPortal';
 
 export const UpiDetectionOnboardingModal: React.FC = () => {
   const {
@@ -69,15 +70,16 @@ export const UpiDetectionOnboardingModal: React.FC = () => {
   };
 
   return (
-    <div
-      className="fixed inset-0 z-[85] flex items-center justify-center bg-slate-950/65 backdrop-blur-xs p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="upi-onboarding-title"
-    >
-      <div className="w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800">
+    <ModalPortal>
+      <div
+        className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/65 backdrop-blur-xs p-3 sm:p-4"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="upi-onboarding-title"
+      >
+        <div className="w-full max-w-lg max-h-[92dvh] sm:max-h-[90dvh] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col">
+          {/* Header */}
+          <div className="flex items-center justify-between px-5 sm:px-6 py-4 border-b border-slate-200 dark:border-slate-800 shrink-0">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-900 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
               <BellRing className="w-4 h-4" />
@@ -106,7 +108,7 @@ export const UpiDetectionOnboardingModal: React.FC = () => {
         </div>
 
         {/* Step Indicator */}
-        <div className="px-6 pt-4 flex items-center gap-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+        <div className="px-5 sm:px-6 pt-3.5 flex items-center gap-2 text-[11px] font-medium text-slate-500 dark:text-slate-400 shrink-0">
           <span className={step === 'welcome' ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : ''}>
             1. Overview
           </span>
@@ -121,7 +123,7 @@ export const UpiDetectionOnboardingModal: React.FC = () => {
         </div>
 
         {/* Body */}
-        <div className="px-6 py-5 space-y-4">
+        <div className="px-5 sm:px-6 py-5 space-y-4 flex-1 min-h-0 overflow-y-auto overscroll-contain">
           {step === 'welcome' && (
             <>
               <div className="space-y-1.5">
@@ -249,7 +251,7 @@ export const UpiDetectionOnboardingModal: React.FC = () => {
         </div>
 
         {/* Footer Actions */}
-        <div className="px-6 py-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 bg-slate-50/60 dark:bg-slate-950/40">
+        <div className="px-5 sm:px-6 pt-3.5 pb-[max(1rem,env(safe-area-inset-bottom,0px))] border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-slate-50/60 dark:bg-slate-950/40 shrink-0">
           <button
             type="button"
             onClick={() => closeOnboarding(true)}
@@ -293,5 +295,6 @@ export const UpiDetectionOnboardingModal: React.FC = () => {
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 };

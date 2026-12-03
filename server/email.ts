@@ -29,6 +29,8 @@ import {
   generateUdharCreatedEmailForRecipient,
   generateUdharSettledEmail,
   generateUdharUpdatedEmail,
+  generateUdharAcceptedEmail,
+  generateUdharRejectedEmail,
 } from './udharEmailTemplates.js';
 
 async function getEmailTransporterAndConfig() {
@@ -213,6 +215,39 @@ async function lookupRegisteredUser(opts: { userId?: string | null; email?: stri
     // ignore
   }
   return null;
+}
+
+const dispatchedUdharIdempotencyCache = new Set<string>();
+
+async function hasEmailIdempotencyCompleted(idempotencyKey: string): Promise<boolean> {
+  if (!idempotencyKey) return false;
+  if (dispatchedUdharIdempotencyCache.has(idempotencyKey)) return true;
+  if (isDatabaseAvailable()) {
+    try {
+      const res = await query(
+        `SELECT status FROM public.email_dispatch_logs WHERE idempotency_key = $1 LIMIT 1`,
+        [idempotencyKey]
+      );
+      if (res.rows[0]?.status === 'sent' || res.rows[0]?.status === 'pending') {
+        dispatchedUdharIdempotencyCache.add(idempotencyKey);
+        return true;
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return false;
+}
+
+async function canUserReceiveUdharEmail(userId?: string | null): Promise<boolean> {
+  if (!userId) return false;
+  try {
+    const { getUserNotificationPreferences } = await import('./notificationService.js');
+    const prefs = await getUserNotificationPreferences(userId);
+    return prefs.email_enabled !== false && prefs.notify_udhar !== false;
+  } catch {
+    return true;
+  }
 }
 
 /**
@@ -628,6 +663,24 @@ async function executeEmailDispatch(
         userEmail: email,
         details: { logId, subject, attempts: currentAttempt, error: safeErr },
       }).catch(() => {});
+      if (
+        !safeErr.includes('not configured') &&
+        !safeErr.includes('disabled') &&
+        !subject.includes('Production Error')
+      ) {
+        import('./errorMonitor.js')
+          .then(({ captureSystemError }) =>
+            captureSystemError({
+              severity: 'high',
+              source: 'backend',
+              category: 'email_smtp',
+              title: 'SMTP Email Delivery Failed Permanently',
+              message: `Email delivery failed after ${currentAttempt} attempt(s): ${safeErr}`,
+              metadata: { logId, attempts: currentAttempt },
+            })
+          )
+          .catch(() => {});
+      }
       return false;
     } else {
       const backoffMs = Math.min(1000 * Math.pow(2, currentAttempt), 30000);
@@ -1583,6 +1636,7 @@ export interface UdharCreatedEmailOpts {
   counterpartUserId?: string | null;
   counterpartName: string;
   counterpartEmail?: string | null;
+  isLocalOnly?: boolean;
   direction: 'gave' | 'took';
   amount: number;
   description?: string;
@@ -1592,17 +1646,18 @@ export interface UdharCreatedEmailOpts {
 
 export async function sendUdharCreatedEmails(opts: UdharCreatedEmailOpts): Promise<{
   initiatorSent: boolean;
-  counterpartStatus: 'sent' | 'skipped_not_registered' | 'skipped_unverified' | 'failed';
+  counterpartStatus: 'sent' | 'skipped_not_registered' | 'skipped_unverified' | 'skipped_preference' | 'failed';
 }> {
   let initiatorSent = false;
-  let counterpartStatus: 'sent' | 'skipped_not_registered' | 'skipped_unverified' | 'failed' = 'skipped_not_registered';
+  let counterpartStatus: 'sent' | 'skipped_not_registered' | 'skipped_unverified' | 'skipped_preference' | 'failed' = 'skipped_not_registered';
 
   const txIdStr = opts.transactionId;
   const initiatorEmail = (opts.initiatorEmail || '').trim().toLowerCase();
   const initiatorTypeStr = opts.direction === 'gave' ? 'Money Given (You Lent)' : 'Money Taken (You Borrowed)';
+  const initKey = `udhar_create_init:${txIdStr}`;
 
-  // 1. Send confirmation to Initiator (Person A)
-  if (initiatorEmail) {
+  // 1. Send confirmation to Initiator (Person A) if preferences allow
+  if (initiatorEmail && (await canUserReceiveUdharEmail(opts.initiatorUserId)) && !(await hasEmailIdempotencyCompleted(initKey))) {
     const defaultInitTmpl = generateUdharCreatedEmailForInitiator({
       userName: opts.initiatorName,
       transactionId: txIdStr,
@@ -1625,8 +1680,8 @@ export async function sendUdharCreatedEmails(opts: UdharCreatedEmailOpts): Promi
     });
     const initTmpl = customInitTmpl || defaultInitTmpl;
 
-    const initKey = `udhar_create_init:${txIdStr}`;
     try {
+      dispatchedUdharIdempotencyCache.add(initKey);
       const logId = await createDispatchLogRecord({
         userId: opts.initiatorUserId,
         email: initiatorEmail,
@@ -1655,28 +1710,38 @@ export async function sendUdharCreatedEmails(opts: UdharCreatedEmailOpts): Promi
     }
   }
 
-  // 2. Identify if counterpart is a REGISTERED My Money Manager user
+  // 2. Never send emails or match accounts for Local People
   let verifiedCounterpart: { id: string; full_name: string; email: string } | null = null;
   let unverifiedEmailProvided = false;
 
-  try {
-    if (opts.counterpartUserId && opts.counterpartUserId !== opts.initiatorUserId) {
-      verifiedCounterpart = await lookupRegisteredUser({ userId: opts.counterpartUserId });
-    } else if (opts.counterpartEmail) {
-      const cleanCpEmail = opts.counterpartEmail.trim().toLowerCase();
-      if (cleanCpEmail) {
-        unverifiedEmailProvided = true;
-        verifiedCounterpart = await lookupRegisteredUser({ email: cleanCpEmail });
+  if (!opts.isLocalOnly) {
+    try {
+      if (opts.counterpartUserId && opts.counterpartUserId !== opts.initiatorUserId) {
+        verifiedCounterpart = await lookupRegisteredUser({ userId: opts.counterpartUserId });
+      } else if (opts.counterpartEmail) {
+        const cleanCpEmail = opts.counterpartEmail.trim().toLowerCase();
+        if (cleanCpEmail) {
+          unverifiedEmailProvided = true;
+          verifiedCounterpart = await lookupRegisteredUser({ email: cleanCpEmail });
+        }
       }
+    } catch (vErr) {
+      console.warn('[Counterpart Verification DB Warn]:', vErr);
     }
-  } catch (vErr) {
-    console.warn('[Counterpart Verification DB Warn]:', vErr);
   }
 
-  // 3. Counterpart Notification Handling
+  // 3. Counterpart Notification Handling (connected users only)
   const cpKey = `udhar_create_cp:${txIdStr}`;
 
   if (verifiedCounterpart && verifiedCounterpart.email) {
+    if (!(await canUserReceiveUdharEmail(verifiedCounterpart.id))) {
+      counterpartStatus = 'skipped_preference';
+      return { initiatorSent, counterpartStatus };
+    }
+    if (await hasEmailIdempotencyCompleted(cpKey)) {
+      counterpartStatus = 'sent';
+      return { initiatorSent, counterpartStatus };
+    }
     const recipientPerspectiveType = opts.direction === 'gave'
       ? 'Money Received (You Borrowed)'
       : 'Money Given (You Lent)';
@@ -1704,6 +1769,7 @@ export async function sendUdharCreatedEmails(opts: UdharCreatedEmailOpts): Promi
     const cpTmpl = customCpTmpl || defaultCpTmpl;
 
     try {
+      dispatchedUdharIdempotencyCache.add(cpKey);
       const cpLogId = await createDispatchLogRecord({
         userId: verifiedCounterpart.id,
         email: verifiedCounterpart.email.toLowerCase(),
@@ -1734,14 +1800,16 @@ export async function sendUdharCreatedEmails(opts: UdharCreatedEmailOpts): Promi
     }
   } else {
     const skipStatus = unverifiedEmailProvided ? 'skipped_unverified' : 'skipped_not_registered';
-    const reasonText = unverifiedEmailProvided
+    const reasonText = opts.isLocalOnly
+      ? 'Skipped: Counterpart is a Local Person without a My Money Manager account'
+      : unverifiedEmailProvided
       ? 'Skipped: Counterpart email is not verified or registered in My Money Manager'
       : 'Skipped: Counterpart is not a registered My Money Manager user';
 
     try {
       await createDispatchLogRecord({
         userId: null,
-        email: opts.counterpartEmail || null,
+        email: opts.isLocalOnly ? null : (opts.counterpartEmail || null),
         emailType: 'udhar_created_counterpart',
         idempotencyKey: `udhar_skip_cp:${txIdStr}`,
         recipientName: opts.counterpartName,
@@ -1751,7 +1819,7 @@ export async function sendUdharCreatedEmails(opts: UdharCreatedEmailOpts): Promi
         lastError: reasonText,
         referenceId: txIdStr,
         triggerEvent: 'udhar_created',
-        metadata: { linkId: opts.linkId, counterpartName: opts.counterpartName, reason: 'unregistered_counterpart' },
+        metadata: { linkId: opts.linkId, counterpartName: opts.counterpartName, reason: 'local_or_unregistered_counterpart' },
         upsertIdempotency: true,
       });
       counterpartStatus = skipStatus;
@@ -1777,6 +1845,7 @@ export interface UdharSettledEmailOpts {
   counterpartUserId?: string | null;
   counterpartName: string;
   counterpartEmail?: string | null;
+  isLocalOnly?: boolean;
   amountSettled: number;
   settlementDate: string;
   updatedBalance: number;
@@ -1785,16 +1854,18 @@ export interface UdharSettledEmailOpts {
 
 export async function sendUdharSettledEmails(opts: UdharSettledEmailOpts): Promise<{
   initiatorSent: boolean;
-  counterpartStatus: 'sent' | 'skipped_not_registered' | 'skipped_unverified' | 'failed';
+  counterpartStatus: 'sent' | 'skipped_not_registered' | 'skipped_unverified' | 'skipped_preference' | 'failed';
 }> {
   let initiatorSent = false;
-  let counterpartStatus: 'sent' | 'skipped_not_registered' | 'skipped_unverified' | 'failed' = 'skipped_not_registered';
+  let counterpartStatus: 'sent' | 'skipped_not_registered' | 'skipped_unverified' | 'skipped_preference' | 'failed' = 'skipped_not_registered';
 
   const txIdStr = opts.transactionId;
+  const dedupeSuffix = txIdStr || opts.linkId;
   const initiatorEmail = (opts.initiatorEmail || '').trim().toLowerCase();
+  const initKey = `udhar_settle_init:${dedupeSuffix}`;
 
   // 1. Send confirmation to Initiator
-  if (initiatorEmail) {
+  if (initiatorEmail && (await canUserReceiveUdharEmail(opts.initiatorUserId)) && !(await hasEmailIdempotencyCompleted(initKey))) {
     const defaultInitTmpl = generateUdharSettledEmail({
       userName: opts.initiatorName,
       counterpartName: opts.counterpartName,
@@ -1814,8 +1885,8 @@ export async function sendUdharSettledEmails(opts: UdharSettledEmailOpts): Promi
     });
     const initTmpl = customInitTmpl || defaultInitTmpl;
 
-    const initKey = `udhar_settle_init:${txIdStr}_${Date.now()}`;
     try {
+      dispatchedUdharIdempotencyCache.add(initKey);
       const logId = await createDispatchLogRecord({
         userId: opts.initiatorUserId,
         email: initiatorEmail,
@@ -1826,6 +1897,7 @@ export async function sendUdharSettledEmails(opts: UdharSettledEmailOpts): Promi
         referenceId: txIdStr,
         triggerEvent: 'udhar_settled',
         metadata: { linkId: opts.linkId, counterpartName: opts.counterpartName, amountSettled: opts.amountSettled, updatedBalance: opts.updatedBalance },
+        upsertIdempotency: true,
       });
       initiatorSent = await executeEmailDispatch(
         logId,
@@ -1843,28 +1915,38 @@ export async function sendUdharSettledEmails(opts: UdharSettledEmailOpts): Promi
     }
   }
 
-  // 2. Identify if counterpart is registered
+  // 2. Identify if counterpart is registered (skip Local People)
   let verifiedCounterpart: { id: string; full_name: string; email: string } | null = null;
   let unverifiedEmailProvided = false;
 
-  try {
-    if (opts.counterpartUserId && opts.counterpartUserId !== opts.initiatorUserId) {
-      verifiedCounterpart = await lookupRegisteredUser({ userId: opts.counterpartUserId });
-    } else if (opts.counterpartEmail) {
-      const cleanCpEmail = opts.counterpartEmail.trim().toLowerCase();
-      if (cleanCpEmail) {
-        unverifiedEmailProvided = true;
-        verifiedCounterpart = await lookupRegisteredUser({ email: cleanCpEmail });
+  if (!opts.isLocalOnly) {
+    try {
+      if (opts.counterpartUserId && opts.counterpartUserId !== opts.initiatorUserId) {
+        verifiedCounterpart = await lookupRegisteredUser({ userId: opts.counterpartUserId });
+      } else if (opts.counterpartEmail) {
+        const cleanCpEmail = opts.counterpartEmail.trim().toLowerCase();
+        if (cleanCpEmail) {
+          unverifiedEmailProvided = true;
+          verifiedCounterpart = await lookupRegisteredUser({ email: cleanCpEmail });
+        }
       }
+    } catch (vErr) {
+      console.warn('[Counterpart Settlement Verification Warn]:', vErr);
     }
-  } catch (vErr) {
-    console.warn('[Counterpart Settlement Verification Warn]:', vErr);
   }
 
   // 3. Counterpart Settlement Notification
-  const cpKey = `udhar_settle_cp:${txIdStr}_${Date.now()}`;
+  const cpKey = `udhar_settle_cp:${dedupeSuffix}`;
 
   if (verifiedCounterpart && verifiedCounterpart.email) {
+    if (!(await canUserReceiveUdharEmail(verifiedCounterpart.id))) {
+      counterpartStatus = 'skipped_preference';
+      return { initiatorSent, counterpartStatus };
+    }
+    if (await hasEmailIdempotencyCompleted(cpKey)) {
+      counterpartStatus = 'sent';
+      return { initiatorSent, counterpartStatus };
+    }
     const defaultCpTmpl = generateUdharSettledEmail({
       userName: verifiedCounterpart.full_name,
       counterpartName: opts.initiatorName,
@@ -1885,6 +1967,7 @@ export async function sendUdharSettledEmails(opts: UdharSettledEmailOpts): Promi
     const cpTmpl = customCpTmpl || defaultCpTmpl;
 
     try {
+      dispatchedUdharIdempotencyCache.add(cpKey);
       const cpLogId = await createDispatchLogRecord({
         userId: verifiedCounterpart.id,
         email: verifiedCounterpart.email.toLowerCase(),
@@ -1895,6 +1978,7 @@ export async function sendUdharSettledEmails(opts: UdharSettledEmailOpts): Promi
         referenceId: txIdStr,
         triggerEvent: 'udhar_settled',
         metadata: { linkId: opts.linkId, initiatorName: opts.initiatorName, amountSettled: opts.amountSettled, updatedBalance: opts.updatedBalance },
+        upsertIdempotency: true,
       });
       const sent = await executeEmailDispatch(
         cpLogId,
@@ -1914,16 +1998,18 @@ export async function sendUdharSettledEmails(opts: UdharSettledEmailOpts): Promi
     }
   } else {
     const skipStatus = unverifiedEmailProvided ? 'skipped_unverified' : 'skipped_not_registered';
-    const reasonText = unverifiedEmailProvided
+    const reasonText = opts.isLocalOnly
+      ? 'Skipped: Counterpart is a Local Person without a My Money Manager account'
+      : unverifiedEmailProvided
       ? 'Skipped: Counterpart email is not verified or registered in My Money Manager'
       : 'Skipped: Counterpart is not a registered My Money Manager user';
 
     try {
       await createDispatchLogRecord({
         userId: null,
-        email: opts.counterpartEmail || null,
+        email: opts.isLocalOnly ? null : (opts.counterpartEmail || null),
         emailType: 'udhar_settled_counterpart',
-        idempotencyKey: `udhar_skip_settle_cp:${txIdStr}_${Date.now()}`,
+        idempotencyKey: `udhar_skip_settle_cp:${dedupeSuffix}`,
         recipientName: opts.counterpartName,
         subject: `[Skipped] Udhar Transaction Settled – ${APP_CONFIG.appName}`,
         status: skipStatus,
@@ -1931,7 +2017,8 @@ export async function sendUdharSettledEmails(opts: UdharSettledEmailOpts): Promi
         lastError: reasonText,
         referenceId: txIdStr,
         triggerEvent: 'udhar_settled',
-        metadata: { linkId: opts.linkId, counterpartName: opts.counterpartName, reason: 'unregistered_counterpart' },
+        metadata: { linkId: opts.linkId, counterpartName: opts.counterpartName, reason: 'local_or_unregistered_counterpart' },
+        upsertIdempotency: true,
       });
       counterpartStatus = skipStatus;
     } catch (skipErr) {
@@ -1950,12 +2037,14 @@ export async function sendUdharSettledEmails(opts: UdharSettledEmailOpts): Promi
 export interface UdharUpdatedEmailOpts {
   transactionId: string;
   linkId: string;
+  updateRevision?: string;
   initiatorUserId: string;
   initiatorName: string;
   initiatorEmail: string;
   counterpartUserId?: string | null;
   counterpartName: string;
   counterpartEmail?: string | null;
+  isLocalOnly?: boolean;
   amount: number;
   direction: 'gave' | 'took';
   description?: string;
@@ -1965,17 +2054,19 @@ export interface UdharUpdatedEmailOpts {
 
 export async function sendUdharUpdatedEmails(opts: UdharUpdatedEmailOpts): Promise<{
   initiatorSent: boolean;
-  counterpartStatus: 'sent' | 'skipped_not_registered' | 'skipped_unverified' | 'failed';
+  counterpartStatus: 'sent' | 'skipped_not_registered' | 'skipped_unverified' | 'skipped_preference' | 'failed';
 }> {
   let initiatorSent = false;
-  let counterpartStatus: 'sent' | 'skipped_not_registered' | 'skipped_unverified' | 'failed' = 'skipped_not_registered';
+  let counterpartStatus: 'sent' | 'skipped_not_registered' | 'skipped_unverified' | 'skipped_preference' | 'failed' = 'skipped_not_registered';
 
   const txIdStr = opts.transactionId;
+  const revisionKey = opts.updateRevision || `${txIdStr}:${opts.amount}:${opts.status}:${opts.transactionDate}`;
   const initiatorEmail = (opts.initiatorEmail || '').trim().toLowerCase();
   const initiatorTypeStr = opts.direction === 'gave' ? 'Money Given (You Lent)' : 'Money Taken (You Borrowed)';
+  const initKey = `udhar_update_init:${revisionKey}`;
 
   // 1. Send update notice to Initiator
-  if (initiatorEmail) {
+  if (initiatorEmail && (await canUserReceiveUdharEmail(opts.initiatorUserId)) && !(await hasEmailIdempotencyCompleted(initKey))) {
     const defaultInitTmpl = generateUdharUpdatedEmail({
       userName: opts.initiatorName,
       counterpartName: opts.counterpartName,
@@ -1999,8 +2090,8 @@ export async function sendUdharUpdatedEmails(opts: UdharUpdatedEmailOpts): Promi
     });
     const initTmpl = customInitTmpl || defaultInitTmpl;
 
-    const initKey = `udhar_update_init:${txIdStr}_${Date.now()}`;
     try {
+      dispatchedUdharIdempotencyCache.add(initKey);
       const logId = await createDispatchLogRecord({
         userId: opts.initiatorUserId,
         email: initiatorEmail,
@@ -2011,6 +2102,7 @@ export async function sendUdharUpdatedEmails(opts: UdharUpdatedEmailOpts): Promi
         referenceId: txIdStr,
         triggerEvent: 'udhar_updated',
         metadata: { linkId: opts.linkId, counterpartName: opts.counterpartName, amount: opts.amount },
+        upsertIdempotency: true,
       });
       initiatorSent = await executeEmailDispatch(
         logId,
@@ -2028,28 +2120,38 @@ export async function sendUdharUpdatedEmails(opts: UdharUpdatedEmailOpts): Promi
     }
   }
 
-  // 2. Identify if counterpart is registered
+  // 2. Identify if counterpart is registered (skip Local People)
   let verifiedCounterpart: { id: string; full_name: string; email: string } | null = null;
   let unverifiedEmailProvided = false;
 
-  try {
-    if (opts.counterpartUserId && opts.counterpartUserId !== opts.initiatorUserId) {
-      verifiedCounterpart = await lookupRegisteredUser({ userId: opts.counterpartUserId });
-    } else if (opts.counterpartEmail) {
-      const cleanCpEmail = opts.counterpartEmail.trim().toLowerCase();
-      if (cleanCpEmail) {
-        unverifiedEmailProvided = true;
-        verifiedCounterpart = await lookupRegisteredUser({ email: cleanCpEmail });
+  if (!opts.isLocalOnly) {
+    try {
+      if (opts.counterpartUserId && opts.counterpartUserId !== opts.initiatorUserId) {
+        verifiedCounterpart = await lookupRegisteredUser({ userId: opts.counterpartUserId });
+      } else if (opts.counterpartEmail) {
+        const cleanCpEmail = opts.counterpartEmail.trim().toLowerCase();
+        if (cleanCpEmail) {
+          unverifiedEmailProvided = true;
+          verifiedCounterpart = await lookupRegisteredUser({ email: cleanCpEmail });
+        }
       }
+    } catch (vErr) {
+      console.warn('[Counterpart Update Verification Warn]:', vErr);
     }
-  } catch (vErr) {
-    console.warn('[Counterpart Update Verification Warn]:', vErr);
   }
 
   // 3. Counterpart update notification
-  const cpKey = `udhar_update_cp:${txIdStr}_${Date.now()}`;
+  const cpKey = `udhar_update_cp:${revisionKey}`;
 
   if (verifiedCounterpart && verifiedCounterpart.email) {
+    if (!(await canUserReceiveUdharEmail(verifiedCounterpart.id))) {
+      counterpartStatus = 'skipped_preference';
+      return { initiatorSent, counterpartStatus };
+    }
+    if (await hasEmailIdempotencyCompleted(cpKey)) {
+      counterpartStatus = 'sent';
+      return { initiatorSent, counterpartStatus };
+    }
     const recipientPerspectiveType = opts.direction === 'gave'
       ? 'Money Received (You Borrowed)'
       : 'Money Given (You Lent)';
@@ -2078,6 +2180,7 @@ export async function sendUdharUpdatedEmails(opts: UdharUpdatedEmailOpts): Promi
     const cpTmpl = customCpTmpl || defaultCpTmpl;
 
     try {
+      dispatchedUdharIdempotencyCache.add(cpKey);
       const cpLogId = await createDispatchLogRecord({
         userId: verifiedCounterpart.id,
         email: verifiedCounterpart.email.toLowerCase(),
@@ -2088,6 +2191,7 @@ export async function sendUdharUpdatedEmails(opts: UdharUpdatedEmailOpts): Promi
         referenceId: txIdStr,
         triggerEvent: 'udhar_updated',
         metadata: { linkId: opts.linkId, initiatorName: opts.initiatorName, amount: opts.amount },
+        upsertIdempotency: true,
       });
       const sent = await executeEmailDispatch(
         cpLogId,
@@ -2107,16 +2211,18 @@ export async function sendUdharUpdatedEmails(opts: UdharUpdatedEmailOpts): Promi
     }
   } else {
     const skipStatus = unverifiedEmailProvided ? 'skipped_unverified' : 'skipped_not_registered';
-    const reasonText = unverifiedEmailProvided
+    const reasonText = opts.isLocalOnly
+      ? 'Skipped: Counterpart is a Local Person without a My Money Manager account'
+      : unverifiedEmailProvided
       ? 'Skipped: Counterpart email is not verified or registered in My Money Manager'
       : 'Skipped: Counterpart is not a registered My Money Manager user';
 
     try {
       await createDispatchLogRecord({
         userId: null,
-        email: opts.counterpartEmail || null,
+        email: opts.isLocalOnly ? null : (opts.counterpartEmail || null),
         emailType: 'udhar_updated_counterpart',
-        idempotencyKey: `udhar_skip_update_cp:${txIdStr}_${Date.now()}`,
+        idempotencyKey: `udhar_skip_update_cp:${revisionKey}`,
         recipientName: opts.counterpartName,
         subject: `[Skipped] Udhar Transaction Updated – ${APP_CONFIG.appName}`,
         status: skipStatus,
@@ -2124,7 +2230,8 @@ export async function sendUdharUpdatedEmails(opts: UdharUpdatedEmailOpts): Promi
         lastError: reasonText,
         referenceId: txIdStr,
         triggerEvent: 'udhar_updated',
-        metadata: { linkId: opts.linkId, counterpartName: opts.counterpartName, reason: 'unregistered_counterpart' },
+        metadata: { linkId: opts.linkId, counterpartName: opts.counterpartName, reason: 'local_or_unregistered_counterpart' },
+        upsertIdempotency: true,
       });
       counterpartStatus = skipStatus;
     } catch (skipErr) {
@@ -2134,6 +2241,238 @@ export async function sendUdharUpdatedEmails(opts: UdharUpdatedEmailOpts): Promi
   }
 
   return { initiatorSent, counterpartStatus };
+}
+
+// -------------------------------------------------------------
+// 15. AUTOMATED UDHAR ACCEPTED & REJECTED NOTIFICATIONS
+// -------------------------------------------------------------
+
+export interface UdharDecisionEmailOpts {
+  transactionId: string;
+  linkId: string;
+  creatorUserId: string;
+  creatorName?: string;
+  creatorEmail?: string;
+  deciderUserId: string;
+  deciderName: string;
+  deciderEmail?: string;
+  amount: number;
+  directionForCreator: 'gave' | 'took';
+  description?: string;
+  transactionDate: string;
+  reason?: string;
+}
+
+export async function sendUdharAcceptedEmails(opts: UdharDecisionEmailOpts): Promise<{
+  creatorSent: boolean;
+  deciderSent: boolean;
+}> {
+  let creatorSent = false;
+  let deciderSent = false;
+
+  const creatorUser = await lookupRegisteredUser({ userId: opts.creatorUserId, email: opts.creatorEmail }).catch(() => null);
+  const deciderUser = await lookupRegisteredUser({ userId: opts.deciderUserId, email: opts.deciderEmail }).catch(() => null);
+
+  const creatorEmail = (creatorUser?.email || opts.creatorEmail || '').trim().toLowerCase();
+  const creatorName = creatorUser?.full_name || opts.creatorName || 'User';
+  const deciderEmail = (deciderUser?.email || opts.deciderEmail || '').trim().toLowerCase();
+  const deciderName = deciderUser?.full_name || opts.deciderName || 'User';
+
+  const creatorTypeStr = opts.directionForCreator === 'gave' ? 'Money Given (You Lent)' : 'Money Taken (You Borrowed)';
+  const deciderTypeStr = opts.directionForCreator === 'gave' ? 'Money Received (You Borrowed)' : 'Money Given (You Lent)';
+
+  const creatorKey = `udhar_accept_creator:${opts.transactionId}`;
+  if (creatorEmail && (await canUserReceiveUdharEmail(opts.creatorUserId)) && !(await hasEmailIdempotencyCompleted(creatorKey))) {
+    const tmpl = generateUdharAcceptedEmail({
+      userName: creatorName,
+      counterpartName: deciderName,
+      transactionId: opts.transactionId,
+      amount: opts.amount,
+      gaveOrReceived: creatorTypeStr,
+      description: opts.description,
+      transactionDate: opts.transactionDate,
+      acceptedByName: deciderName,
+    });
+    try {
+      dispatchedUdharIdempotencyCache.add(creatorKey);
+      const logId = await createDispatchLogRecord({
+        userId: opts.creatorUserId,
+        email: creatorEmail,
+        emailType: 'udhar_accepted_creator',
+        idempotencyKey: creatorKey,
+        recipientName: creatorName,
+        subject: tmpl.subject,
+        referenceId: opts.transactionId,
+        triggerEvent: 'udhar_accepted',
+        metadata: { linkId: opts.linkId, amount: opts.amount },
+        upsertIdempotency: true,
+      });
+      creatorSent = await executeEmailDispatch(
+        logId,
+        creatorEmail,
+        tmpl.subject,
+        tmpl.html,
+        tmpl.text,
+        getBrandLogoAttachments(),
+        1,
+        3,
+        opts.creatorUserId
+      );
+    } catch (e: any) {
+      console.error('[Udhar Accepted Creator Email Error]:', sanitizeErrorMessage(e));
+    }
+  }
+
+  const deciderKey = `udhar_accept_decider:${opts.transactionId}`;
+  if (deciderEmail && (await canUserReceiveUdharEmail(opts.deciderUserId)) && !(await hasEmailIdempotencyCompleted(deciderKey))) {
+    const tmpl = generateUdharAcceptedEmail({
+      userName: deciderName,
+      counterpartName: creatorName,
+      transactionId: opts.transactionId,
+      amount: opts.amount,
+      gaveOrReceived: deciderTypeStr,
+      description: opts.description,
+      transactionDate: opts.transactionDate,
+      acceptedByName: deciderName,
+    });
+    try {
+      dispatchedUdharIdempotencyCache.add(deciderKey);
+      const logId = await createDispatchLogRecord({
+        userId: opts.deciderUserId,
+        email: deciderEmail,
+        emailType: 'udhar_accepted_decider',
+        idempotencyKey: deciderKey,
+        recipientName: deciderName,
+        subject: tmpl.subject,
+        referenceId: opts.transactionId,
+        triggerEvent: 'udhar_accepted',
+        metadata: { linkId: opts.linkId, amount: opts.amount },
+        upsertIdempotency: true,
+      });
+      deciderSent = await executeEmailDispatch(
+        logId,
+        deciderEmail,
+        tmpl.subject,
+        tmpl.html,
+        tmpl.text,
+        getBrandLogoAttachments(),
+        1,
+        3,
+        opts.deciderUserId
+      );
+    } catch (e: any) {
+      console.error('[Udhar Accepted Decider Email Error]:', sanitizeErrorMessage(e));
+    }
+  }
+
+  return { creatorSent, deciderSent };
+}
+
+export async function sendUdharRejectedEmails(opts: UdharDecisionEmailOpts): Promise<{
+  creatorSent: boolean;
+  deciderSent: boolean;
+}> {
+  let creatorSent = false;
+  let deciderSent = false;
+
+  const creatorUser = await lookupRegisteredUser({ userId: opts.creatorUserId, email: opts.creatorEmail }).catch(() => null);
+  const deciderUser = await lookupRegisteredUser({ userId: opts.deciderUserId, email: opts.deciderEmail }).catch(() => null);
+
+  const creatorEmail = (creatorUser?.email || opts.creatorEmail || '').trim().toLowerCase();
+  const creatorName = creatorUser?.full_name || opts.creatorName || 'User';
+  const deciderEmail = (deciderUser?.email || opts.deciderEmail || '').trim().toLowerCase();
+  const deciderName = deciderUser?.full_name || opts.deciderName || 'User';
+
+  const creatorTypeStr = opts.directionForCreator === 'gave' ? 'Money Given (You Lent)' : 'Money Taken (You Borrowed)';
+  const deciderTypeStr = opts.directionForCreator === 'gave' ? 'Money Received (You Borrowed)' : 'Money Given (You Lent)';
+
+  const creatorKey = `udhar_reject_creator:${opts.transactionId}`;
+  if (creatorEmail && (await canUserReceiveUdharEmail(opts.creatorUserId)) && !(await hasEmailIdempotencyCompleted(creatorKey))) {
+    const tmpl = generateUdharRejectedEmail({
+      userName: creatorName,
+      counterpartName: deciderName,
+      transactionId: opts.transactionId,
+      amount: opts.amount,
+      gaveOrReceived: creatorTypeStr,
+      description: opts.description,
+      transactionDate: opts.transactionDate,
+      rejectedByName: deciderName,
+      reason: opts.reason,
+    });
+    try {
+      dispatchedUdharIdempotencyCache.add(creatorKey);
+      const logId = await createDispatchLogRecord({
+        userId: opts.creatorUserId,
+        email: creatorEmail,
+        emailType: 'udhar_rejected_creator',
+        idempotencyKey: creatorKey,
+        recipientName: creatorName,
+        subject: tmpl.subject,
+        referenceId: opts.transactionId,
+        triggerEvent: 'udhar_rejected',
+        metadata: { linkId: opts.linkId, amount: opts.amount, reason: opts.reason || null },
+        upsertIdempotency: true,
+      });
+      creatorSent = await executeEmailDispatch(
+        logId,
+        creatorEmail,
+        tmpl.subject,
+        tmpl.html,
+        tmpl.text,
+        getBrandLogoAttachments(),
+        1,
+        3,
+        opts.creatorUserId
+      );
+    } catch (e: any) {
+      console.error('[Udhar Rejected Creator Email Error]:', sanitizeErrorMessage(e));
+    }
+  }
+
+  const deciderKey = `udhar_reject_decider:${opts.transactionId}`;
+  if (deciderEmail && (await canUserReceiveUdharEmail(opts.deciderUserId)) && !(await hasEmailIdempotencyCompleted(deciderKey))) {
+    const tmpl = generateUdharRejectedEmail({
+      userName: deciderName,
+      counterpartName: creatorName,
+      transactionId: opts.transactionId,
+      amount: opts.amount,
+      gaveOrReceived: deciderTypeStr,
+      description: opts.description,
+      transactionDate: opts.transactionDate,
+      rejectedByName: deciderName,
+      reason: opts.reason,
+    });
+    try {
+      dispatchedUdharIdempotencyCache.add(deciderKey);
+      const logId = await createDispatchLogRecord({
+        userId: opts.deciderUserId,
+        email: deciderEmail,
+        emailType: 'udhar_rejected_decider',
+        idempotencyKey: deciderKey,
+        recipientName: deciderName,
+        subject: tmpl.subject,
+        referenceId: opts.transactionId,
+        triggerEvent: 'udhar_rejected',
+        metadata: { linkId: opts.linkId, amount: opts.amount, reason: opts.reason || null },
+        upsertIdempotency: true,
+      });
+      deciderSent = await executeEmailDispatch(
+        logId,
+        deciderEmail,
+        tmpl.subject,
+        tmpl.html,
+        tmpl.text,
+        getBrandLogoAttachments(),
+        1,
+        3,
+        opts.deciderUserId
+      );
+    } catch (e: any) {
+      console.error('[Udhar Rejected Decider Email Error]:', sanitizeErrorMessage(e));
+    }
+  }
+
+  return { creatorSent, deciderSent };
 }
 
 // -------------------------------------------------------------

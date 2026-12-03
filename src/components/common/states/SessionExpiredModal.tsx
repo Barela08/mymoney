@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Lock, LogIn, Eye, EyeOff, AlertCircle } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
+import { ModalPortal } from '../ModalPortal';
 
 export interface SessionExpiredModalProps {
   isOpen: boolean;
@@ -42,13 +43,14 @@ export const SessionExpiredModal: React.FC<SessionExpiredModalProps> = ({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="session-expired-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-md animate-fade-in"
-    >
-      <div className="relative w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl p-6 sm:p-8 overflow-hidden">
+    <ModalPortal>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="session-expired-title"
+        className="fixed inset-0 z-[110] flex items-center justify-center p-3 sm:p-4 bg-slate-950/70 backdrop-blur-md animate-fade-in"
+      >
+        <div className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl p-6 sm:p-8">
         <div className="p-3.5 bg-amber-100 dark:bg-amber-950/70 border border-amber-200 dark:border-amber-900/50 rounded-2xl text-amber-600 dark:text-amber-400 w-fit mx-auto mb-4">
           <Lock className="w-8 h-8" />
         </div>
@@ -116,5 +118,6 @@ export const SessionExpiredModal: React.FC<SessionExpiredModalProps> = ({
         </form>
       </div>
     </div>
+    </ModalPortal>
   );
 };

@@ -723,6 +723,9 @@ export async function runIndependentHealthCheck(overrides?: {
   if (smtpProbe.status === 'healthy' && pendingEmailAlertQueue.length > 0) {
     void drainPendingEmailAlertQueue().catch(() => {});
   }
+  if (smtpProbe.status === 'healthy') {
+    void import('./errorMonitor.js').then((m) => m.drainErrorAlertRetryQueue()).catch(() => {});
+  }
 
   const unhealthy = Array.from(serviceMap.values())
     .filter((s) => s.status === 'unhealthy')

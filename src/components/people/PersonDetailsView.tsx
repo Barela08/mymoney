@@ -17,7 +17,6 @@ import {
   Receipt,
   RotateCcw,
   Sparkles,
-  Send,
   ChevronDown,
   ChevronUp,
   AlertTriangle,
@@ -44,6 +43,7 @@ import {
 } from '../../lib/sharedUdharEngine';
 import { SettleUdharModal } from './SettleUdharModal';
 import { RepayUdharModal } from './RepayUdharModal';
+import { ModalPortal } from '../common/ModalPortal';
 import { UdharDetailModal } from './UdharDetailModal';
 import { PersonUpiQrModal } from './PersonUpiQrModal';
 
@@ -82,7 +82,6 @@ export const PersonDetailsView: React.FC<PersonDetailsViewProps> = ({
   const [selectedTxForRepay, setSelectedTxForRepay] = useState<UdharTransactionItem | null>(null);
   const [selectedTxForDetail, setSelectedTxForDetail] = useState<UdharTransactionItem | null>(null);
   const [expandedRepayments, setExpandedRepayments] = useState<Record<string, boolean>>({});
-  const [isInviting, setIsInviting] = useState(false);
   const [busyTxId, setBusyTxId] = useState<string | null>(null);
   const [rejectReasonInput, setRejectReasonInput] = useState<string>('');
   const [pendingConfirmAction, setPendingConfirmAction] = useState<
@@ -319,40 +318,12 @@ export const PersonDetailsView: React.FC<PersonDetailsViewProps> = ({
     }
   };
 
-  const handleSendInvite = async () => {
-    if (!person.email) {
-      toast.info('No Email Found', 'Please edit this contact to add their email address before sending an invitation.');
-      return;
-    }
-    try {
-      setIsInviting(true);
-      const contactsRes = await udharDeletionApi.getContacts();
-      const match = contactsRes.contacts?.find(
-        (c) => c.name.toLowerCase() === person.name.toLowerCase()
-      );
-      if (match) {
-        const invRes = await udharDeletionApi.inviteContact(match.id);
-        if (invRes.success) {
-          toast.success('Invitation Sent', `Invitation email dispatched to ${person.email}.`);
-        } else {
-          toast.error('Invitation Failed', invRes.message);
-        }
-      } else {
-        toast.error('Contact Not Found', 'Could not locate contact record to send invitation.');
-      }
-    } catch (err: any) {
-      toast.error('Error', err.message);
-    } finally {
-      setIsInviting(false);
-    }
-  };
-
   const toggleRepayments = (txId: string) => {
     setExpandedRepayments((prev) => ({ ...prev, [txId]: !prev[txId] }));
   };
 
   return (
-    <div className="space-y-6 pb-20 max-w-4xl mx-auto animate-fade-in">
+    <div className="space-y-6 pb-24 lg:pb-8 max-w-4xl mx-auto animate-fade-in">
       {/* Top Header Navigation */}
       <div className="flex items-center justify-between">
         <button
@@ -364,18 +335,6 @@ export const PersonDetailsView: React.FC<PersonDetailsViewProps> = ({
         </button>
 
         <div className="flex items-center gap-2">
-          {person.email && !person.isRegisteredUser && (
-            <button
-              onClick={handleSendInvite}
-              disabled={isInviting}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 text-xs font-bold transition-colors cursor-pointer"
-              title="Send App Invitation"
-            >
-              <Send className="w-3.5 h-3.5" />
-              <span>{isInviting ? 'Sending...' : 'Invite to App'}</span>
-            </button>
-          )}
-
           {onEditPerson && (
             <button
               type="button"
@@ -443,9 +402,13 @@ export const PersonDetailsView: React.FC<PersonDetailsViewProps> = ({
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-xl sm:text-2xl font-extrabold">{person.name}</h2>
-                {person.isRegisteredUser && (
+                {person.isRegisteredUser ? (
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-indigo-500/30 text-indigo-200 border border-indigo-400/30">
-                    2-Way Linked
+                    Connected User · 2-Way Linked
+                  </span>
+                ) : (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-amber-400/20 text-amber-100 border border-amber-300/30">
+                    Local Person
                   </span>
                 )}
                 {isSettled ? (
@@ -663,6 +626,11 @@ className="px-4 py-2.5 rounded-xl bg-white/20 hover:bg-white/30 backdrop-blur-md
                             >
                               {statusInfo.lifecycleLabel}
                             </span>
+                            {!isLinked && (
+                              <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200/70 dark:border-amber-800/70">
+                                Local Person
+                              </span>
+                            )}
                             <span className="font-mono text-[10px] text-slate-400" title={tx.id}>
                               ID: {tx.id}
                             </span>
@@ -1058,17 +1026,18 @@ className="px-4 py-2.5 rounded-xl bg-white/20 hover:bg-white/30 backdrop-blur-md
 
       {/* Styled In-App Confirmation Modal (Replaces native confirm()) */}
       {pendingConfirmAction && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => !confirmBusy && setPendingConfirmAction(null)}
-        >
+        <ModalPortal>
           <div
-            role="dialog"
-            aria-modal="true"
-            data-testid="udhar-confirm-modal"
-            className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 p-5 shadow-2xl space-y-4"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-[105] bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-4 overscroll-contain"
+            onClick={() => !confirmBusy && setPendingConfirmAction(null)}
           >
+            <div
+              role="dialog"
+              aria-modal="true"
+              data-testid="udhar-confirm-modal"
+              className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 p-5 shadow-2xl space-y-4 max-h-[90dvh] overflow-y-auto"
+              onClick={(e) => e.stopPropagation()}
+            >
             <div>
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
                 {pendingConfirmAction.type === 'settle_single'
@@ -1206,6 +1175,7 @@ className="px-4 py-2.5 rounded-xl bg-white/20 hover:bg-white/30 backdrop-blur-md
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
     </div>
   );

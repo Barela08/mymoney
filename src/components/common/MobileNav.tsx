@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { AiCompanionMark } from '../ai/AiCompanionMark';
 import {
   LayoutDashboard,
@@ -86,8 +86,83 @@ export const MobileNav: React.FC<MobileNavProps> = ({
   const { totalUnreadCount } = useNotifications();
   const [isMoreSheetOpen, setIsMoreSheetOpen] = useState(false);
   const [isAiMenuOpen, setIsAiMenuOpen] = useState(false);
+  const [bottomNavHeight, setBottomNavHeight] = useState<number>(78);
+  const [isKeyboardOrFormFocused, setIsKeyboardOrFormFocused] = useState(false);
+  const [hasBlockingOverlay, setHasBlockingOverlay] = useState(false);
+  const bottomNavRef = useRef<HTMLElement | null>(null);
   const vis = siteConfig.featureVisibility;
   const userBrand = siteConfig.branding.user_app;
+
+  // Measure rendered bottom nav height dynamically (handles safe-area-inset-bottom & font scaling)
+  useEffect(() => {
+    const navEl = bottomNavRef.current;
+    if (!navEl || typeof window === 'undefined') return;
+    const measure = () => {
+      const rect = navEl.getBoundingClientRect();
+      if (rect.height > 40) {
+        setBottomNavHeight(Math.round(rect.height));
+      }
+    };
+    measure();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(measure);
+      ro.observe(navEl);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, []);
+
+  // Hide/tuck FABs when soft keyboard opens, an input/select/textarea is focused, or modals/popups are open
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    const baseHeight = window.innerHeight;
+
+    const evaluateUiObstructions = () => {
+      const active = document.activeElement as HTMLElement | null;
+      const tag = active?.tagName;
+      const inputFocused = Boolean(
+        active &&
+          (tag === 'INPUT' ||
+            tag === 'TEXTAREA' ||
+            tag === 'SELECT' ||
+            active.isContentEditable)
+      );
+      const vp = window.visualViewport;
+      const keyboardOpen = Boolean(vp && vp.height < Math.max(baseHeight, window.innerHeight) - 130);
+      setIsKeyboardOrFormFocused(inputFocused || keyboardOpen);
+
+      const overlayFound = Boolean(
+        document.querySelector(
+          '[role="dialog"][aria-modal="true"], [data-modal-open="true"], [data-testid="pwa-auto-install-popup"]'
+        )
+      );
+      setHasBlockingOverlay(overlayFound);
+    };
+
+    evaluateUiObstructions();
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', evaluateUiObstructions);
+    document.addEventListener('focusin', evaluateUiObstructions);
+    document.addEventListener('focusout', evaluateUiObstructions);
+    const mo = new MutationObserver(evaluateUiObstructions);
+    mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-modal', 'data-modal-open'] });
+
+    return () => {
+      vv?.removeEventListener('resize', evaluateUiObstructions);
+      document.removeEventListener('focusin', evaluateUiObstructions);
+      document.removeEventListener('focusout', evaluateUiObstructions);
+      mo.disconnect();
+    };
+  }, []);
+
+  const hideFloatingButtons = isOpen || isMoreSheetOpen || isKeyboardOrFormFocused || hasBlockingOverlay;
+
+  useEffect(() => {
+    if (hideFloatingButtons && isAiMenuOpen) {
+      setIsAiMenuOpen(false);
+    }
+  }, [hideFloatingButtons, isAiMenuOpen]);
 
   // Nielsen Heuristic: User Control & Freedom — Escape key handling
   useEffect(() => {
@@ -390,17 +465,22 @@ export const MobileNav: React.FC<MobileNavProps> = ({
       </div>
 
       {/* Floating Action Buttons (FAB) for Mobile Quick Add & AI Assistant */}
-      <div className="fixed right-4 bottom-20 z-40 flex flex-col gap-2.5 items-center transition-all duration-300 ease-out">
+      {!hideFloatingButtons && (
+      <div
+        data-testid="mobile-floating-actions"
+        style={{ bottom: `${bottomNavHeight + 12}px` }}
+        className="fixed right-3.5 sm:right-5 z-20 lg:hidden flex flex-col gap-2.5 items-center transition-all duration-200 ease-out"
+      >
         {/* Speed-dial Popup Options for Voice AI & Chat AI */}
         {isAiMenuOpen && (
           <>
             {/* Backdrop to dismiss when tapped outside */}
             <div
-              className="fixed inset-0 z-40 bg-slate-950/30 backdrop-blur-[1px]"
+              className="fixed inset-0 z-20 bg-slate-950/30 backdrop-blur-[1px]"
               onClick={() => setIsAiMenuOpen(false)}
             />
 
-            <div className="flex flex-col items-end gap-2 mb-1 z-50 animate-in fade-in slide-in-from-bottom-2 duration-200">
+            <div className="flex flex-col items-end gap-2 mb-1 z-30 animate-in fade-in slide-in-from-bottom-2 duration-200">
               {/* Option 1: Voice AI (बोलकर पूछें) */}
               <button
                 type="button"
@@ -417,7 +497,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                 <div className="flex flex-col text-right">
                   <span className="text-xs font-bold flex items-center justify-end gap-1.5 text-emerald-600 dark:text-emerald-400">
                     Voice AI
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                   </span>
                   <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">बोलकर पूछें</span>
                 </div>
@@ -451,13 +531,13 @@ export const MobileNav: React.FC<MobileNavProps> = ({
           </>
         )}
 
-        {/* Floating AI Assistant Trigger Button */}
-        {vis.aiAssistantEnabled && (
+        {/* Floating AI Assistant Trigger Button (tucked away on form-heavy tabs to maximize form room) */}
+        {vis.aiAssistantEnabled && !['people', 'settings', 'profile', 'help_support', 'upi_qr'].includes(currentTab) && (
           <button
             onClick={() => setIsAiMenuOpen((prev) => !prev)}
-            className={`flex items-center justify-center w-12 h-12 rounded-full shadow-lg border transition-all duration-200 cursor-pointer ${
+            className={`flex items-center justify-center w-11 h-11 rounded-full shadow-lg border transition-all duration-200 cursor-pointer ${
               isAiMenuOpen
-                ? 'bg-emerald-600 text-emerald-50 border-emerald-400/70 ring-4 ring-emerald-500/25 scale-105 z-50'
+                ? 'bg-emerald-600 text-emerald-50 border-emerald-400/70 ring-4 ring-emerald-500/25 scale-105 z-30'
                 : currentTab === 'ai_assistant'
                 ? 'bg-emerald-500 text-slate-950 border-emerald-300 ring-4 ring-emerald-500/30 scale-105'
                 : 'bg-emerald-700 text-emerald-50 hover:bg-emerald-600 border-emerald-500/40 hover:scale-105 active:scale-95 shadow-emerald-950/30'
@@ -468,7 +548,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
             {isAiMenuOpen ? (
               <X className="w-5 h-5 stroke-[2.5]" />
             ) : (
-              <AiCompanionMark size={22} />
+              <AiCompanionMark size={20} />
             )}
           </button>
         )}
@@ -476,13 +556,14 @@ export const MobileNav: React.FC<MobileNavProps> = ({
         {/* Floating Add Transaction (+) Button */}
         <button
           onClick={onOpenAddModal}
-          className="flex items-center justify-center w-12 h-12 rounded-full bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white shadow-md border border-emerald-500/30 transition-transform cursor-pointer"
+          className="flex items-center justify-center w-12 h-12 rounded-full bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white shadow-lg border border-emerald-500/30 transition-transform cursor-pointer"
           aria-label="Add transaction"
           title="Add transaction"
         >
-          <Plus className="w-5 h-5 stroke-[2]" />
+          <Plus className="w-5 h-5 stroke-[2.2]" />
         </button>
       </div>
+      )}
 
       {/* Floating Notch 6-Tab Bottom Navigation for Mobile (Home, Transactions, People, UPI QR, Reports, More) */}
       {(() => {
@@ -595,9 +676,10 @@ export const MobileNav: React.FC<MobileNavProps> = ({
 
         return (
           <nav
+            ref={bottomNavRef}
             aria-label="Mobile Navigation"
             data-testid="floating-notch-tab-bar"
-            className="fixed bottom-0 inset-x-0 z-30 lg:hidden pointer-events-none px-2 sm:px-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] pt-2"
+            className="fixed bottom-0 inset-x-0 z-30 lg:hidden pointer-events-none px-2 sm:px-3 pb-[max(0.65rem,env(safe-area-inset-bottom,0px))] pt-1.5"
           >
             <div className="pointer-events-auto relative mx-auto max-w-lg rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200/90 dark:border-slate-700/80 shadow-[0_12px_32px_-8px_rgba(15,23,42,0.22)] dark:shadow-[0_12px_32px_-8px_rgba(0,0,0,0.65)] px-1.5 py-1.5">
               {/* Smooth Sliding Floating Notch Pill */}

@@ -2,6 +2,7 @@ import React from 'react';
 import { GitCompare, Check, Cloud, Smartphone } from 'lucide-react';
 import { Transaction } from '../../../types';
 import { formatINR, formatDisplayDate, formatDisplayTime } from '../../../lib/dateUtils';
+import { ModalPortal } from '../ModalPortal';
 
 export interface ConflictResolverModalProps {
   isOpen: boolean;
@@ -25,13 +26,14 @@ export const ConflictResolverModal: React.FC<ConflictResolverModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="conflict-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-md animate-fade-in"
-    >
-      <div className="relative w-full max-w-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl p-6 sm:p-8 overflow-hidden max-h-[90vh] flex flex-col">
+    <ModalPortal>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="conflict-modal-title"
+        className="fixed inset-0 z-[110] flex items-center justify-center p-3 sm:p-4 bg-slate-950/70 backdrop-blur-md animate-fade-in"
+      >
+        <div className="relative w-full max-w-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl p-5 sm:p-8 overflow-hidden max-h-[92dvh] sm:max-h-[90dvh] flex flex-col">
         <div className="flex items-center gap-3 mb-4 shrink-0">
           <div className="p-3 bg-purple-100 dark:bg-purple-950/70 border border-purple-200 dark:border-purple-900/50 rounded-2xl text-purple-600 dark:text-purple-400">
             <GitCompare className="w-6 h-6" />
@@ -148,5 +150,6 @@ export const ConflictResolverModal: React.FC<ConflictResolverModalProps> = ({
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 };

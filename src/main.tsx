@@ -2,6 +2,9 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import App from './App.tsx';
+import { installGlobalFrontendErrorHandlers } from './lib/errorReporter';
+
+installGlobalFrontendErrorHandlers();
 
 // Register a single deduplicated Service Worker for PWA offline & Web Push support
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {

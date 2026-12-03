@@ -6,6 +6,7 @@ import { Transaction, TransactionType } from '../../types';
 import { formatDisplayDate } from '../../lib/dateUtils';
 import { UnsavedChangesModal } from '../common/states';
 import { processImageAttachment, isSafeAttachmentUrl } from '../../lib/attachmentUtils';
+import { ModalPortal } from '../common/ModalPortal';
 
 interface EditTransactionModalProps {
   transaction: Transaction | null;
@@ -176,8 +177,14 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-sm animate-fade-in overflow-y-auto">
-      <div className="relative w-full max-w-lg my-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+    <ModalPortal>
+      <div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-sm overscroll-contain animate-fade-in">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Edit Transaction"
+          className="relative w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] sm:max-h-[90dvh]"
+        >
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between shrink-0 bg-slate-50/50 dark:bg-slate-800/30">
           <div className="flex items-center gap-2.5">
@@ -204,7 +211,8 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-4">
+        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 sm:p-6 space-y-4">
           {/* Amount */}
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
@@ -450,8 +458,10 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
             )}
           </div>
 
-          {/* Actions */}
-          <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100 dark:border-slate-800 shrink-0">
+          </div>
+
+          {/* Actions (pinned) */}
+          <div className="flex items-center justify-end gap-3 px-5 sm:px-6 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom,0px))] border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0">
             <button
               type="button"
               onClick={handleAttemptClose}
@@ -488,5 +498,6 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
         onDiscard={handleDiscardChanges}
       />
     </div>
+    </ModalPortal>
   );
 };

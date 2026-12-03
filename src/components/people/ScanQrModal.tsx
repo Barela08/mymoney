@@ -27,6 +27,7 @@ import { useToast } from '../../context/ToastContext';
 import { usePwaInstall } from '../../context/PwaInstallContext';
 import { udharDeletionApi, ResolveQrResponse, UdharTransactionItem } from '../../lib/udharDeletionApi';
 import { parseQrPayload } from '../../lib/sharedUdharEngine';
+import { ModalPortal } from '../common/ModalPortal';
 
 interface ScanQrModalProps {
   isOpen: boolean;
@@ -857,8 +858,21 @@ export const ScanQrModal: React.FC<ScanQrModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in">
-      <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-sm sm:max-w-md w-full p-5 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-2xl space-y-4 relative max-h-[92vh] overflow-y-auto">
+    <ModalPortal>
+      <div
+        className="fixed inset-0 z-[90] bg-slate-950/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overscroll-contain animate-fade-in"
+        onClick={() => {
+          stopCamera();
+          onClose();
+        }}
+      >
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Scan Udhar QR Code"
+          onClick={(e) => e.stopPropagation()}
+          className="bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl max-w-sm sm:max-w-md w-full p-5 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom,0px))] border border-slate-200 dark:border-slate-800 shadow-2xl space-y-4 relative max-h-[92dvh] sm:max-h-[90dvh] overflow-y-auto overscroll-contain"
+        >
         {/* Modal Header */}
         <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-center gap-2.5">
@@ -1579,7 +1593,8 @@ export const ScanQrModal: React.FC<ScanQrModalProps> = ({
             )}
           </div>
         ) : null}
+        </div>
       </div>
-    </div>
+    </ModalPortal>
   );
 };

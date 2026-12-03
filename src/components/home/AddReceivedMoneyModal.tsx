@@ -19,6 +19,7 @@ import {
 } from '../../lib/receivedMoneyCategories';
 import { getCurrentISTDate, getCurrentISTTime, formatINR } from '../../lib/dateUtils';
 import { TransactionSubcategory } from '../../types';
+import { ModalPortal } from '../common/ModalPortal';
 
 interface AddReceivedMoneyModalProps {
   isOpen: boolean;
@@ -125,16 +126,18 @@ export const AddReceivedMoneyModal: React.FC<AddReceivedMoneyModalProps> = ({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="add-received-money-title"
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/70 backdrop-blur-sm animate-fade-in"
-    >
+    <ModalPortal>
       <div
-        className="w-full sm:max-w-lg bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col animate-slide-up sm:animate-scale-in"
-        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="add-received-money-title"
+        onClick={() => !isSubmitting && onClose()}
+        className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/70 backdrop-blur-sm overscroll-contain animate-fade-in"
       >
+        <div
+          className="w-full sm:max-w-lg bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden max-h-[92dvh] sm:max-h-[90dvh] flex flex-col animate-slide-up sm:animate-scale-in"
+          onClick={(e) => e.stopPropagation()}
+        >
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between shrink-0 bg-slate-50/50 dark:bg-slate-900/50">
           <div className="flex items-center gap-3">
@@ -161,7 +164,8 @@ export const AddReceivedMoneyModal: React.FC<AddReceivedMoneyModalProps> = ({
         </div>
 
         {/* Scrollable Form Body */}
-        <form onSubmit={handleSubmit} className="p-6 overflow-y-auto space-y-5 flex-1">
+        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
+          <div className="p-6 overflow-y-auto overscroll-contain space-y-5 flex-1 min-h-0">
           {/* 1. Large Amount Input (Primary Focus) */}
           <div>
             <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-2">
@@ -386,8 +390,10 @@ export const AddReceivedMoneyModal: React.FC<AddReceivedMoneyModalProps> = ({
             )}
           </div>
 
-          {/* Action Buttons */}
-          <div className="pt-2 flex items-center justify-end gap-3">
+          </div>
+
+          {/* Action Buttons (pinned) */}
+          <div className="px-6 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom,0px))] border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0 flex items-center justify-end gap-3">
             <button
               type="button"
               onClick={onClose}
@@ -414,5 +420,6 @@ export const AddReceivedMoneyModal: React.FC<AddReceivedMoneyModalProps> = ({
         </form>
       </div>
     </div>
+    </ModalPortal>
   );
 };

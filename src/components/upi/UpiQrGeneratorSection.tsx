@@ -452,7 +452,7 @@ export const UpiQrGeneratorSection: React.FC<UpiQrGeneratorSectionProps> = ({
   const parsedDisplayAmount = generatedFixedAmount ? Number(generatedFixedAmount) : 0;
 
   return (
-    <div className="space-y-5 max-w-5xl mx-auto pb-12" data-testid="upi-qr-page">
+    <div className="space-y-5 max-w-5xl mx-auto pb-24 lg:pb-8" data-testid="upi-qr-page">
       {/* Top Banner / Header */}
       <div className="p-5 sm:p-6 rounded-3xl bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 border border-slate-800 text-white shadow-xl relative overflow-hidden">
         <div className="absolute top-0 right-0 p-8 opacity-10 pointer-events-none">
@@ -833,13 +833,15 @@ export const UpiQrGeneratorSection: React.FC<UpiQrGeneratorSectionProps> = ({
               onClick={() => setIsSideMenuOpen(false)}
             >
               <aside
+                role="dialog"
+                aria-modal="true"
                 aria-label="UPI QR Options"
                 data-testid="upi-side-drawer"
                 onClick={(e) => e.stopPropagation()}
                 className="w-full max-w-sm h-full bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col animate-drawer-right"
               >
                 {/* Drawer Header */}
-                <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between shrink-0">
                   <div>
                     <h3 className="text-sm font-black text-slate-900 dark:text-slate-100">
                       QR Options
@@ -859,7 +861,7 @@ export const UpiQrGeneratorSection: React.FC<UpiQrGeneratorSectionProps> = ({
                 </div>
 
                 {/* Drawer Body */}
-                <div className="p-5 space-y-6 overflow-y-auto flex-1">
+                <div className="p-5 pb-[max(1.5rem,env(safe-area-inset-bottom,0px))] space-y-6 overflow-y-auto flex-1 min-h-0">
                   {/* Generate QR with Amount */}
                   <div className="space-y-3.5">
                     <div className="flex items-center gap-2">
@@ -1064,11 +1066,13 @@ export const UpiQrGeneratorSection: React.FC<UpiQrGeneratorSectionProps> = ({
       {/* Remove UPI ID Confirmation Modal */}
       {removeConfirmOpen && createPortal(
         <div
-          className="fixed inset-0 z-[90] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-[95] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
           onClick={() => !removing && setRemoveConfirmOpen(false)}
         >
           <div
-            className="w-full max-w-sm bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 p-5 shadow-2xl space-y-4"
+            role="dialog"
+            aria-modal="true"
+            className="w-full max-w-sm max-h-[90dvh] overflow-y-auto bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 p-5 shadow-2xl space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start gap-3">
@@ -1108,9 +1112,17 @@ export const UpiQrGeneratorSection: React.FC<UpiQrGeneratorSectionProps> = ({
       )}
 
       {/* Full Screen View Modal */}
-      {isPreviewOpen && qrDataUrl && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 max-w-sm w-full text-center space-y-4 shadow-2xl animate-in fade-in zoom-in-95">
+      {isPreviewOpen && qrDataUrl && createPortal(
+        <div
+          className="fixed inset-0 z-[95] bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4"
+          onClick={() => setIsPreviewOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 max-w-sm w-full max-h-[92dvh] overflow-y-auto overscroll-contain text-center space-y-4 shadow-2xl animate-in fade-in zoom-in-95"
+          >
             <div className="flex items-center justify-between">
               <span className="text-xs font-black uppercase tracking-wider text-indigo-600">
                 BHIM UPI QR
@@ -1129,7 +1141,7 @@ export const UpiQrGeneratorSection: React.FC<UpiQrGeneratorSectionProps> = ({
               <img
                 src={qrDataUrl}
                 alt="UPI QR Code"
-                className="w-64 h-64 object-contain mx-auto"
+                className="w-60 h-60 sm:w-64 sm:h-64 object-contain mx-auto"
               />
             </div>
 
@@ -1163,7 +1175,8 @@ export const UpiQrGeneratorSection: React.FC<UpiQrGeneratorSectionProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

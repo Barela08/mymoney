@@ -5,8 +5,16 @@ import { getSavedUpiProfileForUser, getLatestUpiConsentInfo } from './userAccoun
 import {
   createNotification,
   notifyQrConnected,
+  notifyUdharCreated,
   updateConnectionRequestNotificationsState,
 } from './notificationService.js';
+import {
+  sendUdharCreatedEmails,
+  sendUdharSettledEmails,
+  sendUdharUpdatedEmails,
+  sendUdharAcceptedEmails,
+  sendUdharRejectedEmails,
+} from './email.js';
 import {
   normalizeSearchQuery,
   classifyLiveSearchQuery,
@@ -648,7 +656,7 @@ export async function searchUsersRest(authUser: AuthenticatedUser, rawQuery: str
   let activeUsers = (usersRes.data || []).filter((u) => isDiscoverableNormalUser(u));
 
   // Also check Supabase Auth display names (user_metadata.full_name/name) when searching by name
-  if (classified.mode === 'name_or_username') {
+  if (classified.mode === 'name') {
     const { url, key } = getRestConfig();
     const serviceKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
     if (serviceKey && key === serviceKey) {
@@ -2076,15 +2084,18 @@ export async function saveContactRest(authUser: AuthenticatedUser, body: any) {
   const relationshipType = (body.relationship_type || body.relationshipType || 'Friend').trim();
   const notes = (body.notes || '').trim();
   const photoUrl = (body.photo_url || body.photoUrl || '').trim() || null;
-  const requestedLinkedUserId = (body.linked_user_id || body.linkedUserId || '').trim() || null;
+  const isLocalOnly = Boolean(body.is_local_only ?? body.isLocalOnly ?? body.mode === 'local');
+  const requestedLinkedUserId = isLocalOnly
+    ? null
+    : (body.linked_user_id || body.linkedUserId || '').trim() || null;
 
   if (!name) {
     return { status: 400, body: { success: false, message: "Person's name is required." } };
   }
 
-  // IMPORTANT SECURITY RULE: NEVER silently auto-link manual contacts by name match,
-  // and NEVER create an active connected entry for a searched registered user without Method A acceptance!
-  if (requestedLinkedUserId) {
+  // IMPORTANT SECURITY RULE: NEVER silently auto-link manual/local contacts by name match,
+  // and NEVER convert an explicit Local Person into a Connected User request!
+  if (!isLocalOnly && requestedLinkedUserId) {
     if (requestedLinkedUserId === authUser.id) {
       return { status: 400, body: { success: false, message: 'You cannot add yourself as a contact.' } };
     }
@@ -2136,9 +2147,8 @@ export async function saveContactRest(authUser: AuthenticatedUser, body: any) {
     };
   }
 
-  // If user entered an exact email or 10-digit phone manually without picking from search,
-  // check if a registered user matches and route through two-sided connection flow.
-  if (!requestedLinkedUserId && (email || phone.replace(/\D/g, '').length >= 10)) {
+  // Only check email/phone matching when NOT explicitly adding a Local Person
+  if (!isLocalOnly && !requestedLinkedUserId && (email || phone.replace(/\D/g, '').length >= 10)) {
     let matchedUser: any = null;
     if (email) {
       const emailRes = await sbRest<any[]>(
@@ -2878,11 +2888,14 @@ export async function getUdharTransactionsRest(authUser: AuthenticatedUser) {
 }
 
 export async function createUdharTransactionRest(authUser: AuthenticatedUser, body: any) {
+  const isLocalOnly = Boolean(body.is_local_only ?? body.isLocalOnly ?? body.mode === 'local');
   let counterpartName = (body.counterpart_name || body.person_name || '').trim();
-  const counterpartUserId = (body.counterpart_user_id || body.counterpartUserId || '').trim() || null;
-  const qrToken = (body.qr_token || body.qrToken || body.pairingToken || '').trim();
-  const pairingCode = (body.pairing_code || body.pairingCode || '').replace(/\s+/g, '').trim().toUpperCase();
-  const qrDataRaw = (body.qrData || body.qr_data || '').trim();
+  const counterpartUserId = isLocalOnly
+    ? null
+    : (body.counterpart_user_id || body.counterpartUserId || '').trim() || null;
+  const qrToken = isLocalOnly ? '' : (body.qr_token || body.qrToken || body.pairingToken || '').trim();
+  const pairingCode = isLocalOnly ? '' : (body.pairing_code || body.pairingCode || '').replace(/\s+/g, '').trim().toUpperCase();
+  const qrDataRaw = isLocalOnly ? '' : (body.qrData || body.qr_data || '').trim();
   const direction = body.direction;
   const amount = roundMoney(parseFloat(body.amount));
   const txDate = body.transaction_date || body.date || new Date().toISOString().split('T')[0];
@@ -2930,7 +2943,7 @@ export async function createUdharTransactionRest(authUser: AuthenticatedUser, bo
   let singleUseTokenRecordId: string | null = null;
 
   // METHOD B: Valid QR or Confirmation Code resolves owner server-side & bypasses manual confirmation
-  if (qrToken || pairingCode || qrDataRaw) {
+  if (!isLocalOnly && (qrToken || pairingCode || qrDataRaw)) {
     const resolved = await resolveQrRest(authUser, {
       qrData: qrDataRaw || undefined,
       pairingToken: qrToken || undefined,
@@ -3070,6 +3083,7 @@ export async function createUdharTransactionRest(authUser: AuthenticatedUser, bo
     }
 
     const createdUserA = insertRes.data.find((r) => r.user_id === authUser.id) || insertRes.data[0];
+    const createdUserB = insertRes.data.find((r) => r.user_id === registeredUser.id) || insertRes.data[1] || createdUserA;
 
     await ensureConnectionAndReciprocalContactsRest(authUser, registeredUser, 'Friend');
 
@@ -3088,7 +3102,7 @@ export async function createUdharTransactionRest(authUser: AuthenticatedUser, bo
           metadata: {
             actionType: 'udhar_qr_confirmed',
             linkId,
-            udharId: createdUserA.id,
+            udharId: createdUserB.id,
             senderName: authUser.full_name,
             amount,
             direction: counterpartDirection,
@@ -3128,7 +3142,7 @@ export async function createUdharTransactionRest(authUser: AuthenticatedUser, bo
         metadata: {
           actionType: 'udhar_confirmation_request',
           linkId,
-          udharId: createdUserA.id,
+          udharId: createdUserB.id,
           requesterUserId: authUser.id,
           requesterName: authUser.full_name,
           requesterAvatar: authUser.avatar_url || null,
@@ -3136,10 +3150,27 @@ export async function createUdharTransactionRest(authUser: AuthenticatedUser, bo
           direction: counterpartDirection,
           description: description || plainNotes || null,
           transactionDate: txDate,
+          requestStatus: 'pending',
           creationMethod: 'manual',
         },
       });
     }
+
+    void sendUdharCreatedEmails({
+      transactionId: createdUserA.id,
+      linkId,
+      initiatorUserId: authUser.id,
+      initiatorName: authUser.full_name || 'My Money User',
+      initiatorEmail: authUser.email,
+      counterpartUserId: registeredUser.id,
+      counterpartName: registeredUser.full_name,
+      counterpartEmail: registeredUser.email,
+      direction,
+      amount,
+      description: description || plainNotes || undefined,
+      transactionDate: txDate,
+      status: initialLifecycle,
+    }).catch(() => {});
 
     const userMap = new Map<string, any>([[registeredUser.id, registeredUser]]);
     return {
@@ -3156,7 +3187,7 @@ export async function createUdharTransactionRest(authUser: AuthenticatedUser, bo
       },
     };
   } else {
-    // Manual / Local Contact Udhar (unlinked local record)
+    // Manual / Local Contact Udhar (unlinked local record; ZERO app notifications or emails to other users)
     const packedNotes = packStructuredNote(plainNotes, {
       category,
       payment_method: paymentMethod,
@@ -3210,6 +3241,34 @@ export async function createUdharTransactionRest(authUser: AuthenticatedUser, bo
       },
     }).catch(() => {});
 
+    void notifyUdharCreated({
+      initiatorUserId: authUser.id,
+      initiatorName: authUser.full_name || 'Friend',
+      recipientUserId: null,
+      transactionId: insertRes.data[0].id,
+      contactName: counterpartName,
+      amount,
+      direction,
+      dueDate,
+    }).catch(() => {});
+
+    void sendUdharCreatedEmails({
+      transactionId: insertRes.data[0].id,
+      linkId,
+      initiatorUserId: authUser.id,
+      initiatorName: authUser.full_name || 'My Money User',
+      initiatorEmail: authUser.email,
+      counterpartUserId: null,
+      counterpartName,
+      counterpartEmail: null,
+      isLocalOnly: true,
+      direction,
+      amount,
+      description: description || plainNotes || undefined,
+      transactionDate: txDate,
+      status: 'confirmed',
+    }).catch(() => {});
+
     return {
       status: 201,
       body: {
@@ -3239,7 +3298,7 @@ export async function createUdharViaQrRest(authUser: AuthenticatedUser, body: an
 
 export async function confirmUdharTransactionRest(authUser: AuthenticatedUser, txId: string) {
   const txRes = await sbRest<any[]>(
-    `udhar_transactions?id=eq.${encodeURIComponent(txId)}&user_id=eq.${encodeURIComponent(authUser.id)}&limit=1`
+    `udhar_transactions?or=(id.eq.${encodeURIComponent(txId)},link_id.eq.${encodeURIComponent(txId)})&user_id=eq.${encodeURIComponent(authUser.id)}&limit=1`
   );
   if (!txRes.ok || !txRes.data || txRes.data.length === 0) {
     return { status: 404, body: { success: false, message: 'Transaction not found.' } };
@@ -3300,6 +3359,19 @@ export async function confirmUdharTransactionRest(authUser: AuthenticatedUser, t
         amount: parseFloat(tx.original_amount) || 0,
       },
     });
+    void sendUdharAcceptedEmails({
+      transactionId: tx.id,
+      linkId: tx.link_id,
+      creatorUserId: tx.counterpart_user_id,
+      creatorName: tx.counterpart_name || undefined,
+      deciderUserId: authUser.id,
+      deciderName: authUser.full_name || 'User',
+      deciderEmail: authUser.email,
+      amount: parseFloat(tx.original_amount) || 0,
+      directionForCreator: tx.direction === 'gave' ? 'took' : 'gave',
+      description: meta.description || note || undefined,
+      transactionDate: tx.transaction_date,
+    }).catch(() => {});
   }
 
   return {
@@ -3314,7 +3386,7 @@ export async function confirmUdharTransactionRest(authUser: AuthenticatedUser, t
 
 export async function rejectUdharTransactionRest(authUser: AuthenticatedUser, txId: string, reason?: string) {
   const txRes = await sbRest<any[]>(
-    `udhar_transactions?id=eq.${encodeURIComponent(txId)}&user_id=eq.${encodeURIComponent(authUser.id)}&limit=1`
+    `udhar_transactions?or=(id.eq.${encodeURIComponent(txId)},link_id.eq.${encodeURIComponent(txId)})&user_id=eq.${encodeURIComponent(authUser.id)}&limit=1`
   );
   if (!txRes.ok || !txRes.data || txRes.data.length === 0) {
     return { status: 404, body: { success: false, message: 'Transaction not found.' } };
@@ -3395,6 +3467,20 @@ export async function rejectUdharTransactionRest(authUser: AuthenticatedUser, tx
         reason: cleanReason,
       },
     });
+    void sendUdharRejectedEmails({
+      transactionId: tx.id,
+      linkId: tx.link_id,
+      creatorUserId: tx.counterpart_user_id,
+      creatorName: tx.counterpart_name || undefined,
+      deciderUserId: authUser.id,
+      deciderName: authUser.full_name || 'User',
+      deciderEmail: authUser.email,
+      amount: parseFloat(tx.original_amount) || 0,
+      directionForCreator: tx.direction === 'gave' ? 'took' : 'gave',
+      description: meta.description || note || undefined,
+      transactionDate: tx.transaction_date,
+      reason: cleanReason,
+    }).catch(() => {});
   }
 
   return {
@@ -3409,7 +3495,7 @@ export async function rejectUdharTransactionRest(authUser: AuthenticatedUser, tx
 
 export async function cancelUdharRequestRest(authUser: AuthenticatedUser, txId: string, reason?: string) {
   const txRes = await sbRest<any[]>(
-    `udhar_transactions?id=eq.${encodeURIComponent(txId)}&user_id=eq.${encodeURIComponent(authUser.id)}&limit=1`
+    `udhar_transactions?or=(id.eq.${encodeURIComponent(txId)},link_id.eq.${encodeURIComponent(txId)})&user_id=eq.${encodeURIComponent(authUser.id)}&limit=1`
   );
   if (!txRes.ok || !txRes.data || txRes.data.length === 0) {
     return { status: 404, body: { success: false, message: 'Transaction not found.' } };
@@ -3656,39 +3742,22 @@ export async function repayUdharRest(authUser: AuthenticatedUser, txId: string, 
     }
   }
 
-  // Merge any in-memory fallback pending requests
-  for (const r of fallbackPendingRequests.values()) {
-    if (r.user_b_id === authUser.id) {
-      const u = userMap.get(r.user_a_id);
-      incoming.push({
-        id: r.id,
-        direction: 'incoming',
-        requesterUserId: r.user_a_id,
-        displayName: u?.full_name || 'My Money User',
-        avatarUrl: u?.avatar_url || null,
-        isVerified: Boolean(u?.is_verified ?? true),
-        status: 'pending',
-        relationshipType: r.relationship_type || 'Friend',
-        requestedVia: r.requested_via || 'search',
-        connectionMethod: r.connection_method || 'SEARCH',
-        createdAt: r.created_at,
-      });
-    } else if (r.user_a_id === authUser.id) {
-      const u = userMap.get(r.user_b_id);
-      outgoing.push({
-        id: r.id,
-        direction: 'outgoing',
-        targetUserId: r.user_b_id,
-        displayName: u?.full_name || 'My Money User',
-        avatarUrl: u?.avatar_url || null,
-        isVerified: Boolean(u?.is_verified ?? true),
-        status: 'pending',
-        relationshipType: r.relationship_type || 'Friend',
-        requestedVia: r.requested_via || 'search',
-        connectionMethod: r.connection_method || 'SEARCH',
-        createdAt: r.created_at,
-      });
-    }
+  if (calc.repaymentStatus === 'confirmed' && calc.isSettled) {
+    const createdRep = insertRep.data[0];
+    void sendUdharSettledEmails({
+      transactionId: createdRep?.id || tx.id,
+      linkId: tx.link_id,
+      initiatorUserId: authUser.id,
+      initiatorName: authUser.full_name || 'My Money User',
+      initiatorEmail: authUser.email,
+      counterpartUserId: tx.counterpart_user_id || null,
+      counterpartName: tx.counterpart_name,
+      isLocalOnly: !tx.counterpart_user_id,
+      amountSettled: repayAmount,
+      settlementDate: repayDate,
+      updatedBalance: calc.nextRemainingAmount ?? 0,
+      direction: tx.direction,
+    }).catch(() => {});
   }
 
   return {
@@ -3770,6 +3839,23 @@ export async function confirmRepaymentRest(authUser: AuthenticatedUser, repaymen
       type: 'repayment_confirmed',
       relatedEntityId: tx.link_id,
     });
+  }
+
+  if (isSettled) {
+    void sendUdharSettledEmails({
+      transactionId: repaymentId || tx.id,
+      linkId: tx.link_id,
+      initiatorUserId: authUser.id,
+      initiatorName: authUser.full_name || 'My Money User',
+      initiatorEmail: authUser.email,
+      counterpartUserId: tx.counterpart_user_id || null,
+      counterpartName: tx.counterpart_name,
+      isLocalOnly: !tx.counterpart_user_id,
+      amountSettled: parseFloat(rep.amount) || 0,
+      settlementDate: rep.repayment_date || nowIso.split('T')[0],
+      updatedBalance: 0,
+      direction: tx.direction,
+    }).catch(() => {});
   }
 
   return {
@@ -3953,6 +4039,23 @@ export async function editUdharRest(authUser: AuthenticatedUser, txId: string, b
     });
   }
 
+  void sendUdharUpdatedEmails({
+    transactionId: tx.id,
+    linkId: tx.link_id,
+    updateRevision: `${tx.id}:${nowIso}`,
+    initiatorUserId: authUser.id,
+    initiatorName: authUser.full_name || 'My Money User',
+    initiatorEmail: authUser.email,
+    counterpartUserId: tx.counterpart_user_id || null,
+    counterpartName: tx.counterpart_name,
+    isLocalOnly: !tx.counterpart_user_id,
+    amount: validation.nextOriginalAmount!,
+    direction: tx.direction,
+    description: nextPlainNote || undefined,
+    transactionDate: nextDate,
+    status: lifecycle === 'pending_confirmation' ? 'pending_confirmation' : validation.nextStatus!,
+  }).catch(() => {});
+
   return {
     status: 200,
     body: {
@@ -4069,6 +4172,21 @@ export async function settleUdharRest(authUser: AuthenticatedUser, txId: string,
       relatedEntityId: tx.link_id,
     });
   }
+
+  void sendUdharSettledEmails({
+    transactionId: tx.id,
+    linkId: tx.link_id,
+    initiatorUserId: authUser.id,
+    initiatorName: authUser.full_name || 'My Money User',
+    initiatorEmail: authUser.email,
+    counterpartUserId: tx.counterpart_user_id || null,
+    counterpartName: tx.counterpart_name,
+    isLocalOnly: !tx.counterpart_user_id,
+    amountSettled: currentBal,
+    settlementDate: settleDate,
+    updatedBalance: 0,
+    direction: tx.direction,
+  }).catch(() => {});
 
   return {
     status: 200,

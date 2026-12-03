@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { AlertTriangle, X, Trash2 } from 'lucide-react';
+import { ModalPortal } from './ModalPortal';
 
 interface ConfirmModalProps {
   isOpen: boolean;
@@ -49,19 +50,20 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="confirm-modal-title"
-      onClick={() => {
-        if (!isLoading) onCancel();
-      }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm animate-fade-in"
-    >
+    <ModalPortal>
       <div
-        onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl p-6 overflow-hidden animate-scale-up"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="confirm-modal-title"
+        onClick={() => {
+          if (!isLoading) onCancel();
+        }}
+        className="fixed inset-0 z-[105] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm overscroll-contain animate-fade-in"
       >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="relative w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl p-6 max-h-[90dvh] overflow-y-auto animate-scale-up"
+        >
         {/* Header Icon & Title */}
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -148,5 +150,6 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 };

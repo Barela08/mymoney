@@ -17,7 +17,8 @@ import {
   Smartphone,
   PlusCircle,
   Receipt,
-  FileQuestion,
+  ShieldCheck,
+  Phone,
   UserPlus,
   AlertTriangle,
   ChevronDown,
@@ -30,6 +31,7 @@ import { StatCard } from '../common/StatCard';
 import { SearchVoiceBar } from '../common/SearchVoiceBar';
 import { ConfirmModal } from '../common/ConfirmModal';
 import { EmptyState } from '../common/EmptyState';
+import { ModalPortal } from '../common/ModalPortal';
 import { SkeletonCardsGrid, SkeletonTable } from '../common/states';
 import { EditTransactionModal } from '../modals/EditTransactionModal';
 import { Transaction, PersonSummary, SortOrder } from '../../types';
@@ -124,10 +126,20 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
   const [isScanQrOpen, setIsScanQrOpen] = useState(false);
   const [isSavedPeopleOpen, setIsSavedPeopleOpen] = useState(false);
   const [isAddPersonModalOpen, setIsAddPersonModalOpen] = useState(false);
+  const [addPersonInitialTab, setAddPersonInitialTab] = useState<'search' | 'qr' | 'manual'>('search');
+  const [directoryTab, setDirectoryTab] = useState<'connected' | 'local'>('connected');
+  const [directorySearch, setDirectorySearch] = useState('');
+  const [isQuickLocalOpen, setIsQuickLocalOpen] = useState(false);
+  const [quickLocalName, setQuickLocalName] = useState('');
+  const [quickLocalPhone, setQuickLocalPhone] = useState('');
+  const [quickLocalNotes, setQuickLocalNotes] = useState('');
+  const [isSavingQuickLocal, setIsSavingQuickLocal] = useState(false);
   const [selectedTxForRepay, setSelectedTxForRepay] = useState<UdharTransactionItem | null>(null);
   const [selectedTxForDispute, setSelectedTxForDispute] = useState<UdharTransactionItem | null>(null);
   const [selectedTxForDetail, setSelectedTxForDetail] = useState<UdharTransactionItem | null>(null);
   const [initialPersonForAdd, setInitialPersonForAdd] = useState<string | undefined>(undefined);
+  const [initialPersonUserIdForAdd, setInitialPersonUserIdForAdd] = useState<string | null | undefined>(undefined);
+  const [initialPersonKindForAdd, setInitialPersonKindForAdd] = useState<'connected' | 'local' | undefined>(undefined);
   const [selectedPersonForDetails, setSelectedPersonForDetails] = useState<PersonSummary | null>(null);
   const [connectedSuccessPerson, setConnectedSuccessPerson] = useState<{
     name: string;
@@ -459,6 +471,115 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
     setExpandedRepayments((prev) => ({ ...prev, [txId]: !prev[txId] }));
   };
 
+  const handleQuickSaveLocalPerson = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = quickLocalName.trim();
+    if (!cleanName) {
+      toast.error('Name Required', "Please enter the person's name.");
+      return;
+    }
+    if (isSavingQuickLocal) return;
+    setIsSavingQuickLocal(true);
+    try {
+      const res = await udharDeletionApi.saveContact({
+        name: cleanName,
+        phone: quickLocalPhone.trim() || undefined,
+        notes: quickLocalNotes.trim() || undefined,
+        linked_user_id: null,
+        is_local_only: true,
+      });
+      if (res.success) {
+        toast.success('Local Person Added', `${cleanName} added to your Local People list.`);
+        setQuickLocalName('');
+        setQuickLocalPhone('');
+        setQuickLocalNotes('');
+        setIsQuickLocalOpen(false);
+        await Promise.all([refreshContacts(), fetchUdharData()]);
+      } else {
+        toast.error('Save Failed', res.message || 'Could not add local person.');
+      }
+    } catch (err: any) {
+      toast.error('Save Failed', err?.message || 'Could not add local person.');
+    } finally {
+      setIsSavingQuickLocal(false);
+    }
+  };
+
+  const mergedPeopleSummaries = useMemo<PersonSummary[]>(() => {
+    const base: PersonSummary[] = [...peopleSummaries];
+    const seenLinkedIds = new Set(
+      base.map((p) => p.linkedUserId).filter((v): v is string => Boolean(v))
+    );
+    const seenContactIds = new Set(
+      base.map((p) => p.contactId).filter((v): v is string => Boolean(v))
+    );
+    const seenNames = new Set(base.map((p) => p.name.trim().toLowerCase()));
+
+    for (const c of savedContacts) {
+      const norm = (c.name || '').trim().toLowerCase();
+      const linkedId = c.is_local_only ? null : c.linked_user_id || null;
+      if (
+        (linkedId && seenLinkedIds.has(linkedId)) ||
+        (c.id && seenContactIds.has(c.id)) ||
+        (norm && seenNames.has(norm))
+      ) {
+        continue;
+      }
+      base.push({
+        name: c.name,
+        contactId: c.id,
+        linkedUserId: linkedId,
+        isRegisteredUser: Boolean(linkedId),
+        phone: c.phone || undefined,
+        email: c.email || undefined,
+        avatarUrl: c.photo_url || undefined,
+        totalGiven: 0,
+        totalReceived: 0,
+        outstandingBalance: Number(c.net_balance || 0),
+        transactionCount: 0,
+        pendingRequestsCount: 0,
+        pendingRequestsAmount: 0,
+        transactions: [],
+        lastTransactionDate: c.updated_at || c.created_at,
+      });
+      if (linkedId) seenLinkedIds.add(linkedId);
+      if (c.id) seenContactIds.add(c.id);
+      if (norm) seenNames.add(norm);
+    }
+    return base;
+  }, [peopleSummaries, savedContacts]);
+
+  const connectedPeople = useMemo(
+    () => mergedPeopleSummaries.filter((p) => Boolean(p.linkedUserId || p.isRegisteredUser)),
+    [mergedPeopleSummaries]
+  );
+
+  const localPeople = useMemo(
+    () => mergedPeopleSummaries.filter((p) => !p.linkedUserId && !p.isRegisteredUser),
+    [mergedPeopleSummaries]
+  );
+
+  const filteredDirectoryPeople = useMemo(() => {
+    const source = directoryTab === 'connected' ? connectedPeople : localPeople;
+    const q = directorySearch.trim().toLowerCase();
+    if (!q) return source;
+    return source.filter((p) => {
+      const contactMatch = savedContacts.find(
+        (c) =>
+          (p.contactId && c.id === p.contactId) ||
+          (p.linkedUserId && c.linked_user_id === p.linkedUserId) ||
+          c.name.trim().toLowerCase() === p.name.trim().toLowerCase()
+      );
+      return (
+        p.name.toLowerCase().includes(q) ||
+        (p.phone && p.phone.toLowerCase().includes(q)) ||
+        (p.email && p.email.toLowerCase().includes(q)) ||
+        (contactMatch?.phone && contactMatch.phone.toLowerCase().includes(q)) ||
+        (contactMatch?.notes && contactMatch.notes.toLowerCase().includes(q))
+      );
+    });
+  }, [directoryTab, connectedPeople, localPeople, directorySearch, savedContacts]);
+
   // Filtered transactions
   const todayStr = new Date().toISOString().split('T')[0];
 
@@ -545,24 +666,31 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
   const currentSelectedPerson = useMemo(() => {
     if (!selectedPersonForDetails) return null;
     return (
-      peopleSummaries.find(
+      mergedPeopleSummaries.find(
         (p) =>
           (selectedPersonForDetails.linkedUserId && p.linkedUserId === selectedPersonForDetails.linkedUserId) ||
+          (selectedPersonForDetails.contactId && p.contactId === selectedPersonForDetails.contactId) ||
           p.name.trim().toLowerCase() === selectedPersonForDetails.name.trim().toLowerCase()
       ) || selectedPersonForDetails
     );
-  }, [selectedPersonForDetails, peopleSummaries]);
+  }, [selectedPersonForDetails, mergedPeopleSummaries]);
+
+  const isRemovingLocalPerson = Boolean(
+    pendingRemovePerson && !pendingRemovePerson.isRegisteredUser && !pendingRemovePerson.linkedUserId
+  );
 
   const sharedProfileModals = (
     <>
       <ConfirmModal
         isOpen={Boolean(pendingRemovePerson)}
-        title="Remove Connection?"
+        title={isRemovingLocalPerson ? 'Delete Local Person?' : 'Remove Connection?'}
         subtitle="Existing Udhaar transactions and balances remain completely intact."
         message={
           pendingRemovePerson
-            ? `Are you sure you want to remove ${pendingRemovePerson.name} from your saved connections?`
-            : 'Are you sure you want to remove this person from your saved connections?'
+            ? isRemovingLocalPerson
+              ? `Are you sure you want to delete ${pendingRemovePerson.name} from your Local People contacts?`
+              : `Are you sure you want to remove ${pendingRemovePerson.name} from your saved connections?`
+            : 'Are you sure you want to remove this person?'
         }
         confirmLabel="Delete"
         cancelLabel="Cancel"
@@ -573,16 +701,19 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
       />
 
       {editingProfilePerson && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in"
-          onClick={() => !isSavingProfileEdit && setEditingProfilePerson(null)}
-        >
-          <form
-            onSubmit={handleSaveProfileEdit}
-            onClick={(e) => e.stopPropagation()}
-            data-testid="edit-person-profile-modal"
-            className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 shadow-2xl space-y-4"
+        <ModalPortal>
+          <div
+            className="fixed inset-0 z-[95] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 overscroll-contain animate-fade-in"
+            onClick={() => !isSavingProfileEdit && setEditingProfilePerson(null)}
           >
+            <form
+              role="dialog"
+              aria-modal="true"
+              onSubmit={handleSaveProfileEdit}
+              onClick={(e) => e.stopPropagation()}
+              data-testid="edit-person-profile-modal"
+              className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 shadow-2xl space-y-4 max-h-[90dvh] overflow-y-auto"
+            >
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
@@ -709,6 +840,7 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
             </div>
           </form>
         </div>
+        </ModalPortal>
       )}
     </>
   );
@@ -732,19 +864,19 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
   }
 
   return (
-    <div className="space-y-6 sm:space-y-8 animate-fade-in pb-20 lg:pb-8">
+    <div className="space-y-6 sm:space-y-8 animate-fade-in pb-24 lg:pb-8">
       {/* Top Banner & Quick Actions */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 sm:p-6 bg-slate-950 dark:bg-slate-950 text-white rounded-2xl border border-emerald-500/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
         <div>
           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-400">
             <Users className="w-3.5 h-3.5 stroke-[1.75]" />
-            <span>Two-way synchronized ledger</span>
+            <span>Connected Users &amp; Local People Ledger</span>
           </span>
           <h2 className="text-xl sm:text-2xl font-semibold mt-1 tracking-tight text-white">
             People ledger (Udhar)
           </h2>
           <p className="text-xs sm:text-sm text-slate-300 mt-1 font-medium">
-            Synchronized balances, QR pairing, partial repayments and settlement tracking
+            Separate workflows for verified 2-way connected app users and private local contacts
           </p>
         </div>
 
@@ -753,6 +885,8 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
           <button
             onClick={() => {
               setInitialPersonForAdd(undefined);
+              setInitialPersonUserIdForAdd(undefined);
+              setInitialPersonKindForAdd(directoryTab);
               setIsAddUdharOpen(true);
             }}
             className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-medium text-xs transition-colors flex items-center gap-1.5 cursor-pointer active:scale-[0.99]"
@@ -973,45 +1107,222 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
         </div>
       )}
 
-      {/* Connected & Saved People Directory */}
+      {/* Separated People Directory: Connected Users vs Local People */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-sm space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
-          <div>
-            <div className="flex items-center gap-2">
-              <Users className="w-5 h-5 text-emerald-600" />
-              <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-slate-100 tracking-tight">
-                Connected & Saved People ({peopleSummaries.length})
-              </h3>
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+            {/* Workflow Switcher */}
+            <div className="inline-flex p-1 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700/70 self-start">
+              <button
+                type="button"
+                onClick={() => setDirectoryTab('connected')}
+                data-testid="people-tab-connected"
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                  directoryTab === 'connected'
+                    ? 'bg-emerald-600 text-white shadow-sm'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>Connected Users ({connectedPeople.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDirectoryTab('local')}
+                data-testid="people-tab-local"
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                  directoryTab === 'local'
+                    ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-sm'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5" />
+                <span>Local People ({localPeople.length})</span>
+              </button>
             </div>
-            <p className="text-xs text-slate-500 mt-0.5">
-              People paired via QR code or saved in your ledger with live 2-way sync
-            </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {directoryTab === 'connected' ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddPersonInitialTab('search');
+                    setIsAddPersonModalOpen(true);
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-600 text-white font-bold text-xs shadow hover:bg-emerald-700 transition-all flex items-center gap-1.5 cursor-pointer"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>Connect User</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsScanQrOpen(true)}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-bold text-xs border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 transition-all flex items-center gap-1.5 cursor-pointer"
+                >
+                  <QrCode className="w-3.5 h-3.5" />
+                  <span>Scan QR / Code</span>
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setIsQuickLocalOpen((prev) => !prev)}
+                data-testid="toggle-add-local-person-btn"
+                className="px-3.5 py-2 rounded-xl bg-emerald-600 text-white font-bold text-xs shadow hover:bg-emerald-700 transition-all flex items-center gap-1.5 cursor-pointer"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>{isQuickLocalOpen ? 'Hide Form' : '+ Add Local Person'}</span>
+              </button>
+            )}
             <button
-              onClick={() => setIsAddPersonModalOpen(true)}
-              className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-bold text-xs shadow hover:bg-emerald-700 transition-all flex items-center gap-1.5 cursor-pointer"
-            >
-              <UserPlus className="w-3.5 h-3.5" />
-              <span>+ Add Person</span>
-            </button>
-            <button
-              onClick={() => setIsScanQrOpen(true)}
-              className="px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-bold text-xs border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 transition-all flex items-center gap-1.5 cursor-pointer"
-            >
-              <Smartphone className="w-3.5 h-3.5" />
-              <span>Pair QR</span>
-            </button>
-            <button
+              type="button"
               onClick={() => setIsSavedPeopleOpen(true)}
-              className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs hover:bg-slate-200 transition-all flex items-center gap-1.5 cursor-pointer"
+              className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs hover:bg-slate-200 transition-all flex items-center gap-1.5 cursor-pointer"
             >
               <Users className="w-3.5 h-3.5" />
-              <span>Manage People</span>
+              <span>Manage All</span>
             </button>
           </div>
         </div>
+
+        {/* Context Banner + Search */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          {directoryTab === 'connected' ? (
+            <div className="text-xs text-slate-600 dark:text-slate-300">
+              <p className="font-semibold text-slate-800 dark:text-slate-100">
+                People who already use My Money Manager
+              </p>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Verified profiles sync 2-way Udhaar records and instant confirmation alerts automatically.
+              </p>
+            </div>
+          ) : (
+            <div className="text-xs text-slate-600 dark:text-slate-300">
+              <p className="font-semibold text-slate-800 dark:text-slate-100">
+                Add people who do not use My Money Manager.
+              </p>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Private to your personal ledger—no account, invitation, or notification is ever sent.
+              </p>
+            </div>
+          )}
+
+          <div className="relative w-full sm:w-72 shrink-0">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={directorySearch}
+              onChange={(e) => setDirectorySearch(e.target.value)}
+              placeholder={
+                directoryTab === 'connected'
+                  ? 'Search connected users...'
+                  : 'Search local people...'
+              }
+              className="w-full pl-8 pr-8 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            />
+            {directorySearch && (
+              <button
+                type="button"
+                onClick={() => setDirectorySearch('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                aria-label="Clear people search"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Inline Streamlined Add Local Person Form */}
+        {directoryTab === 'local' && isQuickLocalOpen && (
+          <form
+            onSubmit={handleQuickSaveLocalPerson}
+            data-testid="quick-add-local-person-form"
+            className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-3 animate-fade-in"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h4 className="text-xs font-extrabold text-slate-900 dark:text-slate-100">
+                  Add Local Person
+                </h4>
+                <p className="text-[11px] text-slate-500">
+                  Add people who do not use My Money Manager.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsQuickLocalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer"
+                aria-label="Close local person form"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  Person&apos;s Name <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={quickLocalName}
+                  onChange={(e) => setQuickLocalName(e.target.value)}
+                  disabled={isSavingQuickLocal}
+                  placeholder="e.g. Ramesh Kirana Store"
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  Mobile Number <span className="text-slate-400 font-normal">(Optional)</span>
+                </label>
+                <input
+                  type="tel"
+                  value={quickLocalPhone}
+                  onChange={(e) => setQuickLocalPhone(e.target.value)}
+                  disabled={isSavingQuickLocal}
+                  placeholder="e.g. 9876543210"
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  Notes <span className="text-slate-400 font-normal">(Optional)</span>
+                </label>
+                <input
+                  type="text"
+                  value={quickLocalNotes}
+                  onChange={(e) => setQuickLocalNotes(e.target.value)}
+                  disabled={isSavingQuickLocal}
+                  placeholder="Optional private reminder"
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setIsQuickLocalOpen(false)}
+                disabled={isSavingQuickLocal}
+                className="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isSavingQuickLocal || !quickLocalName.trim()}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+              >
+                {isSavingQuickLocal ? 'Saving...' : 'Save Local Person'}
+              </button>
+            </div>
+          </form>
+        )}
 
         {contactsError && (
           <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 flex items-center justify-between gap-3 text-xs text-rose-700 dark:text-rose-300">
@@ -1030,38 +1341,68 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
           </div>
         )}
 
-        {(isLoadingContacts || isLoadingUdhar) && peopleSummaries.length === 0 ? (
+        {(isLoadingContacts || isLoadingUdhar) && mergedPeopleSummaries.length === 0 ? (
           <SkeletonCardsGrid count={3} />
-        ) : peopleSummaries.length === 0 ? (
+        ) : filteredDirectoryPeople.length === 0 ? (
           <div className="p-6 text-center rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-dashed border-slate-200 dark:border-slate-700">
             <Users className="w-8 h-8 text-slate-300 dark:text-slate-600 mx-auto mb-2" />
-            <p className="text-xs font-semibold text-slate-600 dark:text-slate-400">
-              No connected or saved people yet
+            <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+              {directorySearch.trim()
+                ? `No ${directoryTab === 'connected' ? 'connected users' : 'local people'} matching "${directorySearch.trim()}"`
+                : directoryTab === 'connected'
+                ? 'No connected app users yet'
+                : 'No local people added yet'}
             </p>
-            <p className="text-[11px] text-slate-400 mt-0.5">
-              Scan a friend's QR code or add a contact to start 2-way synchronized lending and borrowing.
+            <p className="text-[11px] text-slate-500 mt-1 max-w-md mx-auto">
+              {directoryTab === 'connected'
+                ? 'Search registered My Money Manager users or scan a QR code to enable 2-way synchronized Udhaar and instant confirmations.'
+                : 'Add people who do not use My Money Manager to keep track of offline money given or taken.'}
             </p>
-            <div className="mt-3 flex items-center justify-center gap-2">
-              <button
-                onClick={() => setIsScanQrOpen(true)}
-                className="px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold shadow hover:bg-emerald-700 flex items-center gap-1.5 cursor-pointer"
-              >
-                <Smartphone className="w-3.5 h-3.5" />
-                <span>Scan Friend's QR</span>
-              </button>
-              <button
-                onClick={() => setIsAddPersonModalOpen(true)}
-                className="px-3.5 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-bold hover:bg-slate-300 cursor-pointer"
-              >
-                + Add Manually
-              </button>
+            <div className="mt-3 flex items-center justify-center gap-2 flex-wrap">
+              {directoryTab === 'connected' ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddPersonInitialTab('search');
+                      setIsAddPersonModalOpen(true);
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold shadow hover:bg-emerald-700 flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>Find Connected User</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsScanQrOpen(true)}
+                    className="px-3.5 py-2 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-bold hover:bg-slate-300 flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <QrCode className="w-3.5 h-3.5" />
+                    <span>Scan QR / Code</span>
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setIsQuickLocalOpen(true)}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold shadow hover:bg-emerald-700 flex items-center gap-1.5 cursor-pointer"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>+ Add Local Person</span>
+                </button>
+              )}
             </div>
           </div>
         ) : (
-          /* Compact person rows (name, avatar, connection status, balance) */
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden divide-y divide-slate-100 dark:divide-slate-800">
-            {peopleSummaries.map((person) => {
+            {filteredDirectoryPeople.map((person) => {
               const isLinked = Boolean(person.linkedUserId || person.isRegisteredUser);
+              const matchingContact = savedContacts.find(
+                (c) =>
+                  (person.contactId && c.id === person.contactId) ||
+                  (person.linkedUserId && c.linked_user_id === person.linkedUserId) ||
+                  c.name.trim().toLowerCase() === person.name.trim().toLowerCase()
+              );
               const balance = person.outstandingBalance;
               const owesYou = balance > 0;
               const isSettled = Math.abs(balance) < 0.01;
@@ -1073,16 +1414,28 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
               const livePending = matchingTxs.filter(
                 (t) => normalizeUdharLifecycleStatus(t) === 'pending_confirmation'
               );
+              const liveConfirmed = matchingTxs.filter(
+                (t) => normalizeUdharLifecycleStatus(t) === 'confirmed'
+              );
+              const liveRejected = matchingTxs.filter((t) => {
+                const lc = normalizeUdharLifecycleStatus(t);
+                return lc === 'rejected' || lc === 'cancelled';
+              });
+              const liveSettled = matchingTxs.filter(
+                (t) => normalizeUdharLifecycleStatus(t) === 'settled'
+              );
               const personPendingCount =
                 livePending.length > 0 ? livePending.length : person.pendingRequestsCount || 0;
               const personPendingAmt =
                 livePending.length > 0
                   ? livePending.reduce((s, t) => s + (parseFloat(String(t.original_amount)) || 0), 0)
                   : person.pendingRequestsAmount || 0;
+              const displayPhone = matchingContact?.phone || person.phone;
+              const displayEmail = matchingContact?.email || person.email;
 
               return (
                 <div
-                  key={person.name}
+                  key={`${isLinked ? 'conn' : 'local'}-${person.contactId || person.linkedUserId || person.name}`}
                   role="button"
                   tabIndex={0}
                   onClick={() => setSelectedPersonForDetails(person)}
@@ -1103,14 +1456,20 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
                           className="w-9 h-9 rounded-full object-cover border border-emerald-500/40"
                         />
                       ) : (
-                        <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-emerald-600 to-teal-500 text-white font-bold text-xs flex items-center justify-center">
+                        <div
+                          className={`w-9 h-9 rounded-full text-white font-bold text-xs flex items-center justify-center ${
+                            isLinked
+                              ? 'bg-gradient-to-tr from-emerald-600 to-teal-500'
+                              : 'bg-slate-600 dark:bg-slate-700'
+                          }`}
+                        >
                           {person.name.charAt(0).toUpperCase()}
                         </div>
                       )}
                       {isLinked && (
                         <span
-                          className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-indigo-600 text-white flex items-center justify-center text-[8px] border border-white dark:border-slate-900"
-                          title="Verified registered connection"
+                          className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[8px] border border-white dark:border-slate-900"
+                          title="Verified connected user"
                         >
                           ✓
                         </span>
@@ -1122,9 +1481,13 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
                         <p className="font-bold text-xs sm:text-sm text-slate-900 dark:text-slate-100 truncate">
                           {person.name}
                         </p>
-                        {isLinked && (
-                          <span className="px-1.5 py-0.5 rounded text-[8px] font-extrabold bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 shrink-0">
-                            2-WAY
+                        {isLinked ? (
+                          <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 shrink-0">
+                            Connected User
+                          </span>
+                        ) : (
+                          <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 shrink-0">
+                            Local Person
                           </span>
                         )}
                         {personPendingCount > 0 && (
@@ -1133,16 +1496,33 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
                           </span>
                         )}
                       </div>
+
                       <p className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                        Confirmed Gave {formatINR(person.totalGiven)} · Borrowed {formatINR(person.totalReceived)}
-                        {person.lastTransactionDate ? ` · ${formatDisplayDate(person.lastTransactionDate)}` : ''}
+                        {isLinked ? (
+                          <>
+                            {displayEmail ? `${displayEmail} · ` : ''}
+                            {liveConfirmed.length} accepted · {liveSettled.length} settled
+                            {liveRejected.length > 0 ? ` · ${liveRejected.length} rejected` : ''}
+                          </>
+                        ) : (
+                          <>
+                            {displayPhone ? (
+                              <span className="inline-flex items-center gap-1 mr-1.5">
+                                <Phone className="w-2.5 h-2.5 inline" />
+                                {displayPhone} ·
+                              </span>
+                            ) : null}
+                            Confirmed Gave {formatINR(person.totalGiven)} · Borrowed {formatINR(person.totalReceived)}
+                            {matchingContact?.notes ? ` · ${matchingContact.notes}` : ''}
+                          </>
+                        )}
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                  <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center flex-wrap">
                     <span
-                      className={`text-[11px] font-black px-2 py-0.5 rounded-full ${
+                      className={`text-[11px] font-black px-2 py-0.5 rounded-full tabular-nums ${
                         isSettled
                           ? 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
                           : owesYou
@@ -1161,13 +1541,29 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
                       onClick={(e) => {
                         e.stopPropagation();
                         setInitialPersonForAdd(person.name);
+                        setInitialPersonUserIdForAdd(isLinked ? person.linkedUserId || null : null);
+                        setInitialPersonKindForAdd(isLinked ? 'connected' : 'local');
                         setIsAddUdharOpen(true);
                       }}
-                      className="px-2 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold border border-emerald-200 dark:border-emerald-800 cursor-pointer"
+                      className="px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold border border-emerald-200 dark:border-emerald-800 cursor-pointer"
                       title="Record Udhar with this person"
                     >
                       + Udhar
                     </button>
+                    {!isLinked && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openEditProfileModal(person);
+                        }}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition-colors cursor-pointer"
+                        title="Edit Local Person"
+                        aria-label={`Edit ${person.name}`}
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={(e) => {
@@ -1175,7 +1571,7 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
                         setPendingRemovePerson(person);
                       }}
                       className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
-                      title="Remove Connection"
+                      title={isLinked ? 'Remove Connection' : 'Delete Local Person'}
                       aria-label={`Delete ${person.name}`}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -1337,7 +1733,12 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
             title="No Udhar records found"
             description="You don't have any transactions under this view. Click '+ Add Udhar' to record money lent or borrowed."
             actionLabel="+ Add Udhar"
-            onAction={() => setIsAddUdharOpen(true)}
+            onAction={() => {
+              setInitialPersonForAdd(undefined);
+              setInitialPersonUserIdForAdd(undefined);
+              setInitialPersonKindForAdd(directoryTab);
+              setIsAddUdharOpen(true);
+            }}
           />
         ) : (
           <div className="space-y-3">
@@ -1459,10 +1860,15 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
                             </span>
                           )}
 
-                          {isLinked && !isRejectedOrCancelled && (
+                          {isLinked && !tx.is_local_only && !isRejectedOrCancelled && (
                             <span className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200/60 dark:border-slate-700/60 flex items-center gap-1">
                               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                               <span>2-Way synced</span>
+                            </span>
+                          )}
+                          {(!isLinked || tx.is_local_only) && (
+                            <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/60 dark:border-slate-700/60">
+                              Local Person
                             </span>
                           )}
                         </div>
@@ -1725,6 +2131,8 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
         isOpen={isAddUdharOpen}
         onClose={() => setIsAddUdharOpen(false)}
         initialPersonName={initialPersonForAdd}
+        initialPersonUserId={initialPersonUserIdForAdd}
+        initialPersonKind={initialPersonKindForAdd}
         onSuccess={() => {
           fetchUdharData();
           refreshTransactions();
@@ -1772,13 +2180,16 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
           onClose={() => setConnectedSuccessPerson(null)}
           connectedPerson={connectedSuccessPerson}
           onViewProfile={(pName) => {
-            const found = peopleSummaries.find((x) => x.name === pName);
+            const found = mergedPeopleSummaries.find((x) => x.name === pName);
             if (found) setSelectedPersonForDetails(found);
             setConnectedSuccessPerson(null);
           }}
           onAddUdhar={(pName) => {
+            const found = mergedPeopleSummaries.find((x) => x.name === pName);
             setConnectedSuccessPerson(null);
             setInitialPersonForAdd(pName);
+            setInitialPersonUserIdForAdd(found?.linkedUserId || null);
+            setInitialPersonKindForAdd('connected');
             setIsAddUdharOpen(true);
           }}
         />
@@ -1787,6 +2198,7 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
       {/* Screen 5: Dedicated Add Person Modal */}
       <AddPersonModal
         isOpen={isAddPersonModalOpen}
+        initialTab={addPersonInitialTab}
         onClose={() => setIsAddPersonModalOpen(false)}
         onPersonAdded={() => {
           fetchUdharData();
@@ -1827,7 +2239,13 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
         }}
         onRequestsUpdated={() => setRequestsRefreshKey((k) => k + 1)}
         onSelectPersonForUdhar={(pName) => {
+          const found = mergedPeopleSummaries.find(
+            (x) => x.name.trim().toLowerCase() === pName.trim().toLowerCase()
+          );
+          const isConn = Boolean(found?.linkedUserId || found?.isRegisteredUser);
           setInitialPersonForAdd(pName);
+          setInitialPersonUserIdForAdd(isConn ? found?.linkedUserId || null : null);
+          setInitialPersonKindForAdd(isConn ? 'connected' : 'local');
           setIsAddUdharOpen(true);
         }}
       />
@@ -1842,17 +2260,18 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
       {sharedProfileModals}
 
       {pendingConfirmAction && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => !confirmBusy && setPendingConfirmAction(null)}
-        >
+        <ModalPortal>
           <div
-            role="dialog"
-            aria-modal="true"
-            data-testid="udhar-feed-confirm-modal"
-            className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 p-5 shadow-2xl space-y-4"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-[105] bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-4 overscroll-contain"
+            onClick={() => !confirmBusy && setPendingConfirmAction(null)}
           >
+            <div
+              role="dialog"
+              aria-modal="true"
+              data-testid="udhar-feed-confirm-modal"
+              className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 p-5 shadow-2xl space-y-4 max-h-[90dvh] overflow-y-auto"
+              onClick={(e) => e.stopPropagation()}
+            >
             <div>
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
                 {pendingConfirmAction.type === 'settle_single'
@@ -1967,6 +2386,7 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
     </div>
   );

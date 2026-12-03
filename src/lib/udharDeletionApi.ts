@@ -1,4 +1,5 @@
 import { getStoredSessionToken } from './authApi';
+import { reportApiHttpError } from './errorReporter';
 
 export interface DeletionStatusResponse {
   success: boolean;
@@ -41,6 +42,7 @@ export interface UdharContact {
   rejected_count?: number;
   photo_url?: string | null;
   is_registered?: boolean;
+  is_local_only?: boolean;
 }
 
 export interface SearchUserResult {
@@ -198,6 +200,7 @@ export interface UdharTransactionItem {
   link_id: string;
   user_id: string;
   counterpart_user_id?: string | null;
+  is_local_only?: boolean;
   lender_user_id?: string | null;
   borrower_user_id?: string | null;
   counterpart_name: string;
@@ -294,11 +297,28 @@ async function apiRequest<T = any>(endpoint: string, options: RequestInit = {}):
     );
     (err as any).status = res.status;
     (err as any).isNonJson = true;
+    if (res.status >= 500) {
+      reportApiHttpError({
+        endpoint,
+        method: options.method || 'GET',
+        status: res.status,
+        message: err.message,
+      });
+    }
     throw err;
   }
 
   if (!res.ok) {
     const errorMsg = data?.message || data?.error || `Request failed with status ${res.status}.`;
+    if (res.status >= 500) {
+      reportApiHttpError({
+        endpoint,
+        method: options.method || 'GET',
+        status: res.status,
+        message: errorMsg,
+        errorCode: data?.code || null,
+      });
+    }
     const err = new Error(errorMsg);
     (err as any).status = res.status;
     (err as any).code = data?.code;
@@ -388,6 +408,7 @@ export const udharDeletionApi = {
     relationship_type?: string;
     notes?: string;
     linked_user_id?: string | null;
+    is_local_only?: boolean;
   }): Promise<{
     success: boolean;
     contact?: UdharContact;
@@ -415,6 +436,7 @@ export const udharDeletionApi = {
       relationship_type?: string;
       notes?: string;
       linked_user_id?: string | null;
+      is_local_only?: boolean;
     }>
   ): Promise<{ success: boolean; contact: UdharContact; reciprocallyLinked?: boolean }> {
     const res = await apiRequest(`/api/udhar/contacts/${id}`, {
@@ -609,6 +631,7 @@ export const udharDeletionApi = {
     notes?: string;
     attachment_url?: string | null;
     idempotency_key?: string;
+    is_local_only?: boolean;
   }): Promise<{
     success: boolean;
     deduplicated?: boolean;

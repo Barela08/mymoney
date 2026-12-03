@@ -14,6 +14,7 @@ import {
   UdharTransactionItem,
 } from '../../lib/udharDeletionApi';
 import { formatINR, getCurrentISTDate } from '../../lib/dateUtils';
+import { ModalPortal } from '../common/ModalPortal';
 
 interface RepayUdharModalProps {
   isOpen: boolean;
@@ -102,8 +103,18 @@ export const RepayUdharModal: React.FC<RepayUdharModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in">
-      <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-sm sm:max-w-md w-full p-6 sm:p-7 border border-slate-200 dark:border-slate-800 shadow-2xl space-y-5">
+    <ModalPortal>
+      <div
+        className="fixed inset-0 z-[90] bg-slate-950/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overscroll-contain animate-fade-in"
+        onClick={() => !isSubmitting && onClose()}
+      >
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Record Repayment"
+          onClick={(e) => e.stopPropagation()}
+          className="bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl max-w-sm sm:max-w-md w-full p-6 sm:p-7 pb-[max(1.5rem,env(safe-area-inset-bottom,0px))] border border-slate-200 dark:border-slate-800 shadow-2xl space-y-5 max-h-[92dvh] sm:max-h-[90dvh] overflow-y-auto overscroll-contain"
+        >
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-center gap-2.5">
@@ -288,7 +299,8 @@ export const RepayUdharModal: React.FC<RepayUdharModalProps> = ({
             </button>
           </div>
         </form>
+        </div>
       </div>
-    </div>
+    </ModalPortal>
   );
 };

@@ -26,6 +26,7 @@ import { upiProfileApi, type UpiProfileChangedDetail } from '../../lib/upiProfil
 import { doesUpiProfileBelongToUser, type UpiProfileRecord } from '../../lib/upiQrUtils';
 import { UpiSetupModal } from '../upi/UpiSetupModal';
 import { ConfirmModal } from '../common/ConfirmModal';
+import { ModalPortal } from '../common/ModalPortal';
 import { isPasskeySupported, registerPasskeyOnDevice } from '../../lib/webauthnClient';
 import { isFirebaseGoogleConfigured, signInWithFirebaseGoogle } from '../../lib/firebaseClient';
 
@@ -770,14 +771,17 @@ export const ProfileSecurityAndUpiCards: React.FC = () => {
 
       {/* Remove UPI Confirmation Modal */}
       {removeUpiOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => !removingUpi && setRemoveUpiOpen(false)}
-        >
+        <ModalPortal>
           <div
-            className="w-full max-w-sm bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 p-5 shadow-2xl space-y-4"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-[95] bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
+            onClick={() => !removingUpi && setRemoveUpiOpen(false)}
           >
+            <div
+              role="dialog"
+              aria-modal="true"
+              className="w-full max-w-sm max-h-[90dvh] overflow-y-auto bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 p-5 shadow-2xl space-y-4"
+              onClick={(e) => e.stopPropagation()}
+            >
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 flex items-center justify-center shrink-0">
                 <AlertTriangle className="w-5 h-5" />
@@ -810,6 +814,7 @@ export const ProfileSecurityAndUpiCards: React.FC = () => {
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
     </div>
   );

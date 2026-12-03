@@ -82,6 +82,7 @@ interface UnifiedFeedItem {
   dedupeKey: string;
   filterBuckets: UnifiedNotificationFilter[];
   metadata?: Record<string, any>;
+  relatedEntityId?: string | null;
 }
 
 function classifyNotificationBuckets(category: string, type: string): UnifiedNotificationFilter[] {
@@ -168,6 +169,7 @@ export const NotificationsSection: React.FC<NotificationsSectionProps> = ({
     deleteNotification,
     clearAll,
     respondToConnectionNotification,
+    respondToUdharTransactionNotification,
     setSmartAlertsUnreadCount,
   } = useNotifications();
 
@@ -278,6 +280,7 @@ export const NotificationsSection: React.FC<NotificationsSectionProps> = ({
         dedupeKey,
         filterBuckets: classifyNotificationBuckets(n.category, n.type),
         metadata: n.metadata,
+        relatedEntityId: n.related_entity_id,
       });
     }
 
@@ -451,6 +454,31 @@ export const NotificationsSection: React.FC<NotificationsSectionProps> = ({
     }
   };
 
+  const handleUdharNotifAction = async (
+    e: React.MouseEvent,
+    item: UnifiedFeedItem,
+    udharId: string,
+    action: 'accept' | 'reject'
+  ) => {
+    e.stopPropagation();
+    if (actingNotifId || item.source !== 'notification') return;
+    try {
+      setActingNotifId(item.id);
+      const res = await respondToUdharTransactionNotification(item.id, udharId, action);
+      toast.success(
+        action === 'accept' ? 'Udhaar Accepted' : 'Udhaar Rejected',
+        res.message ||
+          (action === 'accept'
+            ? 'Udhaar entry confirmed and added to your ledger.'
+            : 'Udhaar request rejected.')
+      );
+    } catch (err: any) {
+      toast.error('Action Failed', err?.message || 'Could not update Udhaar request.');
+    } finally {
+      setActingNotifId(null);
+    }
+  };
+
   const handleRestoreDismissed = async () => {
     setEventState((prev) => ({ ...prev, dismissedKeys: [] }));
     await aiFinanceApi.updateSmartAlertEvents({ action: 'reset_dismissed' }).catch(() => {});
@@ -530,7 +558,7 @@ export const NotificationsSection: React.FC<NotificationsSectionProps> = ({
   };
 
   return (
-    <div className="space-y-5 pb-20 max-w-4xl mx-auto animate-fade-in">
+    <div className="space-y-5 pb-24 lg:pb-8 max-w-4xl mx-auto animate-fade-in">
       {/* Top Banner */}
       <div className="bg-gradient-to-br from-emerald-600 via-teal-700 to-slate-900 rounded-3xl p-5 sm:p-7 text-white shadow-xl shadow-emerald-950/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -893,9 +921,16 @@ export const NotificationsSection: React.FC<NotificationsSectionProps> = ({
               const meta = (item.metadata && typeof item.metadata === 'object' ? item.metadata : {}) as Record<string, any>;
               const isConnectionRequest =
                 item.source === 'notification' && meta.actionType === 'udhar_connection_request';
+              const udharTxId = String(meta.udharId || meta.linkId || item.relatedEntityId || '');
+              const isUdharConfirmRequest =
+                item.source === 'notification' &&
+                meta.actionType === 'udhar_confirmation_request' &&
+                Boolean(udharTxId);
               const requestStatus = String(meta.requestStatus || '').toLowerCase();
               const isPendingRequestAction =
                 isConnectionRequest && (!requestStatus || requestStatus === 'pending');
+              const isPendingUdharAction =
+                isUdharConfirmRequest && (!requestStatus || requestStatus === 'pending');
               const isQrDirectConnected =
                 item.source === 'notification' && meta.actionType === 'udhar_qr_connected';
               const avatarSrc = meta.initiatorAvatar || meta.requesterAvatar || null;
@@ -1017,7 +1052,7 @@ export const NotificationsSection: React.FC<NotificationsSectionProps> = ({
                               type="button"
                               disabled={actingNotifId === item.id}
                               onClick={(e) => void handleConnectionNotifAction(e, item, 'accept')}
-                              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer inline-flex items-center gap-1"
+                              className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer inline-flex items-center gap-1"
                             >
                               {actingNotifId === item.id ? (
                                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1030,7 +1065,52 @@ export const NotificationsSection: React.FC<NotificationsSectionProps> = ({
                               type="button"
                               disabled={actingNotifId === item.id}
                               onClick={(e) => void handleConnectionNotifAction(e, item, 'reject')}
-                              className="px-3 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 disabled:opacity-50 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer inline-flex items-center gap-1"
+                              className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 disabled:opacity-50 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer inline-flex items-center gap-1"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                              <span>Reject</span>
+                            </button>
+                          </>
+                        ) : (
+                          <span
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold capitalize ${
+                              requestStatus === 'accepted'
+                                ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            {requestStatus === 'accepted'
+                              ? 'Accepted'
+                              : requestStatus === 'cancelled'
+                                ? 'Cancelled'
+                                : 'Rejected'}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {isUdharConfirmRequest && (
+                      <div className="mt-2.5 flex items-center gap-2 flex-wrap">
+                        {isPendingUdharAction ? (
+                          <>
+                            <button
+                              type="button"
+                              disabled={actingNotifId === item.id}
+                              onClick={(e) => void handleUdharNotifAction(e, item, udharTxId, 'accept')}
+                              className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer inline-flex items-center gap-1"
+                            >
+                              {actingNotifId === item.id ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Check className="w-3.5 h-3.5" />
+                              )}
+                              <span>Accept</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={actingNotifId === item.id}
+                              onClick={(e) => void handleUdharNotifAction(e, item, udharTxId, 'reject')}
+                              className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 disabled:opacity-50 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer inline-flex items-center gap-1"
                             >
                               <X className="w-3.5 h-3.5" />
                               <span>Reject</span>

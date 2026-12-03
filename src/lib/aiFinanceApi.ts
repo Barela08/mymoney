@@ -1,4 +1,5 @@
 import { getStoredAuthToken } from './authApi';
+import { reportApiHttpError } from './errorReporter';
 import type {
   AiFinancialContextSnapshot,
   CategorizationSuggestion,
@@ -75,8 +76,18 @@ async function apiRequest<T = any>(endpoint: string, options: RequestInit = {}):
   const res = await fetch(endpoint, { ...options, headers });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    const errMessage = data.message || `Request failed with status ${res.status}`;
+    if (res.status >= 500) {
+      reportApiHttpError({
+        endpoint,
+        method: options.method || 'GET',
+        status: res.status,
+        message: errMessage,
+        errorCode: data.code || null,
+      });
+    }
     throw new ApiClientError(
-      data.message || `Request failed with status ${res.status}`,
+      errMessage,
       res.status,
       data.code,
       data

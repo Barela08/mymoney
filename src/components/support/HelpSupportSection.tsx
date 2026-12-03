@@ -29,6 +29,7 @@ import { supportApi, FeedbackRecord, SupportTicketRecord, SupportTicketReplyReco
 import { formatDisplayDate, formatDisplayTime } from '../../lib/dateUtils';
 import { SUPPORT_CONTACT, buildWhatsAppSupportUrl, buildMailToUrl } from '../../config/contact';
 import { PrivacyConsentCard } from '../settings/PrivacyConsentCard';
+import { ModalPortal } from '../common/ModalPortal';
 
 const STAR_LABELS: Record<number, string> = {
   1: 'Poor',
@@ -1064,10 +1065,22 @@ export const HelpSupportSection: React.FC<HelpSupportSectionProps> = ({ initialT
       {/* TICKET DETAIL & REPLIES MODAL                                 */}
       {/* ------------------------------------------------------------- */}
       {selectedTicket && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in">
-          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-2xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
-            {/* Modal Header */}
-            <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+        <ModalPortal>
+          <div
+            className="fixed inset-0 z-[90] flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm animate-fade-in"
+            onClick={() => {
+              setSelectedTicket(null);
+              setSelectedTicketId(null);
+            }}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white dark:bg-slate-900 rounded-3xl max-w-2xl w-full max-h-[92dvh] sm:max-h-[90dvh] flex flex-col shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden"
+            >
+              {/* Modal Header */}
+              <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
               <div className="space-y-0.5">
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
@@ -1164,7 +1177,7 @@ export const HelpSupportSection: React.FC<HelpSupportSectionProps> = ({ initialT
             </div>
 
             {/* Modal Footer: Reply Composer (Disabled if ticket is closed) */}
-            <div className="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950">
+            <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom,0px))] border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 shrink-0">
               {selectedTicket.status === 'closed' ? (
                 <p className="text-xs text-slate-500 text-center py-1">
                   This ticket is closed. If you have additional inquiries, please submit a new ticket.
@@ -1176,12 +1189,12 @@ export const HelpSupportSection: React.FC<HelpSupportSectionProps> = ({ initialT
                     value={userReplyText}
                     onChange={(e) => setUserReplyText(e.target.value)}
                     placeholder="Write a reply to the support team..."
-                    className="flex-1 px-4 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    className="flex-1 min-w-0 px-4 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
                   <button
                     type="submit"
                     disabled={isSendingUserReply || !userReplyText.trim()}
-                    className="px-5 py-2.5 rounded-2xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 active:scale-95 transition-all cursor-pointer shadow-md shadow-emerald-600/20 flex items-center gap-1.5 disabled:opacity-50"
+                    className="px-4 sm:px-5 py-2.5 rounded-2xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 active:scale-95 transition-all cursor-pointer shadow-md shadow-emerald-600/20 flex items-center gap-1.5 shrink-0 disabled:opacity-50"
                   >
                     <Send className="w-3.5 h-3.5" />
                     <span>{isSendingUserReply ? 'Sending...' : 'Send'}</span>
@@ -1191,6 +1204,7 @@ export const HelpSupportSection: React.FC<HelpSupportSectionProps> = ({ initialT
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
     </div>
   );

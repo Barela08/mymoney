@@ -217,7 +217,7 @@ export const OtherSection: React.FC<OtherSectionProps> = ({ onOpenAddModal }) =>
   };
 
   return (
-    <div className="space-y-6 animate-fade-in pb-16 lg:pb-8">
+    <div className="space-y-6 animate-fade-in pb-24 lg:pb-8">
       {/* Top Summary Card */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <StatCard
@@ -229,7 +229,7 @@ export const OtherSection: React.FC<OtherSectionProps> = ({ onOpenAddModal }) =>
           badge="Personal Outflow"
         />
 
-        <div className="sm:col-span-2 p-5 bg-gradient-to-r from-purple-500/10 via-indigo-500/10 to-blue-500/10 dark:from-purple-950/30 dark:via-indigo-950/30 dark:to-blue-950/30 rounded-2xl border border-purple-200/60 dark:border-purple-900/40 flex items-center justify-between">
+        <div className="sm:col-span-2 p-5 bg-gradient-to-r from-purple-500/10 via-indigo-500/10 to-blue-500/10 dark:from-purple-950/30 dark:via-indigo-950/30 dark:to-blue-950/30 rounded-2xl border border-purple-200/60 dark:border-purple-900/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h4 className="font-bold text-sm text-slate-900 dark:text-slate-100">
               Personal, Travel & Lifestyle Expense Log
@@ -240,7 +240,7 @@ export const OtherSection: React.FC<OtherSectionProps> = ({ onOpenAddModal }) =>
           </div>
           <button
             onClick={() => onOpenAddModal('other')}
-            className="flex items-center gap-1.5 px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-bold shadow-md shadow-purple-600/20 transition-all cursor-pointer whitespace-nowrap"
+            className="flex items-center justify-center gap-1.5 px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-bold shadow-md shadow-purple-600/20 transition-all cursor-pointer whitespace-nowrap self-start sm:self-auto shrink-0"
           >
             <PlusCircle className="w-4 h-4" />
             <span>+ Add Expense</span>

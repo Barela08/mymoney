@@ -18,6 +18,7 @@ import { useToast } from '../../context/ToastContext';
 import { budgetApi, UserBudget } from '../../lib/financialFeaturesApi';
 import { formatINR, getCurrentMonthName, getCurrentISTDate } from '../../lib/dateUtils';
 import { ConfirmModal } from '../common/ConfirmModal';
+import { ModalPortal } from '../common/ModalPortal';
 
 const DEFAULT_BUDGET_CATEGORIES = [
   { id: 'food', name: 'Food & Dining', icon: Utensils, color: 'text-orange-500', bg: 'bg-orange-50 dark:bg-orange-950/40', border: 'border-orange-200 dark:border-orange-900/50' },
@@ -380,8 +381,18 @@ export const BudgetSection: React.FC = () => {
 
       {/* Add / Edit Budget Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fade-in">
-          <div className="relative w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-2xl space-y-5">
+        <ModalPortal>
+          <div
+            onClick={() => !isSaving && setIsModalOpen(false)}
+            className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/70 backdrop-blur-sm overscroll-contain animate-fade-in"
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Category Budget"
+              onClick={(e) => e.stopPropagation()}
+              className="relative w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-3xl p-6 pb-[max(1.5rem,env(safe-area-inset-bottom,0px))] shadow-2xl space-y-5 max-h-[92dvh] sm:max-h-[90dvh] overflow-y-auto"
+            >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <div className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 flex items-center justify-center">
@@ -473,6 +484,7 @@ export const BudgetSection: React.FC = () => {
             </form>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       <ConfirmModal

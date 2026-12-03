@@ -20,6 +20,7 @@ import { udharDeletionApi } from '../../lib/udharDeletionApi';
 import { useToast } from '../../context/ToastContext';
 import { buildNormalUpiUri, buildAmountUpiUri, validateAmountForUpiQr, copyTextToClipboard } from '../../lib/upiQrUtils';
 import { formatINR } from '../../lib/dateUtils';
+import { ModalPortal } from '../common/ModalPortal';
 
 export interface PersonUpiQrModalProps {
   isOpen: boolean;
@@ -260,9 +261,14 @@ export const PersonUpiQrModal: React.FC<PersonUpiQrModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/65 backdrop-blur-sm animate-fade-in overflow-y-auto">
+    <ModalPortal>
       <div
-        className="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh] sm:max-h-[88vh] transition-all"
+        className="fixed inset-0 z-[95] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/65 backdrop-blur-sm animate-fade-in overflow-y-auto overscroll-contain"
+        onClick={onClose}
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] sm:max-h-[88dvh] transition-all"
         role="dialog"
         aria-modal="true"
         aria-labelledby="person-upi-modal-title"
@@ -558,5 +564,6 @@ export const PersonUpiQrModal: React.FC<PersonUpiQrModalProps> = ({
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 };

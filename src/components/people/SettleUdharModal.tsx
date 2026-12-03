@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
 import { formatINR } from '../../lib/dateUtils';
+import { ModalPortal } from '../common/ModalPortal';
 
 interface SettleUdharModalProps {
   isOpen: boolean;
@@ -53,13 +54,18 @@ export const SettleUdharModal: React.FC<SettleUdharModalProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm animate-fade-in"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="settle-udhar-title"
-    >
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-md shadow-2xl overflow-hidden">
+    <ModalPortal>
+      <div
+        className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-sm overscroll-contain animate-fade-in"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="settle-udhar-title"
+        onClick={() => !isLoading && onClose()}
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-3xl w-full max-w-md shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] sm:max-h-[90dvh]"
+        >
         {/* Header */}
         <div className="p-5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-800/40">
           <div className="flex items-center gap-3">
@@ -87,7 +93,7 @@ export const SettleUdharModal: React.FC<SettleUdharModalProps> = ({
         </div>
 
         {/* Content */}
-        <div className="p-5 space-y-4 text-xs">
+        <div className="p-5 pb-[max(1.25rem,env(safe-area-inset-bottom,0px))] space-y-4 text-xs overflow-y-auto flex-1 min-h-0">
           <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 text-center space-y-1">
             <p className="text-slate-500 dark:text-slate-400 font-medium">Exact Settlement Amount</p>
             <p className={`text-2xl font-black ${isPositive ? 'text-emerald-600' : 'text-rose-600'}`}>
@@ -152,5 +158,6 @@ export const SettleUdharModal: React.FC<SettleUdharModalProps> = ({
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 };

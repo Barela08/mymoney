@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { reportClientError } from '../../lib/errorReporter';
 
 interface State {
   hasError: boolean;
@@ -21,6 +22,14 @@ export class AppErrorBoundary extends React.Component<{ children: React.ReactNod
 
   componentDidCatch(error: Error, info: React.ErrorInfo): void {
     console.error('[AppErrorBoundary] Uncaught UI error:', error, info.componentStack);
+    void reportClientError({
+      severity: 'critical',
+      category: 'frontend_runtime',
+      title: 'React UI Crash (ErrorBoundary)',
+      message: error?.message || 'React ErrorBoundary caught render failure',
+      component: 'AppErrorBoundary',
+      stack: `${error?.stack || ''}\n${info.componentStack || ''}`,
+    });
   }
 
   handleRecover = () => {

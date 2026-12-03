@@ -8,7 +8,7 @@ import { pushNotifications, type PushSubscribeResult } from '../lib/pushNotifica
 import { initNotificationAudioUnlock, playNotificationSound } from '../lib/notificationSound';
 import { showExternalNotification } from '../lib/externalNotifications';
 import { subscribeToSupabaseUserNotificationsRealtime } from '../lib/supabase';
-import { dispatchUdharUpdated } from '../lib/udharDeletionApi';
+import { dispatchUdharUpdated, udharDeletionApi } from '../lib/udharDeletionApi';
 import { useAuth } from './AuthContext';
 
 interface NotificationContextType {
@@ -28,6 +28,7 @@ interface NotificationContextType {
   deleteNotification: (id: string) => Promise<void>;
   clearAll: () => Promise<void>;
   respondToConnectionNotification: (id: string, action: 'accept' | 'reject') => Promise<{ success: boolean; message?: string; status?: string }>;
+  respondToUdharTransactionNotification: (notificationId: string, udharId: string, action: 'accept' | 'reject') => Promise<{ success: boolean; message?: string; status?: string }>;
   updatePreferences: (prefs: Partial<NotificationPreferences>) => Promise<void>;
   enablePush: () => Promise<PushSubscribeResult>;
   disablePush: () => Promise<boolean>;
@@ -354,6 +355,48 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     }
   };
 
+  const respondToUdharTransactionNotification = async (
+    notificationId: string,
+    udharId: string,
+    action: 'accept' | 'reject'
+  ) => {
+    const resolvedStatus = action === 'accept' ? 'accepted' : 'rejected';
+    try {
+      const res =
+        action === 'accept'
+          ? await udharDeletionApi.confirmUdharTransaction(udharId)
+          : await udharDeletionApi.rejectUdharTransaction(udharId);
+
+      setNotifications((prev) =>
+        prev.map((n) => {
+          const matchesTarget =
+            n.id === notificationId ||
+            (n.metadata && (n.metadata.udharId === udharId || n.metadata.linkId === udharId));
+          if (!matchesTarget) return n;
+          if (!n.is_read) {
+            setUnreadCount((c) => Math.max(0, c - 1));
+          }
+          return {
+            ...n,
+            is_read: true,
+            metadata: {
+              ...(n.metadata || {}),
+              requestStatus: resolvedStatus,
+              resolvedAt: new Date().toISOString(),
+            },
+          };
+        })
+      );
+      await notificationsApi.markAsRead(notificationId).catch(() => {});
+      dispatchUdharUpdated();
+      void refreshNotifications();
+      return { success: true, message: res.message, status: resolvedStatus };
+    } catch (err: any) {
+      void refreshNotifications();
+      throw err;
+    }
+  };
+
   const updatePreferences = async (newPrefs: Partial<NotificationPreferences>) => {
     try {
       const updated = await notificationsApi.updatePreferences(newPrefs);
@@ -485,6 +528,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         deleteNotification,
         clearAll,
         respondToConnectionNotification,
+        respondToUdharTransactionNotification,
         updatePreferences,
         enablePush,
         disablePush,

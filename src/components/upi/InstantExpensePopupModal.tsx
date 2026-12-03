@@ -47,7 +47,7 @@ export const InstantExpensePopupModal: React.FC = () => {
       return (
         <aside
           aria-label="Pending UPI Payments"
-          className="fixed bottom-20 sm:bottom-6 right-3 sm:right-6 z-[70] pointer-events-auto"
+          className="fixed bottom-[calc(5.75rem+env(safe-area-inset-bottom,0px))] lg:bottom-6 right-3 sm:right-6 z-[70] pointer-events-auto"
         >
           <button
             type="button"
@@ -93,7 +93,7 @@ export const InstantExpensePopupModal: React.FC = () => {
   return (
     <aside
       aria-label="Automatic UPI Payment Quick Entry"
-      className="fixed bottom-20 sm:bottom-6 right-3 sm:right-6 z-[80] w-[calc(100%-1.5rem)] sm:w-[390px] pointer-events-auto animate-in fade-in slide-in-from-bottom-4 duration-300 shadow-2xl"
+      className="fixed bottom-[calc(5.75rem+env(safe-area-inset-bottom,0px))] lg:bottom-6 right-3 sm:right-6 z-[80] w-[calc(100%-1.5rem)] sm:w-[390px] max-h-[75dvh] overflow-y-auto pointer-events-auto animate-in fade-in slide-in-from-bottom-4 duration-300 shadow-2xl rounded-2xl"
     >
       <div className="bg-white dark:bg-slate-900 border-2 border-emerald-500/40 rounded-2xl shadow-2xl overflow-hidden flex flex-col transition-colors">
         {/* Compact Header */}

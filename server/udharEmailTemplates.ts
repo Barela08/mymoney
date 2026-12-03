@@ -404,3 +404,165 @@ export function generateUdharUpdatedEmail(data: {
 
   return { subject, html, text };
 }
+
+// -----------------------------------------------------------------------------
+// 5. UDHAR ACCEPTED EMAIL
+// -----------------------------------------------------------------------------
+export function generateUdharAcceptedEmail(data: {
+  userName: string;
+  counterpartName: string;
+  transactionId: string;
+  amount: number;
+  gaveOrReceived: string;
+  description?: string;
+  transactionDate: string;
+  acceptedByName: string;
+}): { subject: string; html: string; text: string } {
+  const greeting = formatGreeting(data.userName);
+  const subject = `Udhar Entry Accepted – ${APP_CONFIG.appName}`;
+  const formattedAmt = data.amount.toLocaleString('en-IN');
+  const desc = data.description || 'Personal loan / Udhar';
+
+  const bodyContent = `
+    <h2 style="margin: 0 0 16px 0; font-size: 19px; font-weight: 700; color: #047857;">
+      Udhar Entry Confirmed & Accepted
+    </h2>
+    <p style="margin: 0 0 16px 0; font-size: 15px; font-weight: 600; color: #065f46;">
+      ${greeting}
+    </p>
+    <p style="margin: 0 0 20px 0; font-size: 14px; color: #334155; line-height: 1.6;">
+      <strong>${escapeHtml(data.acceptedByName)}</strong> accepted the Udhar entry with <strong>${escapeHtml(data.counterpartName)}</strong>. Both ledgers are now synchronized.
+    </p>
+
+    <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin: 0 0 24px 0; background-color: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 12px; padding: 18px 20px;">
+      <tr>
+        <td>
+          <h3 style="margin: 0 0 12px 0; font-size: 13px; font-weight: 700; color: #065f46; text-transform: uppercase; letter-spacing: 0.5px;">
+            Accepted Transaction Details
+          </h3>
+          <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%">
+            <tr>
+              <td style="font-size: 13px; color: #64748b; padding: 4px 0; width: 42%;">Transaction ID:</td>
+              <td style="font-size: 13px; font-family: monospace; font-weight: 700; color: #0f172a; padding: 4px 0;">#${escapeHtml(data.transactionId)}</td>
+            </tr>
+            <tr>
+              <td style="font-size: 13px; color: #64748b; padding: 4px 0;">Person:</td>
+              <td style="font-size: 13px; font-weight: 700; color: #0f172a; padding: 4px 0;">${escapeHtml(data.counterpartName)}</td>
+            </tr>
+            <tr>
+              <td style="font-size: 13px; color: #64748b; padding: 4px 0;">Amount:</td>
+              <td style="font-size: 15px; font-weight: 800; color: #047857; padding: 4px 0;">₹${escapeHtml(formattedAmt)}</td>
+            </tr>
+            <tr>
+              <td style="font-size: 13px; color: #64748b; padding: 4px 0;">Type:</td>
+              <td style="font-size: 13px; font-weight: 700; color: #0f172a; padding: 4px 0;">${escapeHtml(data.gaveOrReceived)}</td>
+            </tr>
+            <tr>
+              <td style="font-size: 13px; color: #64748b; padding: 4px 0;">Description:</td>
+              <td style="font-size: 13px; color: #334155; padding: 4px 0;">${escapeHtml(desc)}</td>
+            </tr>
+            <tr>
+              <td style="font-size: 13px; color: #64748b; padding: 4px 0;">Date:</td>
+              <td style="font-size: 13px; color: #334155; padding: 4px 0;">${escapeHtml(data.transactionDate)}</td>
+            </tr>
+            <tr>
+              <td style="font-size: 13px; color: #64748b; padding: 4px 0;">Current Status:</td>
+              <td style="font-size: 13px; font-weight: 700; color: #047857; padding: 4px 0;">Accepted / Active</td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+
+    <p style="margin: 0; font-size: 13px; color: #64748b; line-height: 1.5;">
+      You can review your updated balance anytime inside the People tab of My Money Manager.
+    </p>
+  `;
+
+  const html = wrapEmailHtml(subject, bodyContent);
+  const text = `${APP_CONFIG.appName} — Udhar Entry Accepted\n--------------------------------------------------\n\nHello ${data.userName || 'User'},\n\n${data.acceptedByName} accepted the Udhar entry (#${data.transactionId}) for ₹${formattedAmt} (${data.gaveOrReceived}).\n\nDescription: ${desc}\nDate: ${data.transactionDate}\nStatus: Accepted / Active\n\nRegards,\nTeam ${APP_CONFIG.appName}\n`;
+
+  return { subject, html, text };
+}
+
+// -----------------------------------------------------------------------------
+// 6. UDHAR REJECTED EMAIL
+// -----------------------------------------------------------------------------
+export function generateUdharRejectedEmail(data: {
+  userName: string;
+  counterpartName: string;
+  transactionId: string;
+  amount: number;
+  gaveOrReceived: string;
+  description?: string;
+  transactionDate: string;
+  rejectedByName: string;
+  reason?: string;
+}): { subject: string; html: string; text: string } {
+  const greeting = formatGreeting(data.userName);
+  const subject = `Udhar Entry Rejected – ${APP_CONFIG.appName}`;
+  const formattedAmt = data.amount.toLocaleString('en-IN');
+  const desc = data.description || 'Personal loan / Udhar';
+
+  const bodyContent = `
+    <h2 style="margin: 0 0 16px 0; font-size: 19px; font-weight: 700; color: #b91c1c;">
+      Udhar Entry Declined
+    </h2>
+    <p style="margin: 0 0 16px 0; font-size: 15px; font-weight: 600; color: #0f172a;">
+      ${greeting}
+    </p>
+    <p style="margin: 0 0 20px 0; font-size: 14px; color: #334155; line-height: 1.6;">
+      <strong>${escapeHtml(data.rejectedByName)}</strong> declined the Udhar confirmation request with <strong>${escapeHtml(data.counterpartName)}</strong>.
+    </p>
+
+    <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin: 0 0 24px 0; background-color: #fef2f2; border: 1px solid #fecaca; border-radius: 12px; padding: 18px 20px;">
+      <tr>
+        <td>
+          <h3 style="margin: 0 0 12px 0; font-size: 13px; font-weight: 700; color: #991b1b; text-transform: uppercase; letter-spacing: 0.5px;">
+            Declined Transaction Details
+          </h3>
+          <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%">
+            <tr>
+              <td style="font-size: 13px; color: #64748b; padding: 4px 0; width: 42%;">Transaction ID:</td>
+              <td style="font-size: 13px; font-family: monospace; font-weight: 700; color: #0f172a; padding: 4px 0;">#${escapeHtml(data.transactionId)}</td>
+            </tr>
+            <tr>
+              <td style="font-size: 13px; color: #64748b; padding: 4px 0;">Person:</td>
+              <td style="font-size: 13px; font-weight: 700; color: #0f172a; padding: 4px 0;">${escapeHtml(data.counterpartName)}</td>
+            </tr>
+            <tr>
+              <td style="font-size: 13px; color: #64748b; padding: 4px 0;">Amount:</td>
+              <td style="font-size: 15px; font-weight: 800; color: #b91c1c; padding: 4px 0;">₹${escapeHtml(formattedAmt)}</td>
+            </tr>
+            <tr>
+              <td style="font-size: 13px; color: #64748b; padding: 4px 0;">Type:</td>
+              <td style="font-size: 13px; font-weight: 700; color: #0f172a; padding: 4px 0;">${escapeHtml(data.gaveOrReceived)}</td>
+            </tr>
+            <tr>
+              <td style="font-size: 13px; color: #64748b; padding: 4px 0;">Description:</td>
+              <td style="font-size: 13px; color: #334155; padding: 4px 0;">${escapeHtml(desc)}</td>
+            </tr>
+            <tr>
+              <td style="font-size: 13px; color: #64748b; padding: 4px 0;">Date:</td>
+              <td style="font-size: 13px; color: #334155; padding: 4px 0;">${escapeHtml(data.transactionDate)}</td>
+            </tr>
+            ${data.reason ? `<tr><td style="font-size: 13px; color: #64748b; padding: 4px 0;">Reason:</td><td style="font-size: 13px; color: #991b1b; padding: 4px 0;">${escapeHtml(data.reason)}</td></tr>` : ''}
+            <tr>
+              <td style="font-size: 13px; color: #64748b; padding: 4px 0;">Current Status:</td>
+              <td style="font-size: 13px; font-weight: 700; color: #b91c1c; padding: 4px 0;">Rejected</td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+
+    <p style="margin: 0; font-size: 13px; color: #64748b; line-height: 1.5;">
+      If this was declined in error, you can review and re-create or edit the entry in My Money Manager.
+    </p>
+  `;
+
+  const html = wrapEmailHtml(subject, bodyContent);
+  const text = `${APP_CONFIG.appName} — Udhar Entry Rejected\n--------------------------------------------------\n\nHello ${data.userName || 'User'},\n\n${data.rejectedByName} declined the Udhar entry (#${data.transactionId}) for ₹${formattedAmt} (${data.gaveOrReceived}).\n${data.reason ? `Reason: ${data.reason}\n` : ''}Description: ${desc}\nDate: ${data.transactionDate}\nStatus: Rejected\n\nRegards,\nTeam ${APP_CONFIG.appName}\n`;
+
+  return { subject, html, text };
+}

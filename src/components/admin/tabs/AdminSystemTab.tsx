@@ -14,6 +14,12 @@ import {
   CheckCircle2,
   AlertTriangle,
   Gauge,
+  Bug,
+  Search,
+  BellRing,
+  RotateCcw,
+  Terminal,
+  X,
 } from 'lucide-react';
 import { adminClient } from '../../../lib/adminApi';
 import { useToast } from '../../../context/ToastContext';
@@ -35,6 +41,40 @@ export const AdminSystemTab: React.FC = () => {
   const [isTriggeringBackup, setIsTriggeringBackup] = useState(false);
   const [reviewingId, setReviewingId] = useState<string | null>(null);
 
+  // Production Error Monitoring state
+  const [systemErrors, setSystemErrors] = useState<any[]>([]);
+  const [errorSummary, setErrorSummary] = useState<any>(null);
+  const [isLoadingErrors, setIsLoadingErrors] = useState(false);
+  const [errorStatusFilter, setErrorStatusFilter] = useState<string>('all');
+  const [errorSeverityFilter, setErrorSeverityFilter] = useState<string>('all');
+  const [errorCategoryFilter, setErrorCategoryFilter] = useState<string>('all');
+  const [errorSearch, setErrorSearch] = useState<string>('');
+  const [expandedErrorId, setExpandedErrorId] = useState<string | null>(null);
+  const [errorBusyId, setErrorBusyId] = useState<string | null>(null);
+  const [resolutionNotesMap, setResolutionNotesMap] = useState<Record<string, string>>({});
+  const [isTriggeringTestError, setIsTriggeringTestError] = useState(false);
+
+  const loadSystemErrors = useCallback(async () => {
+    setIsLoadingErrors(true);
+    try {
+      const errRes = await adminClient.getSystemErrors({
+        status: errorStatusFilter,
+        severity: errorSeverityFilter,
+        category: errorCategoryFilter,
+        search: errorSearch.trim() || undefined,
+        limit: 100,
+      });
+      if (errRes?.success) {
+        setSystemErrors(Array.isArray(errRes.errors) ? errRes.errors : []);
+        setErrorSummary(errRes.summary || null);
+      }
+    } catch {
+      // Non-fatal; keep existing metrics intact
+    } finally {
+      setIsLoadingErrors(false);
+    }
+  }, [errorStatusFilter, errorSeverityFilter, errorCategoryFilter, errorSearch]);
+
   const loadSystemInfo = useCallback(async (quiet = false) => {
     if (!quiet) setIsLoading(true);
     else setIsRefreshing(true);
@@ -47,17 +87,73 @@ export const AdminSystemTab: React.FC = () => {
       if (hRes?.success) setHealth(hRes.health);
       if (bRes?.success) setBackups(bRes.backups || []);
       if (secRes?.success) setUploadSecurity(secRes);
+      await loadSystemErrors();
     } catch (err: any) {
       toast.error('System Query Error', err.message);
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
     }
-  }, [toast]);
+  }, [toast, loadSystemErrors]);
 
   useEffect(() => {
     loadSystemInfo(false);
   }, [loadSystemInfo]);
+
+  const handleResolveError = async (id: string) => {
+    if (errorBusyId) return;
+    setErrorBusyId(id);
+    try {
+      const notes = (resolutionNotesMap[id] || '').trim() || undefined;
+      const res = await adminClient.resolveSystemError(id, notes);
+      if (res?.success) {
+        toast.success('Error Marked Resolved', `Reference ${res.errorRecord?.referenceId || id} resolved.`);
+        await loadSystemErrors();
+      } else {
+        toast.error('Resolve Failed', res?.message || 'Unable to resolve error record.');
+      }
+    } catch (err: any) {
+      toast.error('Resolve Failed', err.message);
+    } finally {
+      setErrorBusyId(null);
+    }
+  };
+
+  const handleReopenError = async (id: string) => {
+    if (errorBusyId) return;
+    setErrorBusyId(id);
+    try {
+      const res = await adminClient.reopenSystemError(id);
+      if (res?.success) {
+        toast.info('Error Reopened', `Reference ${res.errorRecord?.referenceId || id} reopened.`);
+        await loadSystemErrors();
+      } else {
+        toast.error('Reopen Failed', res?.message || 'Unable to reopen error record.');
+      }
+    } catch (err: any) {
+      toast.error('Reopen Failed', err.message);
+    } finally {
+      setErrorBusyId(null);
+    }
+  };
+
+  const handleSendTestError = async () => {
+    if (isTriggeringTestError) return;
+    setIsTriggeringTestError(true);
+    try {
+      const res = await adminClient.triggerTestSystemError('critical');
+      if (res?.success) {
+        toast.success('Test Alert Triggered', res.message || 'Critical test error captured and evaluated.');
+        await loadSystemErrors();
+      } else {
+        toast.error('Test Error Failed', res?.message || 'Unable to trigger test alert.');
+      }
+    } catch (err: any) {
+      toast.error('Test Error Failed', err.message);
+    } finally {
+      setIsTriggeringTestError(false);
+    }
+  };
 
   const handleTriggerBackup = async () => {
     setIsTriggeringBackup(true);
@@ -595,6 +691,326 @@ export const AdminSystemTab: React.FC = () => {
             </tbody>
           </table>
         </div>
+      </div>
+
+      {/* Production Error Monitoring & Alerting Console */}
+      <div
+        data-testid="admin-error-monitoring-console"
+        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-sm overflow-hidden space-y-4 p-6"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+          <div>
+            <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <Bug className="w-4 h-4 text-rose-600" />
+              <span>Website &amp; System Error Monitoring</span>
+            </h3>
+            <p className="text-xs text-slate-500">
+              Sanitized frontend runtime, API 5xx, database, email &amp; push error logs with SHA-256 deduplication and admin alerts
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleSendTestError}
+              disabled={isTriggeringTestError}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 dark:hover:bg-rose-950 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 text-xs font-bold cursor-pointer disabled:opacity-50"
+            >
+              <BellRing className="w-3.5 h-3.5" />
+              <span>{isTriggeringTestError ? 'Triggering...' : 'Send Test Error'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={loadSystemErrors}
+              disabled={isLoadingErrors}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isLoadingErrors ? 'animate-spin' : ''}`} />
+              <span>Refresh Errors</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Summary KPI Strip */}
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+          <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700/60">
+            <p className="text-[10px] font-bold text-slate-400 uppercase">Open Issues</p>
+            <p className="text-lg font-black text-slate-900 dark:text-white tabular-nums">
+              {errorSummary?.openCount ?? 0}
+            </p>
+          </div>
+          <div className="p-3 rounded-2xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200/70 dark:border-rose-900/50">
+            <p className="text-[10px] font-bold text-rose-600 dark:text-rose-400 uppercase">Critical Open</p>
+            <p className="text-lg font-black text-rose-700 dark:text-rose-300 tabular-nums">
+              {errorSummary?.criticalOpenCount ?? 0}
+            </p>
+          </div>
+          <div className="p-3 rounded-2xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-900/50">
+            <p className="text-[10px] font-bold text-amber-600 dark:text-amber-400 uppercase">High Open</p>
+            <p className="text-lg font-black text-amber-700 dark:text-amber-300 tabular-nums">
+              {errorSummary?.highOpenCount ?? 0}
+            </p>
+          </div>
+          <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700/60">
+            <p className="text-[10px] font-bold text-slate-400 uppercase">24h Occurrences</p>
+            <p className="text-lg font-black text-indigo-600 dark:text-indigo-400 tabular-nums">
+              {errorSummary?.errorsLast24h ?? 0}
+            </p>
+          </div>
+          <div className="p-3 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-900/50">
+            <p className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 uppercase">Resolved</p>
+            <p className="text-lg font-black text-emerald-700 dark:text-emerald-300 tabular-nums">
+              {errorSummary?.resolvedCount ?? 0}
+            </p>
+          </div>
+        </div>
+
+        {/* Filters */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={errorSearch}
+              onChange={(e) => setErrorSearch(e.target.value)}
+              placeholder="Search reference ID, route, message..."
+              className="w-full pl-8 pr-8 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            />
+            {errorSearch && (
+              <button
+                type="button"
+                onClick={() => setErrorSearch('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                aria-label="Clear error search"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          <select
+            value={errorStatusFilter}
+            onChange={(e) => setErrorStatusFilter(e.target.value)}
+            className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-100"
+          >
+            <option value="all">All Statuses</option>
+            <option value="open">Open</option>
+            <option value="reopened">Reopened</option>
+            <option value="resolved">Resolved</option>
+          </select>
+
+          <select
+            value={errorSeverityFilter}
+            onChange={(e) => setErrorSeverityFilter(e.target.value)}
+            className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-100"
+          >
+            <option value="all">All Severities</option>
+            <option value="critical">Critical</option>
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </select>
+
+          <select
+            value={errorCategoryFilter}
+            onChange={(e) => setErrorCategoryFilter(e.target.value)}
+            className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-100"
+          >
+            <option value="all">All Categories</option>
+            <option value="frontend_runtime">Frontend Runtime</option>
+            <option value="frontend_api">Frontend API</option>
+            <option value="backend_api">Backend API</option>
+            <option value="database">Database</option>
+            <option value="email_smtp">Email / SMTP</option>
+            <option value="push_notification">Push Notification</option>
+            <option value="auth_security">Auth / Security</option>
+            <option value="process_uncaught">Process Uncaught</option>
+            <option value="service_health">Service Health</option>
+          </select>
+        </div>
+
+        {/* Captured Errors List */}
+        {systemErrors.length === 0 ? (
+          <div className="p-8 text-center rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-dashed border-slate-200 dark:border-slate-700">
+            <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto mb-2" />
+            <p className="text-xs font-bold text-slate-700 dark:text-slate-200">
+              No production errors matching current filters
+            </p>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Sanitized exceptions, 5xx API failures, email/push faults, and runtime crashes appear here automatically.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {systemErrors.map((errItem) => {
+              const isResolved = errItem.status === 'resolved';
+              const isExpanded = expandedErrorId === errItem.id;
+              const isBusy = errorBusyId === errItem.id;
+              const sevBadgeClass =
+                errItem.severity === 'critical'
+                  ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
+                  : errItem.severity === 'high'
+                    ? 'bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-300 border border-orange-200 dark:border-orange-800'
+                    : errItem.severity === 'medium'
+                      ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-200 dark:border-amber-800'
+                      : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300';
+
+              const statusBadgeClass = isResolved
+                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                : errItem.status === 'reopened'
+                  ? 'bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300'
+                  : 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300';
+
+              return (
+                <div
+                  key={errItem.id}
+                  data-testid={`system-error-card-${errItem.referenceId}`}
+                  className={`p-4 rounded-2xl border transition-colors ${
+                    isResolved
+                      ? 'bg-slate-50/70 dark:bg-slate-800/30 border-slate-200 dark:border-slate-800'
+                      : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
+                    <div className="min-w-0 space-y-1.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                          {errItem.referenceId}
+                        </span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${sevBadgeClass}`}>
+                          {errItem.severity}
+                        </span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${statusBadgeClass}`}>
+                          {errItem.status}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-mono bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300">
+                          {errItem.source} · {errItem.category}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 tabular-nums">
+                          {errItem.occurrenceCount || 1}x
+                        </span>
+                        {errItem.alertEmailSent && (
+                          <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300">
+                            Email Alerted
+                          </span>
+                        )}
+                        {errItem.alertPushSent && (
+                          <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300">
+                            Admin Notified
+                          </span>
+                        )}
+                      </div>
+
+                      <h4 className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-slate-100">
+                        {errItem.title}
+                      </h4>
+                      <p className="text-xs text-slate-600 dark:text-slate-300 break-words">
+                        {errItem.message}
+                      </p>
+
+                      <div className="flex items-center gap-3 flex-wrap text-[11px] text-slate-500 font-mono">
+                        {(errItem.route || errItem.component) && (
+                          <span>
+                            Target: {[errItem.method, errItem.route || errItem.component].filter(Boolean).join(' ')}
+                          </span>
+                        )}
+                        {errItem.httpStatus ? <span>HTTP {errItem.httpStatus}</span> : null}
+                        <span>
+                          Last seen: {errItem.lastOccurredAt ? new Date(errItem.lastOccurredAt).toLocaleString() : '—'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => setExpandedErrorId(isExpanded ? null : errItem.id)}
+                        className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Terminal className="w-3.5 h-3.5" />
+                        <span>{isExpanded ? 'Hide Details' : 'Inspect'}</span>
+                      </button>
+
+                      {!isResolved ? (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleResolveError(errItem.id)}
+                          className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>{isBusy ? 'Saving...' : 'Mark Resolved'}</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleReopenError(errItem.id)}
+                          className="px-3 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/60 dark:hover:bg-amber-950 text-amber-800 dark:text-amber-300 text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>{isBusy ? 'Updating...' : 'Reopen'}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {isExpanded && (
+                    <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5 text-xs">
+                      <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-900/50 text-emerald-900 dark:text-emerald-200">
+                        <strong className="font-bold">Suggested Fix:</strong> {errItem.suggestedFix}
+                      </div>
+
+                      {!isResolved && (
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <input
+                            type="text"
+                            value={resolutionNotesMap[errItem.id] || ''}
+                            onChange={(e) =>
+                              setResolutionNotesMap((prev) => ({ ...prev, [errItem.id]: e.target.value }))
+                            }
+                            placeholder="Optional resolution note before resolving..."
+                            className="flex-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+                          />
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleResolveError(errItem.id)}
+                            className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer shrink-0"
+                          >
+                            Resolve with Note
+                          </button>
+                        </div>
+                      )}
+
+                      {isResolved && (
+                        <div className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800/70 text-[11px] text-slate-600 dark:text-slate-300">
+                          Resolved by <strong>{errItem.resolvedBy || 'Admin'}</strong>
+                          {errItem.resolvedAt ? ` on ${new Date(errItem.resolvedAt).toLocaleString()}` : ''}
+                          {errItem.resolutionNotes ? ` · Note: "${errItem.resolutionNotes}"` : ''}
+                        </div>
+                      )}
+
+                      {errItem.stackPreview && (
+                        <div>
+                          <p className="text-[10px] font-bold text-slate-400 uppercase mb-1">Sanitized Stack Preview</p>
+                          <pre className="p-3 rounded-xl bg-slate-950 text-slate-200 text-[11px] font-mono overflow-x-auto max-h-48 whitespace-pre-wrap break-words">
+                            {errItem.stackPreview}
+                          </pre>
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] text-slate-500 font-mono">
+                        <div>First seen: {errItem.firstOccurredAt ? new Date(errItem.firstOccurredAt).toLocaleString() : '—'}</div>
+                        <div>User Hash: {errItem.userIdHash || 'Anonymous'}</div>
+                        <div className="truncate">Env: {errItem.environment || 'production'}</div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );

@@ -9,6 +9,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { ConfirmModal } from '../common/ConfirmModal';
+import { ModalPortal } from '../common/ModalPortal';
 import { validateReceiptFileSignature } from '../../lib/financialIntelligenceEngine';
 
 import {
@@ -190,8 +191,13 @@ export const ProfilePhotoUploadModal: React.FC<ProfilePhotoUploadModalProps> = (
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm animate-fade-in">
-      <div className="relative w-full max-w-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-2xl space-y-5 text-center">
+    <ModalPortal>
+      <div className="fixed inset-0 z-[90] flex items-center justify-center p-3 sm:p-4 bg-slate-950/75 backdrop-blur-sm animate-fade-in">
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="relative w-full max-w-sm max-h-[92dvh] overflow-y-auto overscroll-contain bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-2xl space-y-5 text-center"
+        >
         {/* Header */}
         <div className="flex items-center justify-between">
           <h3 className="font-extrabold text-base text-slate-900 dark:text-slate-100 flex items-center gap-2">
@@ -293,6 +299,7 @@ export const ProfilePhotoUploadModal: React.FC<ProfilePhotoUploadModalProps> = (
         onConfirm={confirmRemovePhoto}
         onCancel={() => !isProcessing && setIsRemoveConfirmOpen(false)}
       />
-    </div>
+      </div>
+    </ModalPortal>
   );
 };

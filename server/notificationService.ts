@@ -1302,11 +1302,29 @@ export async function createNotification(params: CreateNotificationParams): Prom
           // Automatically clean up expired or invalid subscriptions (404 Not Found / 410 Gone)
           if (statusCode === 404 || statusCode === 410) {
             await removePushSubscriptionById(userId, sub.id);
-          } else if (isDatabaseAvailable()) {
-            await query(
-              `UPDATE public.push_subscriptions SET failure_count = COALESCE(failure_count, 0) + 1 WHERE id = $1`,
-              [sub.id]
-            ).catch(() => {});
+          } else {
+            if (isDatabaseAvailable()) {
+              await query(
+                `UPDATE public.push_subscriptions SET failure_count = COALESCE(failure_count, 0) + 1 WHERE id = $1`,
+                [sub.id]
+              ).catch(() => {});
+            }
+            if (statusCode === 0 || statusCode >= 500) {
+              import('./errorMonitor.js')
+                .then(({ captureSystemError }) =>
+                  captureSystemError({
+                    severity: 'medium',
+                    source: 'backend',
+                    category: 'push_notification',
+                    title: 'Web Push Delivery Failure',
+                    message: `${safeError} while delivering push notification`,
+                    httpStatus: statusCode || null,
+                    userId,
+                    metadata: { category, notificationId },
+                  })
+                )
+                .catch(() => {});
+            }
           }
 
           if (isDatabaseAvailable()) {
@@ -1503,7 +1521,7 @@ export async function notifyTransactionCreated(
     deepLink,
     dedupeKey: `tx:${tx.id}`,
     tag: `tx-${tx.id}`,
-    channels: ['in_app', 'push', 'email'],
+    channels: ['in_app', 'push'],
     metadata: { type: tx.type, section: tx.section },
   });
 }
@@ -1559,7 +1577,10 @@ export async function notifyFinancialAlert(params: {
     deepLink: params.deepLink || defaultDeepLinks[params.category] || '/smart-alerts',
     dedupeKey: params.dedupeKey,
     tag: `alert-${params.dedupeKey.slice(0, 70)}`,
-    channels: ['in_app', 'push', 'email'],
+    channels:
+      params.category === 'security' || params.category === 'udhar'
+        ? ['in_app', 'push', 'email']
+        : ['in_app', 'push'],
   });
 }
 
@@ -1602,9 +1623,7 @@ export async function notifyUdharCreated(params: {
   const formattedAmount = `₹${Number(params.amount).toLocaleString('en-IN')}`;
   const isGiven = params.direction === 'given' || params.direction === 'gave';
   const initiatorDisplayName = params.initiatorName || 'Friend';
-  const initChannels: Array<'in_app' | 'push' | 'email'> = params.skipEmail
-    ? ['in_app', 'push']
-    : ['in_app', 'push', 'email'];
+  const initChannels: Array<'in_app' | 'push'> = ['in_app', 'push'];
 
   await createNotification({
     userId: params.initiatorUserId,
@@ -1768,7 +1787,7 @@ export async function notifyUdharRepayment(params: {
       relatedEntityId: params.repaymentId,
       deepLink: 'people',
       dedupeKey: `udhar-repay-init:${params.repaymentId}`,
-      channels: ['in_app', 'push', 'email'],
+      channels: ['in_app', 'push'],
     });
 
     await query(
@@ -1789,7 +1808,7 @@ export async function notifyUdharRepayment(params: {
         relatedEntityId: params.repaymentId,
         deepLink: 'people',
         dedupeKey: `udhar-repay-recip:${params.repaymentId}`,
-        channels: ['in_app', 'push', 'email'],
+        channels: ['in_app', 'push'],
       });
     }
   } else {
@@ -1806,7 +1825,7 @@ export async function notifyUdharRepayment(params: {
       relatedEntityId: params.repaymentId,
       deepLink: 'people',
       dedupeKey: `udhar-repay-init:${params.repaymentId}`,
-      channels: ['in_app', 'push', 'email'],
+      channels: ['in_app', 'push'],
     });
 
     if (params.recipientUserId) {
@@ -1820,7 +1839,7 @@ export async function notifyUdharRepayment(params: {
         relatedEntityId: params.repaymentId,
         deepLink: 'people',
         dedupeKey: `udhar-repay-recip:${params.repaymentId}`,
-        channels: ['in_app', 'push', 'email'],
+        channels: ['in_app', 'push'],
       });
     }
   }

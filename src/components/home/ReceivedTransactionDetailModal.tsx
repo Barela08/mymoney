@@ -20,6 +20,7 @@ import { formatINR, formatDisplayDate, formatDisplayTime, getCurrentISTDate, get
 import { useExpense } from '../../context/ExpenseContext';
 import { useToast } from '../../context/ToastContext';
 import { ConfirmModal } from '../common/ConfirmModal';
+import { ModalPortal } from '../common/ModalPortal';
 
 interface ReceivedTransactionDetailModalProps {
   transaction: Transaction | null;
@@ -109,16 +110,18 @@ export const ReceivedTransactionDetailModal: React.FC<ReceivedTransactionDetailM
 
   return (
     <>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="received-detail-title"
-        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fade-in"
-      >
+      <ModalPortal>
         <div
-          className="w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl overflow-hidden flex flex-col animate-scale-in"
-          onClick={(e) => e.stopPropagation()}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="received-detail-title"
+          onClick={onClose}
+          className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/70 backdrop-blur-sm overscroll-contain animate-fade-in"
         >
+          <div
+            className="w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] sm:max-h-[90dvh] animate-scale-in"
+            onClick={(e) => e.stopPropagation()}
+          >
           {/* Header */}
           <div className="px-6 py-5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-900/50">
             <div className="flex items-center gap-3">
@@ -299,6 +302,7 @@ export const ReceivedTransactionDetailModal: React.FC<ReceivedTransactionDetailM
           </div>
         </div>
       </div>
+      </ModalPortal>
 
       {/* Delete Confirmation Modal */}
       <ConfirmModal

@@ -529,14 +529,14 @@ export const DashboardUpiQrSection: React.FC = () => {
       {/* Active UPI QR Viewer & Amount QR Modal */}
       {qrModalOpen && profile && createPortal(
         <div
-          className="fixed inset-0 z-[80] bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+          className="fixed inset-0 z-[90] bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
           onClick={() => setQrModalOpen(false)}
         >
           <div
             role="dialog"
             aria-modal="true"
             data-testid="upi-qr-viewer-modal"
-            className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden my-auto"
+            className="w-full max-w-md max-h-[92dvh] sm:max-h-[90dvh] bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xl overflow-y-auto overscroll-contain"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
@@ -803,11 +803,13 @@ export const DashboardUpiQrSection: React.FC = () => {
       {/* Styled Remove Confirmation Modal */}
       {removeConfirmOpen && createPortal(
         <div
-          className="fixed inset-0 z-[90] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-[95] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
           onClick={() => !removing && setRemoveConfirmOpen(false)}
         >
           <div
-            className="w-full max-w-sm bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 p-5 shadow-2xl space-y-4"
+            role="dialog"
+            aria-modal="true"
+            className="w-full max-w-sm max-h-[90dvh] overflow-y-auto bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 p-5 shadow-2xl space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start gap-3">

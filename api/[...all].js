@@ -1381,7 +1381,7 @@ var require_cert_signatures = __commonJS({
 var require_sasl = __commonJS({
   "node_modules/pg/lib/crypto/sasl.js"(exports, module) {
     "use strict";
-    var crypto31 = require_utils2();
+    var crypto32 = require_utils2();
     var { signatureAlgorithmHashFromCertificate } = require_cert_signatures();
     function saslprep(password) {
       const nonAsciiSpace = /[\u00A0\u1680\u2000-\u200B\u202F\u205F\u3000]/g;
@@ -1399,7 +1399,7 @@ var require_sasl = __commonJS({
       if (mechanism === "SCRAM-SHA-256-PLUS" && typeof stream.getPeerCertificate !== "function") {
         throw new Error("SASL: Mechanism SCRAM-SHA-256-PLUS requires a certificate");
       }
-      const clientNonce = crypto31.randomBytes(18).toString("base64");
+      const clientNonce = crypto32.randomBytes(18).toString("base64");
       const gs2Header = mechanism === "SCRAM-SHA-256-PLUS" ? "p=tls-server-end-point" : stream ? "y" : "n";
       return {
         mechanism,
@@ -1441,20 +1441,20 @@ var require_sasl = __commonJS({
         const peerCert = stream.getPeerCertificate().raw;
         let hashName = signatureAlgorithmHashFromCertificate(peerCert);
         if (hashName === "MD5" || hashName === "SHA-1") hashName = "SHA-256";
-        const certHash = await crypto31.hashByName(hashName, peerCert);
+        const certHash = await crypto32.hashByName(hashName, peerCert);
         const bindingData = Buffer.concat([Buffer.from("p=tls-server-end-point,,"), Buffer.from(certHash)]);
         channelBinding = bindingData.toString("base64");
       }
       const clientFinalMessageWithoutProof = "c=" + channelBinding + ",r=" + sv.nonce;
       const authMessage = clientFirstMessageBare + "," + serverFirstMessage + "," + clientFinalMessageWithoutProof;
       const saltBytes = Buffer.from(sv.salt, "base64");
-      const saltedPassword = await crypto31.deriveKey(saslprep(password), saltBytes, sv.iteration);
-      const clientKey = await crypto31.hmacSha256(saltedPassword, "Client Key");
-      const storedKey = await crypto31.sha256(clientKey);
-      const clientSignature = await crypto31.hmacSha256(storedKey, authMessage);
+      const saltedPassword = await crypto32.deriveKey(saslprep(password), saltBytes, sv.iteration);
+      const clientKey = await crypto32.hmacSha256(saltedPassword, "Client Key");
+      const storedKey = await crypto32.sha256(clientKey);
+      const clientSignature = await crypto32.hmacSha256(storedKey, authMessage);
       const clientProof = xorBuffers(Buffer.from(clientKey), Buffer.from(clientSignature)).toString("base64");
-      const serverKey = await crypto31.hmacSha256(saltedPassword, "Server Key");
-      const serverSignatureBytes = await crypto31.hmacSha256(serverKey, authMessage);
+      const serverKey = await crypto32.hmacSha256(saltedPassword, "Server Key");
+      const serverSignatureBytes = await crypto32.hmacSha256(serverKey, authMessage);
       session.message = "SASLResponse";
       session.serverSignature = Buffer.from(serverSignatureBytes).toString("base64");
       session.response = clientFinalMessageWithoutProof + ",p=" + clientProof;
@@ -1657,15 +1657,15 @@ var require_pg_connection_string = __commonJS({
       if (config.sslnegotiation === "direct" && config.ssl === void 0) {
         config.ssl = true;
       }
-      const fs18 = config.sslcert || config.sslkey || config.sslrootcert ? __require("fs") : null;
+      const fs19 = config.sslcert || config.sslkey || config.sslrootcert ? __require("fs") : null;
       if (config.sslcert) {
-        config.ssl.cert = fs18.readFileSync(config.sslcert).toString();
+        config.ssl.cert = fs19.readFileSync(config.sslcert).toString();
       }
       if (config.sslkey) {
-        config.ssl.key = fs18.readFileSync(config.sslkey).toString();
+        config.ssl.key = fs19.readFileSync(config.sslkey).toString();
       }
       if (config.sslrootcert) {
-        config.ssl.ca = fs18.readFileSync(config.sslrootcert).toString();
+        config.ssl.ca = fs19.readFileSync(config.sslrootcert).toString();
       }
       if (options.useLibpqCompat && config.uselibpqcompat) {
         throw new Error("Both useLibpqCompat and uselibpqcompat are set. Please use only one of them.");
@@ -3439,8 +3439,8 @@ var require_split2 = __commonJS({
         self2.push(val);
       }
     }
-    function noop2(incoming2) {
-      return incoming2;
+    function noop2(incoming) {
+      return incoming;
     }
     function split(matcher, mapper, options) {
       matcher = matcher || /\r?\n/;
@@ -3493,7 +3493,7 @@ var require_split2 = __commonJS({
 var require_helper = __commonJS({
   "node_modules/pgpass/lib/helper.js"(exports, module) {
     "use strict";
-    var path16 = __require("path");
+    var path17 = __require("path");
     var Stream5 = __require("stream").Stream;
     var split = require_split2();
     var util3 = __require("util");
@@ -3532,7 +3532,7 @@ var require_helper = __commonJS({
     };
     module.exports.getFileName = function(rawEnv) {
       var env2 = rawEnv || process.env;
-      var file = env2.PGPASSFILE || (isWin ? path16.join(env2.APPDATA || "./", "postgresql", "pgpass.conf") : path16.join(env2.HOME || "./", ".pgpass"));
+      var file = env2.PGPASSFILE || (isWin ? path17.join(env2.APPDATA || "./", "postgresql", "pgpass.conf") : path17.join(env2.HOME || "./", ".pgpass"));
       return file;
     };
     module.exports.usePgPass = function(stats, fname) {
@@ -3664,16 +3664,16 @@ var require_helper = __commonJS({
 var require_lib = __commonJS({
   "node_modules/pgpass/lib/index.js"(exports, module) {
     "use strict";
-    var path16 = __require("path");
-    var fs18 = __require("fs");
+    var path17 = __require("path");
+    var fs19 = __require("fs");
     var helper = require_helper();
     module.exports = function(connInfo, cb) {
       var file = helper.getFileName();
-      fs18.stat(file, function(err, stat3) {
+      fs19.stat(file, function(err, stat3) {
         if (err || !helper.usePgPass(stat3, file)) {
           return cb(void 0);
         }
-        var st = fs18.createReadStream(file);
+        var st = fs19.createReadStream(file);
         helper.getPassword(connInfo, st, cb);
       });
     };
@@ -3693,7 +3693,7 @@ var require_client = __commonJS({
     var Query2 = require_query();
     var defaults2 = require_defaults();
     var Connection2 = require_connection();
-    var crypto31 = require_utils2();
+    var crypto32 = require_utils2();
     var activeQueryDeprecationNotice = nodeUtils.deprecate(
       () => {
       },
@@ -3948,7 +3948,7 @@ var require_client = __commonJS({
       _handleAuthMD5Password(msg) {
         this._getPassword(async () => {
           try {
-            const hashedPassword = await crypto31.postgresMd5PasswordHash(this.user, this.password, msg.salt);
+            const hashedPassword = await crypto32.postgresMd5PasswordHash(this.user, this.password, msg.salt);
             this.connection.password(hashedPassword);
           } catch (e2) {
             this.emit("error", e2);
@@ -10787,11 +10787,11 @@ var init_cookies = __esm({
       getPath(pathname) {
         const pathParts = (pathname || "/").split("/");
         pathParts.pop();
-        const path16 = pathParts.join("/").trim();
-        if (path16.charAt(0) !== "/") {
+        const path17 = pathParts.join("/").trim();
+        if (path17.charAt(0) !== "/") {
           return "/";
         }
-        return path16;
+        return path17;
       }
     };
     cookies_default = Cookies;
@@ -10803,7 +10803,7 @@ var name, version, homepage;
 var init_package_info = __esm({
   "node_modules/nodemailer/dist/esm/package-info.js"() {
     name = "nodemailer";
-    version = "10.6.1";
+    version = "10.6.3";
     homepage = "https://nodemailer.com/";
   }
 });
@@ -11705,7 +11705,7 @@ var init_shared = __esm({
       if (typeof uri !== "string") {
         return null;
       }
-      if (!uri.startsWith("data:")) {
+      if (!/^data:/i.test(uri)) {
         return null;
       }
       const commaPos = uri.indexOf(",");
@@ -16249,7 +16249,16 @@ var init_mime_node = __esm({
         this._processFuncs.push(processFunc);
       }
       stream(outputStream, options, done) {
-        const transferEncoding = this.getTransferEncoding();
+        let transferEncoding;
+        let headers = "";
+        try {
+          transferEncoding = this.getTransferEncoding();
+          if (!this._raw) {
+            headers = this.buildHeaders();
+          }
+        } catch (err) {
+          return done(err);
+        }
         let activeStreams = [];
         let returned = false;
         const callback = (err) => {
@@ -16375,7 +16384,7 @@ var init_mime_node = __esm({
             finished2(raw, { writable: false }, (err) => err ? callback(err) : finalize());
           });
         } else {
-          outputStream.write(this.buildHeaders() + "\r\n\r\n");
+          outputStream.write(headers + "\r\n\r\n");
           setImmediate(sendContent);
         }
       }
@@ -16559,6 +16568,12 @@ var init_mime_node = __esm({
           return content;
         }
         if (content && typeof content.path === "string" && !content.href) {
+          if (/^data:/i.test(content.path)) {
+            const parsed = parseDataURI(content.path);
+            contentStream = new PassThrough2();
+            setImmediate(() => contentStream.end(parsed ? parsed.data : Buffer.alloc(0)));
+            return contentStream;
+          }
           if (this._accessDisabled("disableFileAccess")) {
             contentStream = new PassThrough2();
             setImmediate(() => {
@@ -16747,7 +16762,7 @@ var init_mime_node = __esm({
           case "Message-ID":
           case "In-Reply-To":
           case "Content-ID":
-            value = (value || "").toString().replace(/\r?\n|\r/g, " ").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "");
+            value = (value || "").toString().replace(/\r?\n|\r/g, " ").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "").trim();
             if (value.charAt(0) !== "<") {
               value = "<" + value;
             }
@@ -17486,9 +17501,15 @@ var init_mail_composer = __esm({
         if (!dataUrl || typeof dataUrl !== "string") {
           return element;
         }
-        if (!dataUrl.startsWith("data:")) {
+        if (!/^data:/i.test(dataUrl)) {
           return element;
         }
+        const emptyContent = (contentType) => Object.assign(copyOwnKeys({}, element), {
+          path: false,
+          href: false,
+          content: Buffer.alloc(0),
+          contentType: element.contentType || contentType
+        });
         if (dataUrl.length > 52428800) {
           let detectedType = "application/octet-stream";
           const commaPos = dataUrl.indexOf(",");
@@ -17499,21 +17520,16 @@ var init_mail_composer = __esm({
               detectedType = parts[0].trim();
             }
           }
-          return Object.assign(copyOwnKeys({}, element), {
-            path: false,
-            href: false,
-            content: Buffer.alloc(0),
-            contentType: element.contentType || detectedType
-          });
+          return emptyContent(detectedType);
         }
         let parsedDataUri;
         try {
           parsedDataUri = parseDataURI(dataUrl);
         } catch (_err) {
-          return element;
+          parsedDataUri = null;
         }
         if (!parsedDataUri) {
-          return element;
+          return emptyContent("application/octet-stream");
         }
         element.content = parsedDataUri.data;
         element.contentType = element.contentType || parsedDataUri.contentType;
@@ -18251,13 +18267,14 @@ var init_http_proxy_client = __esm({
 });
 
 // node_modules/nodemailer/dist/esm/mailer/mail-message.js
-var hasOwn, MailMessage;
+var hasOwn, copyEntry, MailMessage;
 var init_mail_message = __esm({
   "node_modules/nodemailer/dist/esm/mailer/mail-message.js"() {
     init_shared();
     init_mime_node();
     init_mime_funcs();
     hasOwn = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+    copyEntry = (entry) => entry && typeof entry === "object" && !Buffer.isBuffer(entry) && typeof entry.pipe !== "function" ? copyOwnKeys({}, entry) : entry;
     MailMessage = class {
       constructor(mailer, data) {
         this.mailer = mailer;
@@ -18270,6 +18287,12 @@ var init_mail_message = __esm({
         this.data.headers = this.data.headers || {};
         copyOwnKeys(this.data, defaults2, (key) => hasOwn(this.data, key));
         copyOwnKeys(this.data.headers, defaults2.headers, (key) => hasOwn(this.data.headers, key));
+        for (const key of ["attachments", "alternatives"]) {
+          const list = this.data[key];
+          if (list) {
+            this.data[key] = Array.isArray(list) ? list.map(copyEntry) : copyEntry(list);
+          }
+        }
         ["disableFileAccess", "disableUrlAccess", "normalizeHeaderKey", "maxRecipients"].forEach((key) => {
           if (key in options) {
             this.data[key] = options[key];
@@ -18294,6 +18317,44 @@ var init_mail_message = __esm({
         return resolveContent(data, key, policy, callback);
       }
       resolveAll(callback) {
+        let keys;
+        try {
+          keys = this._prepareResolve();
+        } catch (err) {
+          return callback(err);
+        }
+        let pos = 0;
+        const resolveNext = () => {
+          if (pos >= keys.length) {
+            return callback(null, this.data);
+          }
+          const args = keys[pos++];
+          if (!args[0] || !args[0][args[1]]) {
+            return resolveNext();
+          }
+          resolveContent(...args, { disableFileAccess: this.data.disableFileAccess, disableUrlAccess: this.data.disableUrlAccess }, (err, value) => {
+            if (err) {
+              return callback(err);
+            }
+            const node = {
+              content: value
+            };
+            if (args[0][args[1]] && typeof args[0][args[1]] === "object" && !Buffer.isBuffer(args[0][args[1]])) {
+              copyOwnKeys(node, args[0][args[1]], (key) => key in node || ["content", "path", "href", "raw"].includes(key));
+            }
+            args[0][args[1]] = node;
+            resolveNext();
+          });
+        };
+        setImmediate(() => resolveNext());
+      }
+      /**
+       * Fills in the attachment defaults, parses the address fields and lists the content values
+       * resolveAll has to resolve
+       *
+       * @internal
+       */
+      _prepareResolve() {
         const keys = [
           [this.data, "html"],
           [this.data, "text"],
@@ -18341,30 +18402,7 @@ var init_mail_message = __esm({
             this.data[address] = this.data[address].shift();
           }
         });
-        let pos = 0;
-        const resolveNext = () => {
-          if (pos >= keys.length) {
-            return callback(null, this.data);
-          }
-          const args = keys[pos++];
-          if (!args[0] || !args[0][args[1]]) {
-            return resolveNext();
-          }
-          resolveContent(...args, { disableFileAccess: this.data.disableFileAccess, disableUrlAccess: this.data.disableUrlAccess }, (err, value) => {
-            if (err) {
-              return callback(err);
-            }
-            const node = {
-              content: value
-            };
-            if (args[0][args[1]] && typeof args[0][args[1]] === "object" && !Buffer.isBuffer(args[0][args[1]])) {
-              copyOwnKeys(node, args[0][args[1]], (key) => key in node || ["content", "path", "href", "raw"].includes(key));
-            }
-            args[0][args[1]] = node;
-            resolveNext();
-          });
-        };
-        setImmediate(() => resolveNext());
+        return keys;
       }
       /**
        * Destroys the content streams of the message once sending failed. A stream that was not
@@ -18397,63 +18435,76 @@ var init_mail_message = __esm({
           }
           data.envelope = envelope;
           data.messageId = messageId;
-          ["html", "text", "watchHtml", "amp"].forEach((key) => {
-            if (data[key] && data[key].content) {
-              if (typeof data[key].content === "string") {
-                data[key] = data[key].content;
-              } else if (Buffer.isBuffer(data[key].content)) {
-                data[key] = data[key].content.toString();
-              }
-            }
-          });
-          if (data.icalEvent && Buffer.isBuffer(data.icalEvent.content)) {
-            data.icalEvent.content = data.icalEvent.content.toString("base64");
-            data.icalEvent.encoding = "base64";
-          }
-          if (data.alternatives && data.alternatives.length) {
-            data.alternatives.forEach((alternative) => {
-              if (alternative && alternative.content && Buffer.isBuffer(alternative.content)) {
-                alternative.content = alternative.content.toString("base64");
-                alternative.encoding = "base64";
-              }
-            });
-          }
-          if (data.attachments && data.attachments.length) {
-            data.attachments.forEach((attachment) => {
-              if (attachment && attachment.content && Buffer.isBuffer(attachment.content)) {
-                attachment.content = attachment.content.toString("base64");
-                attachment.encoding = "base64";
-              }
-            });
-          }
-          data.normalizedHeaders = {};
-          Object.keys(data.headers || {}).forEach((key) => {
-            if (isProtoKey(key)) {
-              return;
-            }
-            let value = [].concat(data.headers[key] || []).shift();
-            value = value && value.value || value;
-            if (value) {
-              if (["references", "in-reply-to", "message-id", "content-id"].includes(key)) {
-                value = this.message.encodeHeaderValue(key, value);
-              }
-              data.normalizedHeaders[key] = value;
-            }
-          });
-          if (data.list && typeof data.list === "object") {
-            const listHeaders = this._getListHeaders(data.list);
-            listHeaders.forEach((entry) => {
-              data.normalizedHeaders[entry.key] = entry.value.map((val) => val && val.value || val).join(", ");
-            });
-          }
-          if (data.references) {
-            data.normalizedHeaders.references = this.message.encodeHeaderValue("references", data.references);
-          }
-          if (data.inReplyTo) {
-            data.normalizedHeaders["in-reply-to"] = this.message.encodeHeaderValue("in-reply-to", data.inReplyTo);
+          try {
+            this._normalizeResolved(data);
+          } catch (err2) {
+            return callback(err2);
           }
           return callback(null, data);
         });
+      }
+      /**
+       * Turns the resolved message data into its JSON form: content as text or base64 and the
+       * headers the message is going to carry
+       *
+       * @internal
+       */
+      _normalizeResolved(data) {
+        ["html", "text", "watchHtml", "amp"].forEach((key) => {
+          if (data[key] && data[key].content) {
+            if (typeof data[key].content === "string") {
+              data[key] = data[key].content;
+            } else if (Buffer.isBuffer(data[key].content)) {
+              data[key] = data[key].content.toString();
+            }
+          }
+        });
+        if (data.icalEvent && Buffer.isBuffer(data.icalEvent.content)) {
+          data.icalEvent.content = data.icalEvent.content.toString("base64");
+          data.icalEvent.encoding = "base64";
+        }
+        if (data.alternatives && data.alternatives.length) {
+          data.alternatives.forEach((alternative) => {
+            if (alternative && alternative.content && Buffer.isBuffer(alternative.content)) {
+              alternative.content = alternative.content.toString("base64");
+              alternative.encoding = "base64";
+            }
+          });
+        }
+        if (data.attachments && data.attachments.length) {
+          data.attachments.forEach((attachment) => {
+            if (attachment && attachment.content && Buffer.isBuffer(attachment.content)) {
+              attachment.content = attachment.content.toString("base64");
+              attachment.encoding = "base64";
+            }
+          });
+        }
+        data.normalizedHeaders = {};
+        Object.keys(data.headers || {}).forEach((key) => {
+          if (isProtoKey(key)) {
+            return;
+          }
+          let value = [].concat(data.headers[key] || []).shift();
+          value = value && value.value || value;
+          if (value) {
+            if (["references", "in-reply-to", "message-id", "content-id"].includes(key)) {
+              value = this.message.encodeHeaderValue(key, value);
+            }
+            data.normalizedHeaders[key] = value;
+          }
+        });
+        if (data.list && typeof data.list === "object") {
+          const listHeaders = this._getListHeaders(data.list);
+          listHeaders.forEach((entry) => {
+            data.normalizedHeaders[entry.key] = entry.value.map((val) => val && val.value || val).join(", ");
+          });
+        }
+        if (data.references) {
+          data.normalizedHeaders.references = this.message.encodeHeaderValue("references", data.references);
+        }
+        if (data.inReplyTo) {
+          data.normalizedHeaders["in-reply-to"] = this.message.encodeHeaderValue("in-reply-to", data.inReplyTo);
+        }
       }
       setMailerHeader() {
         if (!this.message || !this.data.xMailer) {
@@ -18909,6 +18960,9 @@ var init_mailer = __esm({
           }
           let cidCounter = 0;
           html = (html || "").toString().replace(/(<img\b[^<>]{0,1024} src\s{0,20}=[\s"']{0,20})(data:([^;"'<>\s]{1,255});[^"'>\s]+)/gi, (match2, prefix, dataUri, mimeType) => {
+            if (dataUri.indexOf(",") < 0) {
+              return match2;
+            }
             const cid = crypto9.randomBytes(10).toString("hex") + "@localhost";
             if (!mail.data.attachments) {
               mail.data.attachments = [];
@@ -21535,6 +21589,12 @@ var init_services = __esm({
         "port": 587,
         "requireTLS": true
       },
+      "Coss": {
+        "description": "coss.com",
+        "host": "smtp.coss.com",
+        "port": 465,
+        "secure": true
+      },
       "DebugMail": {
         "description": "DebugMail (email testing service)",
         "host": "debugmail.io",
@@ -21574,6 +21634,12 @@ var init_services = __esm({
         ],
         "host": "smtp.ethereal.email",
         "port": 587
+      },
+      "eusend": {
+        "description": "eusend",
+        "host": "smtp.eusend.dev",
+        "port": 465,
+        "secure": true
       },
       "FastMail": {
         "description": "FastMail",
@@ -21655,17 +21721,20 @@ var init_services = __esm({
       "Godaddy": {
         "description": "GoDaddy Email (US)",
         "host": "smtpout.secureserver.net",
-        "port": 25
+        "port": 465,
+        "secure": true
       },
       "GodaddyAsia": {
         "description": "GoDaddy Email (Asia)",
-        "host": "smtp.asia.secureserver.net",
-        "port": 25
+        "host": "smtpout.asia.secureserver.net",
+        "port": 465,
+        "secure": true
       },
       "GodaddyEurope": {
         "description": "GoDaddy Email (Europe)",
-        "host": "smtp.europe.secureserver.net",
-        "port": 25
+        "host": "smtpout.europe.secureserver.net",
+        "port": 465,
+        "secure": true
       },
       "Groundmail": {
         "description": "Groundmail",
@@ -21813,16 +21882,6 @@ var init_services = __esm({
         "port": 465,
         "secure": true
       },
-      "OpenMailBox": {
-        "description": "OpenMailBox",
-        "aliases": [
-          "OMB",
-          "openmailbox.org"
-        ],
-        "host": "smtp.openmailbox.org",
-        "port": 465,
-        "secure": true
-      },
       "Outlook365": {
         "description": "Microsoft 365 / Office 365",
         "host": "smtp.office365.com",
@@ -21886,6 +21945,12 @@ var init_services = __esm({
           "exmail.qq.com"
         ],
         "host": "smtp.exmail.qq.com",
+        "port": 465,
+        "secure": true
+      },
+      "Rasket": {
+        "description": "Rasket",
+        "host": "smtp.rasket.com",
         "port": 465,
         "secure": true
       },
@@ -22111,18 +22176,6 @@ var init_services = __esm({
         "port": 465,
         "secure": true
       },
-      "Tutanota": {
-        "description": "Tutanota (Tuta Mail)",
-        "domains": [
-          "tutanota.com",
-          "tuta.com",
-          "tutanota.de",
-          "tuta.io"
-        ],
-        "host": "smtp.tutanota.com",
-        "port": 465,
-        "secure": true
-      },
       "Yahoo": {
         "description": "Yahoo Mail",
         "domains": [
@@ -22140,15 +22193,6 @@ var init_services = __esm({
         "host": "smtp.yandex.ru",
         "port": 465,
         "secure": true
-      },
-      "Zimbra": {
-        "description": "Zimbra Mail Server",
-        "aliases": [
-          "Zimbra Collaboration"
-        ],
-        "host": "smtp.zimbra.com",
-        "port": 587,
-        "requireTLS": true
       },
       "Zoho": {
         "description": "Zoho Mail",
@@ -22442,7 +22486,8 @@ var init_smtp_pool = __esm({
         }
         const entry = connection.queueEntry = this._queue.shift();
         entry.resource = connection;
-        entry.messageId = (connection.queueEntry.mail.message.getHeader("message-id") || "").replace(/[<>\s]/g, "");
+        const messageId = connection.queueEntry.mail.message.getHeader("message-id");
+        entry.messageId = typeof messageId === "string" ? messageId.replace(/[<>\s]/g, "") : "";
         connection.available = false;
         this.logger.debug({
           tnx: "pool",
@@ -23462,7 +23507,7 @@ var init_ses_transport = __esm({
       constructor(options) {
         super();
         if (!options || !options.SES || !options.SES.sesClient) {
-          const error2 = new Error("Missing SES configuration, expecting { sesClient, SendEmailCommand } from @aws-sdk/client-sesv2, see https://nodemailer.com/transports/ses/");
+          const error2 = new Error("Missing SES configuration, expecting { sesClient, SendEmailCommand } from @aws-sdk/client-sesv2, see https://nodemailer.com/transports/ses");
           error2.code = ECONFIG;
           throw error2;
         }
@@ -23660,7 +23705,7 @@ function createTransport(transporter, defaults2) {
     } else if (options.SES) {
       const ses = options.SES;
       if (ses.ses && ses.aws) {
-        const error2 = new Error("Using legacy SES configuration, expecting @aws-sdk/client-sesv2, see https://nodemailer.com/transports/ses/");
+        const error2 = new Error("Using legacy SES configuration, expecting @aws-sdk/client-sesv2, see https://nodemailer.com/transports/ses");
         error2.code = ECONFIG;
         throw error2;
       }
@@ -27859,7 +27904,7 @@ var require_reporter = __commonJS({
       if (state3.obj !== null)
         state3.obj[key] = value;
     };
-    Reporter.prototype.path = function path16() {
+    Reporter.prototype.path = function path17() {
       return this._reporterState.path.join("/");
     };
     Reporter.prototype.enterObject = function enterObject() {
@@ -27900,8 +27945,8 @@ var require_reporter = __commonJS({
         errors: state3.errors
       };
     };
-    function ReporterError(path16, msg) {
-      this.path = path16;
+    function ReporterError(path17, msg) {
+      this.path = path17;
       this.rethrow(msg);
     }
     inherits(ReporterError, Error);
@@ -29639,14 +29684,14 @@ var require_buffer_equal_constant_time = __commonJS({
 var require_jwa = __commonJS({
   "node_modules/jwa/index.js"(exports, module) {
     var Buffer4 = require_safe_buffer().Buffer;
-    var crypto31 = __require("crypto");
+    var crypto32 = __require("crypto");
     var formatEcdsa = require_ecdsa_sig_formatter();
     var util3 = __require("util");
     var MSG_INVALID_ALGORITHM = '"%s" is not a valid algorithm.\n  Supported algorithms are:\n  "HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512" and "none".';
     var MSG_INVALID_SECRET = "secret must be a string or buffer";
     var MSG_INVALID_VERIFIER_KEY = "key must be a string or a buffer";
     var MSG_INVALID_SIGNER_KEY = "key must be a string, a buffer or an object";
-    var supportsKeyObjects = typeof crypto31.createPublicKey === "function";
+    var supportsKeyObjects = typeof crypto32.createPublicKey === "function";
     if (supportsKeyObjects) {
       MSG_INVALID_VERIFIER_KEY += " or a KeyObject";
       MSG_INVALID_SECRET += "or a KeyObject";
@@ -29736,17 +29781,17 @@ var require_jwa = __commonJS({
       return function sign2(thing, secret) {
         checkIsSecretKey(secret);
         thing = normalizeInput(thing);
-        var hmac = crypto31.createHmac("sha" + bits, secret);
+        var hmac = crypto32.createHmac("sha" + bits, secret);
         var sig = (hmac.update(thing), hmac.digest("base64"));
         return fromBase64(sig);
       };
     }
     var bufferEqual;
-    var timingSafeEqual = "timingSafeEqual" in crypto31 ? function timingSafeEqual2(a, b) {
+    var timingSafeEqual = "timingSafeEqual" in crypto32 ? function timingSafeEqual2(a, b) {
       if (a.byteLength !== b.byteLength) {
         return false;
       }
-      return crypto31.timingSafeEqual(a, b);
+      return crypto32.timingSafeEqual(a, b);
     } : function timingSafeEqual2(a, b) {
       if (!bufferEqual) {
         bufferEqual = require_buffer_equal_constant_time();
@@ -29763,7 +29808,7 @@ var require_jwa = __commonJS({
       return function sign2(thing, privateKey) {
         checkIsPrivateKey(privateKey);
         thing = normalizeInput(thing);
-        var signer = crypto31.createSign("RSA-SHA" + bits);
+        var signer = crypto32.createSign("RSA-SHA" + bits);
         var sig = (signer.update(thing), signer.sign(privateKey, "base64"));
         return fromBase64(sig);
       };
@@ -29773,7 +29818,7 @@ var require_jwa = __commonJS({
         checkIsPublicKey(publicKey);
         thing = normalizeInput(thing);
         signature = toBase64(signature);
-        var verifier = crypto31.createVerify("RSA-SHA" + bits);
+        var verifier = crypto32.createVerify("RSA-SHA" + bits);
         verifier.update(thing);
         return verifier.verify(publicKey, signature, "base64");
       };
@@ -29782,11 +29827,11 @@ var require_jwa = __commonJS({
       return function sign2(thing, privateKey) {
         checkIsPrivateKey(privateKey);
         thing = normalizeInput(thing);
-        var signer = crypto31.createSign("RSA-SHA" + bits);
+        var signer = crypto32.createSign("RSA-SHA" + bits);
         var sig = (signer.update(thing), signer.sign({
           key: privateKey,
-          padding: crypto31.constants.RSA_PKCS1_PSS_PADDING,
-          saltLength: crypto31.constants.RSA_PSS_SALTLEN_DIGEST
+          padding: crypto32.constants.RSA_PKCS1_PSS_PADDING,
+          saltLength: crypto32.constants.RSA_PSS_SALTLEN_DIGEST
         }, "base64"));
         return fromBase64(sig);
       };
@@ -29796,12 +29841,12 @@ var require_jwa = __commonJS({
         checkIsPublicKey(publicKey);
         thing = normalizeInput(thing);
         signature = toBase64(signature);
-        var verifier = crypto31.createVerify("RSA-SHA" + bits);
+        var verifier = crypto32.createVerify("RSA-SHA" + bits);
         verifier.update(thing);
         return verifier.verify({
           key: publicKey,
-          padding: crypto31.constants.RSA_PKCS1_PSS_PADDING,
-          saltLength: crypto31.constants.RSA_PSS_SALTLEN_DIGEST
+          padding: crypto32.constants.RSA_PKCS1_PSS_PADDING,
+          saltLength: crypto32.constants.RSA_PSS_SALTLEN_DIGEST
         }, signature, "base64");
       };
     }
@@ -30304,7 +30349,7 @@ var init_vapid_helper = __esm({
 var require_ece = __commonJS({
   "node_modules/http_ece/ece.js"(exports, module) {
     "use strict";
-    var crypto31 = __require("crypto");
+    var crypto32 = __require("crypto");
     var AES_GCM = "aes-128-gcm";
     var PAD_SIZE = { "aes128gcm": 1, "aesgcm": 2 };
     var TAG_LENGTH = 16;
@@ -30331,7 +30376,7 @@ var require_ece = __commonJS({
       return b;
     }
     function HMAC_hash(key, input) {
-      var hmac = crypto31.createHmac("sha256", key);
+      var hmac = crypto32.createHmac("sha256", key);
       hmac.update(input);
       return hmac.digest();
     }
@@ -30599,7 +30644,7 @@ var require_ece = __commonJS({
     function decryptRecord(key, counter, buffer, header, last) {
       keylog("decrypt", buffer);
       var nonce = generateNonce(key.nonce, counter);
-      var gcm = crypto31.createDecipheriv(AES_GCM, key.key, nonce);
+      var gcm = crypto32.createDecipheriv(AES_GCM, key.key, nonce);
       gcm.setAuthTag(buffer.slice(buffer.length - TAG_LENGTH));
       var data = gcm.update(buffer.slice(0, buffer.length - TAG_LENGTH));
       data = Buffer.concat([data, gcm.final()]);
@@ -30647,7 +30692,7 @@ var require_ece = __commonJS({
       keylog("encrypt", buffer);
       pad = pad || 0;
       var nonce = generateNonce(key.nonce, counter);
-      var gcm = crypto31.createCipheriv(AES_GCM, key.key, nonce);
+      var gcm = crypto32.createCipheriv(AES_GCM, key.key, nonce);
       var ciphertext = [];
       var padSize = PAD_SIZE[header.version];
       var padding = Buffer.alloc(pad + padSize);
@@ -30690,7 +30735,7 @@ var require_ece = __commonJS({
       }
       var header = parseParams(params);
       if (!header.salt) {
-        header.salt = crypto31.randomBytes(KEY_LENGTH);
+        header.salt = crypto32.randomBytes(KEY_LENGTH);
       }
       var result;
       if (header.version === "aes128gcm") {
@@ -33905,3053 +33950,164 @@ Team ${APP_CONFIG.appName}
 `;
   return { subject, html, text };
 }
+function generateUdharAcceptedEmail(data) {
+  const greeting = formatGreeting(data.userName);
+  const subject = `Udhar Entry Accepted \u2013 ${APP_CONFIG.appName}`;
+  const formattedAmt = data.amount.toLocaleString("en-IN");
+  const desc = data.description || "Personal loan / Udhar";
+  const bodyContent = `
+    <h2 style="margin: 0 0 16px 0; font-size: 19px; font-weight: 700; color: #047857;">
+      Udhar Entry Confirmed & Accepted
+    </h2>
+    <p style="margin: 0 0 16px 0; font-size: 15px; font-weight: 600; color: #065f46;">
+      ${greeting}
+    </p>
+    <p style="margin: 0 0 20px 0; font-size: 14px; color: #334155; line-height: 1.6;">
+      <strong>${escapeHtml3(data.acceptedByName)}</strong> accepted the Udhar entry with <strong>${escapeHtml3(data.counterpartName)}</strong>. Both ledgers are now synchronized.
+    </p>
+
+    <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin: 0 0 24px 0; background-color: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 12px; padding: 18px 20px;">
+      <tr>
+        <td>
+          <h3 style="margin: 0 0 12px 0; font-size: 13px; font-weight: 700; color: #065f46; text-transform: uppercase; letter-spacing: 0.5px;">
+            Accepted Transaction Details
+          </h3>
+          <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%">
+            <tr>
+              <td style="font-size: 13px; color: #64748b; padding: 4px 0; width: 42%;">Transaction ID:</td>
+              <td style="font-size: 13px; font-family: monospace; font-weight: 700; color: #0f172a; padding: 4px 0;">#${escapeHtml3(data.transactionId)}</td>
+            </tr>
+            <tr>
+              <td style="font-size: 13px; color: #64748b; padding: 4px 0;">Person:</td>
+              <td style="font-size: 13px; font-weight: 700; color: #0f172a; padding: 4px 0;">${escapeHtml3(data.counterpartName)}</td>
+            </tr>
+            <tr>
+              <td style="font-size: 13px; color: #64748b; padding: 4px 0;">Amount:</td>
+              <td style="font-size: 15px; font-weight: 800; color: #047857; padding: 4px 0;">\u20B9${escapeHtml3(formattedAmt)}</td>
+            </tr>
+            <tr>
+              <td style="font-size: 13px; color: #64748b; padding: 4px 0;">Type:</td>
+              <td style="font-size: 13px; font-weight: 700; color: #0f172a; padding: 4px 0;">${escapeHtml3(data.gaveOrReceived)}</td>
+            </tr>
+            <tr>
+              <td style="font-size: 13px; color: #64748b; padding: 4px 0;">Description:</td>
+              <td style="font-size: 13px; color: #334155; padding: 4px 0;">${escapeHtml3(desc)}</td>
+            </tr>
+            <tr>
+              <td style="font-size: 13px; color: #64748b; padding: 4px 0;">Date:</td>
+              <td style="font-size: 13px; color: #334155; padding: 4px 0;">${escapeHtml3(data.transactionDate)}</td>
+            </tr>
+            <tr>
+              <td style="font-size: 13px; color: #64748b; padding: 4px 0;">Current Status:</td>
+              <td style="font-size: 13px; font-weight: 700; color: #047857; padding: 4px 0;">Accepted / Active</td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+
+    <p style="margin: 0; font-size: 13px; color: #64748b; line-height: 1.5;">
+      You can review your updated balance anytime inside the People tab of My Money Manager.
+    </p>
+  `;
+  const html = wrapEmailHtml2(subject, bodyContent);
+  const text = `${APP_CONFIG.appName} \u2014 Udhar Entry Accepted
+--------------------------------------------------
+
+Hello ${data.userName || "User"},
+
+${data.acceptedByName} accepted the Udhar entry (#${data.transactionId}) for \u20B9${formattedAmt} (${data.gaveOrReceived}).
+
+Description: ${desc}
+Date: ${data.transactionDate}
+Status: Accepted / Active
+
+Regards,
+Team ${APP_CONFIG.appName}
+`;
+  return { subject, html, text };
+}
+function generateUdharRejectedEmail(data) {
+  const greeting = formatGreeting(data.userName);
+  const subject = `Udhar Entry Rejected \u2013 ${APP_CONFIG.appName}`;
+  const formattedAmt = data.amount.toLocaleString("en-IN");
+  const desc = data.description || "Personal loan / Udhar";
+  const bodyContent = `
+    <h2 style="margin: 0 0 16px 0; font-size: 19px; font-weight: 700; color: #b91c1c;">
+      Udhar Entry Declined
+    </h2>
+    <p style="margin: 0 0 16px 0; font-size: 15px; font-weight: 600; color: #0f172a;">
+      ${greeting}
+    </p>
+    <p style="margin: 0 0 20px 0; font-size: 14px; color: #334155; line-height: 1.6;">
+      <strong>${escapeHtml3(data.rejectedByName)}</strong> declined the Udhar confirmation request with <strong>${escapeHtml3(data.counterpartName)}</strong>.
+    </p>
+
+    <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin: 0 0 24px 0; background-color: #fef2f2; border: 1px solid #fecaca; border-radius: 12px; padding: 18px 20px;">
+      <tr>
+        <td>
+          <h3 style="margin: 0 0 12px 0; font-size: 13px; font-weight: 700; color: #991b1b; text-transform: uppercase; letter-spacing: 0.5px;">
+            Declined Transaction Details
+          </h3>
+          <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%">
+            <tr>
+              <td style="font-size: 13px; color: #64748b; padding: 4px 0; width: 42%;">Transaction ID:</td>
+              <td style="font-size: 13px; font-family: monospace; font-weight: 700; color: #0f172a; padding: 4px 0;">#${escapeHtml3(data.transactionId)}</td>
+            </tr>
+            <tr>
+              <td style="font-size: 13px; color: #64748b; padding: 4px 0;">Person:</td>
+              <td style="font-size: 13px; font-weight: 700; color: #0f172a; padding: 4px 0;">${escapeHtml3(data.counterpartName)}</td>
+            </tr>
+            <tr>
+              <td style="font-size: 13px; color: #64748b; padding: 4px 0;">Amount:</td>
+              <td style="font-size: 15px; font-weight: 800; color: #b91c1c; padding: 4px 0;">\u20B9${escapeHtml3(formattedAmt)}</td>
+            </tr>
+            <tr>
+              <td style="font-size: 13px; color: #64748b; padding: 4px 0;">Type:</td>
+              <td style="font-size: 13px; font-weight: 700; color: #0f172a; padding: 4px 0;">${escapeHtml3(data.gaveOrReceived)}</td>
+            </tr>
+            <tr>
+              <td style="font-size: 13px; color: #64748b; padding: 4px 0;">Description:</td>
+              <td style="font-size: 13px; color: #334155; padding: 4px 0;">${escapeHtml3(desc)}</td>
+            </tr>
+            <tr>
+              <td style="font-size: 13px; color: #64748b; padding: 4px 0;">Date:</td>
+              <td style="font-size: 13px; color: #334155; padding: 4px 0;">${escapeHtml3(data.transactionDate)}</td>
+            </tr>
+            ${data.reason ? `<tr><td style="font-size: 13px; color: #64748b; padding: 4px 0;">Reason:</td><td style="font-size: 13px; color: #991b1b; padding: 4px 0;">${escapeHtml3(data.reason)}</td></tr>` : ""}
+            <tr>
+              <td style="font-size: 13px; color: #64748b; padding: 4px 0;">Current Status:</td>
+              <td style="font-size: 13px; font-weight: 700; color: #b91c1c; padding: 4px 0;">Rejected</td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+
+    <p style="margin: 0; font-size: 13px; color: #64748b; line-height: 1.5;">
+      If this was declined in error, you can review and re-create or edit the entry in My Money Manager.
+    </p>
+  `;
+  const html = wrapEmailHtml2(subject, bodyContent);
+  const text = `${APP_CONFIG.appName} \u2014 Udhar Entry Rejected
+--------------------------------------------------
+
+Hello ${data.userName || "User"},
+
+${data.rejectedByName} declined the Udhar entry (#${data.transactionId}) for \u20B9${formattedAmt} (${data.gaveOrReceived}).
+${data.reason ? `Reason: ${data.reason}
+` : ""}Description: ${desc}
+Date: ${data.transactionDate}
+Status: Rejected
+
+Regards,
+Team ${APP_CONFIG.appName}
+`;
+  return { subject, html, text };
+}
 var init_udharEmailTemplates = __esm({
   "server/udharEmailTemplates.ts"() {
     init_config();
-  }
-});
-
-// server/email.ts
-var email_exports = {};
-__export(email_exports, {
-  getWelcomeEmailDeliveryStatus: () => getWelcomeEmailDeliveryStatus,
-  sendAccountDeletionCancelledEmail: () => sendAccountDeletionCancelledEmail,
-  sendAccountDeletionCompletedEmail: () => sendAccountDeletionCompletedEmail,
-  sendAccountDeletionRequestedEmail: () => sendAccountDeletionRequestedEmail,
-  sendAccountStatusEmail: () => sendAccountStatusEmail,
-  sendAdminReplyToTicketEmail: () => sendAdminReplyToTicketEmail,
-  sendAdminTestEmail: () => sendAdminTestEmail,
-  sendComplaintConfirmationEmail: () => sendComplaintConfirmationEmail,
-  sendComplaintSubmissionEmails: () => sendComplaintSubmissionEmails,
-  sendContactInvitationEmail: () => sendContactInvitationEmail,
-  sendEmail: () => sendEmail,
-  sendEmailDetailed: () => sendEmailDetailed,
-  sendFeedbackConfirmationEmail: () => sendFeedbackConfirmationEmail,
-  sendFeedbackSubmissionEmails: () => sendFeedbackSubmissionEmails,
-  sendPasswordChangedEmail: () => sendPasswordChangedEmail,
-  sendPasswordResetEmail: () => sendPasswordResetEmail,
-  sendSupportTicketConfirmationEmail: () => sendSupportTicketConfirmationEmail,
-  sendSupportTicketSubmissionEmails: () => sendSupportTicketSubmissionEmails,
-  sendUdharCreatedEmails: () => sendUdharCreatedEmails,
-  sendUdharSettledEmails: () => sendUdharSettledEmails,
-  sendUdharUpdatedEmails: () => sendUdharUpdatedEmails,
-  sendWelcomeEmail: () => sendWelcomeEmail
-});
-import fs8 from "fs";
-import path7 from "path";
-async function getEmailTransporterAndConfig() {
-  const cfg = await getEffectiveSmtpConfig();
-  const transporter = nodemailer_default.createTransport({
-    host: cfg.host,
-    port: cfg.port,
-    secure: cfg.secure,
-    auth: {
-      user: cfg.user,
-      pass: cfg.pass
-    }
-  });
-  return { transporter, cfg };
-}
-function escapeEmailHtml(value) {
-  return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-}
-function sanitizeEmailHref(url) {
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
-      return escapeEmailHtml(parsed.toString());
-    }
-  } catch {
-  }
-  return escapeEmailHtml(APP_CONFIG.appBaseUrl);
-}
-async function sanitizeSystemVariables(input, recipientName) {
-  if (!input || !input.includes("{{")) return input;
-  const supportEmail = await getEffectiveSupportAlertEmail().catch(() => APP_CONFIG.supportEmail);
-  const nowStr = (/* @__PURE__ */ new Date()).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) + " IST";
-  const replacements = {
-    app_name: APP_CONFIG.appName || "My Money Manager",
-    company_name: APP_CONFIG.companyName || "HackifyPro",
-    support_email: supportEmail || APP_CONFIG.supportEmail || "hackifypro@gmail.com",
-    support_phone: APP_CONFIG.supportPhone || "+91 74149 35405",
-    login_url: APP_CONFIG.appLoginUrl || APP_CONFIG.appBaseUrl || "/",
-    app_url: APP_CONFIG.appBaseUrl || "/",
-    action_url: APP_CONFIG.appBaseUrl || "/",
-    action_text: "Open My Money Manager",
-    date: nowStr,
-    submitted_at: nowStr,
-    year: String((/* @__PURE__ */ new Date()).getFullYear()),
-    user_name: recipientName || "Valued User"
-  };
-  return input.replace(
-    /\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g,
-    (full, key) => key in replacements ? replacements[key] : full
-  );
-}
-function sanitizeErrorMessage(err) {
-  if (!err) return "Unknown error";
-  const msg = typeof err === "string" ? err : err.message || JSON.stringify(err);
-  return msg.replace(/[a-zA-Z0-9_\-\.]+@[a-zA-Z0-9_\-\.]+\.[a-zA-Z0-9_\-]+:[^\s@]+/g, "[REDACTED_CREDENTIALS]").replace(/pass(word)?\s*=\s*[^\s&]+/gi, "password=[REDACTED]").slice(0, 500);
-}
-async function createDispatchLogRecord(params) {
-  if (isDatabaseAvailable()) {
-    try {
-      const conflictClause = params.upsertIdempotency ? `ON CONFLICT (idempotency_key) DO UPDATE SET status = EXCLUDED.status, last_error = EXCLUDED.last_error, updated_at = NOW()` : "";
-      const res = await query(
-        `INSERT INTO public.email_dispatch_logs (
-          user_id, email, email_type, idempotency_key, recipient_name, subject, status, attempts, max_attempts,
-          last_error, reference_id, trigger_event, metadata
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8, $9, $10, $11, $12)
-        ${conflictClause}
-        RETURNING id`,
-        [
-          params.userId || null,
-          params.email,
-          params.emailType,
-          params.idempotencyKey,
-          params.recipientName || null,
-          params.subject,
-          params.status || "pending",
-          params.maxAttempts ?? 3,
-          params.lastError || null,
-          params.referenceId || null,
-          params.triggerEvent,
-          JSON.stringify(params.metadata || {})
-        ]
-      );
-      if (res.rows[0]?.id) {
-        return res.rows[0].id;
-      }
-    } catch (dbErr) {
-      console.warn(`[Email Dispatch Log Insert Warn - ${params.emailType}]:`, sanitizeErrorMessage(dbErr));
-    }
-  }
-  const fbRow = await recordEmailLogFallback({
-    user_id: params.userId || null,
-    email: params.email || "(none)",
-    email_type: params.emailType,
-    recipient_name: params.recipientName || "",
-    subject: params.subject,
-    status: params.status || "pending",
-    attempts: 0,
-    last_error: params.lastError || null,
-    trigger_event: params.triggerEvent
-  }).catch(() => null);
-  return fbRow?.id || `fb_${params.emailType}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-}
-async function lookupRegisteredUser(opts) {
-  if (isDatabaseAvailable()) {
-    try {
-      if (opts.userId) {
-        const uRes = await query("SELECT id, full_name, email FROM public.app_users WHERE id = $1", [opts.userId]);
-        if (uRes.rows.length > 0 && uRes.rows[0].email) return uRes.rows[0];
-      } else if (opts.email) {
-        const uRes = await query("SELECT id, full_name, email FROM public.app_users WHERE LOWER(email) = $1", [
-          opts.email.trim().toLowerCase()
-        ]);
-        if (uRes.rows.length > 0 && uRes.rows[0].email) return uRes.rows[0];
-      }
-    } catch {
-    }
-  }
-  try {
-    const users = await listAllAppUsersFallback();
-    if (opts.userId) {
-      const found = users.find((u) => u.id === opts.userId && u.email);
-      if (found) return { id: found.id, full_name: found.full_name || "User", email: found.email };
-    } else if (opts.email) {
-      const clean = opts.email.trim().toLowerCase();
-      const found = users.find((u) => String(u.email || "").trim().toLowerCase() === clean);
-      if (found) return { id: found.id, full_name: found.full_name || "User", email: found.email };
-    }
-  } catch {
-  }
-  return null;
-}
-async function sendEmailDetailed(opts) {
-  const to = (opts.to || "").trim();
-  if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
-    return { success: false, error: "Invalid recipient email address." };
-  }
-  const { transporter, cfg } = await getEmailTransporterAndConfig();
-  if (!cfg.enabled) {
-    return { success: false, error: "SMTP Email Dispatch is disabled in Admin Settings." };
-  }
-  if (!cfg.configured) {
-    return {
-      success: false,
-      error: "SMTP credentials are not configured. Set SMTP password in Admin Panel \u2192 Settings \u2192 SMTP Email Configuration (or SMTP_PASS env var)."
-    };
-  }
-  const safeSubject = await sanitizeSystemVariables(opts.subject, opts.recipientName);
-  const safeHtml = await sanitizeSystemVariables(opts.html, opts.recipientName);
-  const safeText = await sanitizeSystemVariables(opts.text, opts.recipientName);
-  try {
-    const info = await transporter.sendMail({
-      from: cfg.from,
-      to,
-      subject: safeSubject,
-      html: safeHtml,
-      text: safeText,
-      attachments: opts.attachments
-    });
-    console.log(`[Email Sent] MessageId: ${info.messageId} to ${to} - Subject: "${safeSubject}"`);
-    return { success: true, messageId: info.messageId };
-  } catch (err) {
-    const safeErr = sanitizeErrorMessage(err);
-    console.error(`[Email Failed] To: ${to} - Error:`, safeErr);
-    return { success: false, error: safeErr };
-  }
-}
-async function sendEmail(opts) {
-  const result = await sendEmailDetailed(opts);
-  if (opts.emailType) {
-    const logStatus = result.success ? "sent" : "failed";
-    if (isDatabaseAvailable()) {
-      await query(
-        `INSERT INTO public.email_dispatch_logs (
-          user_id, email, email_type, idempotency_key, recipient_name, subject, status, attempts, max_attempts, last_error, trigger_event, sent_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, 1, 3, $8, $9, ${result.success ? "NOW()" : "NULL"})`,
-        [
-          opts.userId || null,
-          opts.to,
-          opts.emailType,
-          `${opts.emailType}:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`,
-          opts.recipientName || null,
-          opts.subject,
-          logStatus,
-          result.error || null,
-          opts.emailType
-        ]
-      ).catch(() => {
-      });
-    } else {
-      await recordEmailLogFallback({
-        user_id: opts.userId || null,
-        email: opts.to,
-        email_type: opts.emailType,
-        recipient_name: opts.recipientName || "",
-        subject: opts.subject,
-        status: logStatus,
-        attempts: 1,
-        last_error: result.error || null,
-        trigger_event: opts.emailType
-      }).catch(() => {
-      });
-    }
-  }
-  return result.success;
-}
-async function sendAdminTestEmail(opts) {
-  const recipient = (opts.to || "").trim();
-  const emailType = opts.emailType || "admin_test";
-  const recipientName = opts.recipientName || "Valued User";
-  const subject = await sanitizeSystemVariables(
-    (opts.subject || "Test Email from My Money Manager Admin").trim(),
-    recipientName
-  );
-  const sanitizedHtml = await sanitizeSystemVariables(opts.html || "", recipientName);
-  const brandedHtml = ensureBrandedEmailHtml(sanitizedHtml, {
-    title: subject
-  });
-  const sanitizedText = await sanitizeSystemVariables(
-    opts.text || "This is a live transmission from My Money Manager by HackifyPro.",
-    recipientName
-  );
-  if (!recipient || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
-    return { success: false, error: "Please enter a valid recipient email address." };
-  }
-  const recordLog = async (status, lastError) => {
-    if (isDatabaseAvailable()) {
-      try {
-        await query(
-          `INSERT INTO public.email_dispatch_logs (
-            email, email_type, idempotency_key, recipient_name, subject, status, attempts, max_attempts, last_error, trigger_event, sent_at
-          ) VALUES ($1, $2, $3, $4, $5, $6, 1, 3, $7, $8, ${status === "sent" ? "NOW()" : "NULL"})`,
-          [
-            recipient,
-            emailType,
-            `${emailType}:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`,
-            recipientName,
-            subject,
-            status,
-            lastError,
-            emailType
-          ]
-        );
-      } catch {
-      }
-    }
-    await recordEmailLogFallback({
-      email: recipient,
-      email_type: emailType,
-      recipient_name: recipientName,
-      subject,
-      status,
-      attempts: 1,
-      last_error: lastError,
-      trigger_event: emailType
-    }).catch(() => {
-    });
-  };
-  const { transporter, cfg } = await getEmailTransporterAndConfig();
-  if (!cfg.enabled) {
-    const errMsg = "SMTP email dispatch is currently disabled in Admin Settings.";
-    await recordLog("failed", errMsg);
-    return { success: false, error: errMsg };
-  }
-  if (!cfg.configured) {
-    const errMsg = "SMTP password is not configured on the server. Enter your Gmail App Password / SMTP credentials in Admin Panel \u2192 Settings \u2192 SMTP Email Configuration (or set SMTP_USER & SMTP_PASS environment variables).";
-    await recordLog("failed", errMsg);
-    return { success: false, error: errMsg };
-  }
-  try {
-    const info = await transporter.sendMail({
-      from: cfg.from,
-      to: recipient,
-      subject,
-      html: brandedHtml,
-      text: sanitizedText
-    });
-    await recordLog("sent", null);
-    console.log(`[Admin Email Sent] MessageId: ${info.messageId} to ${recipient}`);
-    return { success: true, messageId: info.messageId };
-  } catch (err) {
-    const safeErr = sanitizeErrorMessage(err);
-    await recordLog("failed", safeErr);
-    console.error(`[Admin Email Failed] To: ${recipient} - Error:`, safeErr);
-    return { success: false, error: safeErr };
-  }
-}
-async function sendPasswordResetEmail(email, name2, resetLink) {
-  const subject = "Reset Your My Money Manager Password";
-  const html = `
-    <!DOCTYPE html>
-    <html>
-    <head>
-      <meta charset="utf-8">
-      <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; color: #1e293b; padding: 24px; margin: 0; }
-        .card { max-width: 540px; margin: 0 auto; background: #ffffff; border-radius: 16px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); }
-        .header { background: #065f46; padding: 24px; text-align: center; }
-        .header h1 { color: #ffffff; font-size: 20px; margin: 0; font-weight: 800; }
-        .header p { color: #a7f3d0; font-size: 12px; margin: 4px 0 0; font-weight: 600; }
-        .content { padding: 32px 28px; }
-        .btn { display: inline-block; background-color: #047857; color: #ffffff !important; font-weight: 700; font-size: 14px; padding: 12px 28px; text-decoration: none; border-radius: 10px; margin: 20px 0; }
-        .alert { background: #fef2f2; border: 1px solid #fecaca; border-radius: 10px; padding: 12px 16px; font-size: 12px; color: #991b1b; margin-top: 20px; }
-        .footer { background: #f1f5f9; padding: 16px; text-align: center; font-size: 11px; color: #64748b; border-top: 1px solid #e2e8f0; }
-        .url-box { background: #f8fafc; border: 1px dashed #cbd5e1; padding: 10px; border-radius: 8px; font-size: 11px; color: #475569; word-break: break-all; margin-top: 12px; }
-      </style>
-    </head>
-    <body>
-      <div class="card">
-        <div class="header">
-          <h1>${APP_CONFIG.appName}</h1>
-          <p>by ${APP_CONFIG.companyName} \xB7 Security Dispatch</p>
-        </div>
-        <div class="content">
-          <p style="font-size: 15px; font-weight: 600; color: #0f172a;">Hello ${escapeEmailHtml(name2 || "User")},</p>
-          <p style="font-size: 13px; line-height: 1.6; color: #334155;">
-            We received a request to reset the password for your account (<strong>${escapeEmailHtml(email)}</strong>).
-          </p>
-          <p style="font-size: 13px; line-height: 1.6; color: #334155;">
-            Click the secure button below to set your new password. This single-use link is valid for <strong>15 minutes</strong>.
-          </p>
-          <div style="text-align: center;">
-            <a href="${sanitizeEmailHref(resetLink)}" class="btn" target="_blank">Reset Password Now</a>
-          </div>
-          <p style="font-size: 12px; color: #64748b; margin-bottom: 4px;">Or copy and paste this link into your browser:</p>
-          <div class="url-box">${escapeEmailHtml(resetLink)}</div>
-          <div class="alert">
-            <strong>Security Notice:</strong> If you did not request a password reset, please ignore this email. Your current password remains secure.
-          </div>
-        </div>
-        <div class="footer">
-          &copy; ${(/* @__PURE__ */ new Date()).getFullYear()} ${APP_CONFIG.appName} \xB7 Powered by ${APP_CONFIG.companyName}.
-        </div>
-      </div>
-    </body>
-    </html>
-  `;
-  const text = `Hello ${name2 || "User"},
-
-We received a request to reset your password for ${APP_CONFIG.appName} (${email}).
-
-Reset your password using this link (expires in 15 minutes):
-${resetLink}
-
-If you did not request this, please ignore this email.
-
-${APP_CONFIG.appName} Security Team`;
-  const custom = await getRenderedCustomTemplateIfActive("password-reset", {
-    user_name: name2 || "User",
-    user_email: email,
-    reset_link: resetLink
-  });
-  return sendEmail({
-    to: email,
-    subject: custom?.subject || subject,
-    html: custom?.html || html,
-    text: custom?.text || text,
-    emailType: "password_reset",
-    recipientName: name2 || "User"
-  });
-}
-async function sendPasswordChangedEmail(email, name2, ipAddress) {
-  const subject = `[Security Alert] Your Password Was Successfully Changed - ${APP_CONFIG.appName}`;
-  const now = (/* @__PURE__ */ new Date()).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
-  const html = `
-    <!DOCTYPE html>
-    <html>
-    <head>
-      <meta charset="utf-8">
-      <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; color: #1e293b; padding: 24px; margin: 0; }
-        .card { max-width: 540px; margin: 0 auto; background: #ffffff; border-radius: 16px; border: 1px solid #e2e8f0; overflow: hidden; }
-        .header { background: #065f46; padding: 24px; text-align: center; }
-        .header h1 { color: #ffffff; font-size: 20px; margin: 0; font-weight: 800; }
-        .content { padding: 32px 28px; }
-        .info-box { background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 10px; padding: 14px 16px; margin: 16px 0; font-size: 13px; color: #166534; }
-        .footer { background: #f1f5f9; padding: 16px; text-align: center; font-size: 11px; color: #64748b; border-top: 1px solid #e2e8f0; }
-      </style>
-    </head>
-    <body>
-      <div class="card">
-        <div class="header">
-          <h1>${APP_CONFIG.appName}</h1>
-        </div>
-        <div class="content">
-          <p style="font-size: 15px; font-weight: 600;">Hello ${escapeEmailHtml(name2 || "User")},</p>
-          <div class="info-box">
-            <strong>\u2713 Password Updated Successfully</strong><br/>
-            Your account password was updated on <strong>${escapeEmailHtml(now)} IST</strong>${ipAddress ? ` from IP <code>${escapeEmailHtml(ipAddress)}</code>` : ""}.
-          </div>
-          <p style="font-size: 13px; line-height: 1.6; color: #334155;">
-            All previous active sessions on other devices have been securely invalidated to protect your account.
-          </p>
-          <p style="font-size: 13px; line-height: 1.6; color: #b91c1c; font-weight: 600;">
-            If you did not make this change, please contact ${APP_CONFIG.companyName} Support immediately at ${APP_CONFIG.supportEmail}.
-          </p>
-        </div>
-        <div class="footer">
-          &copy; ${(/* @__PURE__ */ new Date()).getFullYear()} ${APP_CONFIG.appName} \xB7 Powered by ${APP_CONFIG.companyName}.
-        </div>
-      </div>
-    </body>
-    </html>
-  `;
-  const text = `Hello ${name2 || "User"},
-
-Your account password for ${APP_CONFIG.appName} (${email}) was updated on ${now} IST.
-
-If you did not perform this action, please contact support immediately.
-
-${APP_CONFIG.appName} Security`;
-  const custom = await getRenderedCustomTemplateIfActive("password-changed", {
-    user_name: name2 || "User",
-    user_email: email,
-    date: `${now} IST`,
-    ip_address: ipAddress || "Unknown"
-  });
-  return sendEmail({
-    to: email,
-    subject: custom?.subject || subject,
-    html: custom?.html || html,
-    text: custom?.text || text,
-    emailType: "password_changed",
-    recipientName: name2 || "User"
-  });
-}
-async function executeEmailDispatch(logId, email, subject, html, text, attachments, currentAttempt, maxAttempts = 3, userId) {
-  try {
-    const res = await sendEmailDetailed({
-      to: email,
-      subject,
-      html,
-      text,
-      attachments
-    });
-    if (res.success) {
-      if (isDatabaseAvailable()) {
-        try {
-          await query(
-            `UPDATE public.email_dispatch_logs 
-             SET status = 'sent', attempts = $1, sent_at = NOW(), last_error = NULL, updated_at = NOW() 
-             WHERE id = $2`,
-            [currentAttempt, logId]
-          );
-        } catch (dbErr) {
-          console.warn("[Email Dispatch DB Update Warn]:", dbErr);
-        }
-      }
-      await updateEmailLogFallback(logId, {
-        status: "sent",
-        attempts: currentAttempt,
-        sent_at: (/* @__PURE__ */ new Date()).toISOString(),
-        last_error: null
-      }).catch(() => {
-      });
-      await logSecurityEvent("EMAIL_DELIVERED", {
-        userId,
-        userEmail: email,
-        details: { logId, subject, attempts: currentAttempt }
-      }).catch(() => {
-      });
-      return true;
-    } else {
-      throw new Error(res.error || "SMTP transport failed");
-    }
-  } catch (err) {
-    const safeErr = sanitizeErrorMessage(err);
-    const isFinalAttempt = currentAttempt >= maxAttempts || safeErr.includes("not configured") || safeErr.includes("disabled");
-    const nextStatus = isFinalAttempt ? "failed" : "retrying";
-    if (isDatabaseAvailable()) {
-      try {
-        await query(
-          `UPDATE public.email_dispatch_logs 
-           SET status = $1, attempts = $2, last_error = $3, updated_at = NOW() 
-           WHERE id = $4`,
-          [nextStatus, currentAttempt, safeErr, logId]
-        );
-      } catch (dbErr) {
-        console.warn("[Email Dispatch DB Error Warn]:", dbErr);
-      }
-    }
-    await updateEmailLogFallback(logId, {
-      status: nextStatus,
-      attempts: currentAttempt,
-      last_error: safeErr
-    }).catch(() => {
-    });
-    if (isFinalAttempt) {
-      console.error(`[Email Failed Permanently] Recipient: ${email}, attempts: ${currentAttempt}, error: ${safeErr}`);
-      await logSecurityEvent("EMAIL_FAILED_PERMANENTLY", {
-        userId,
-        userEmail: email,
-        details: { logId, subject, attempts: currentAttempt, error: safeErr }
-      }).catch(() => {
-      });
-      return false;
-    } else {
-      const backoffMs = Math.min(1e3 * Math.pow(2, currentAttempt), 3e4);
-      console.warn(`[Email Scheduling Retry] Recipient: ${email}, next attempt: ${currentAttempt + 1} in ${backoffMs}ms`);
-      setTimeout(() => {
-        executeEmailDispatch(
-          logId,
-          email,
-          subject,
-          html,
-          text,
-          attachments,
-          currentAttempt + 1,
-          maxAttempts,
-          userId
-        ).catch((retryErr) => {
-          console.error("[Email Background Retry Uncaught]:", sanitizeErrorMessage(retryErr));
-        });
-      }, backoffMs);
-      return false;
-    }
-  }
-}
-async function sendWelcomeEmail(email, providedName, userId, forceResend = false) {
-  const normalizedEmail = (email || "").trim().toLowerCase();
-  if (!normalizedEmail) {
-    return { success: false, status: "failed", message: "Invalid recipient email address" };
-  }
-  try {
-    let trustedName = (providedName || "").trim();
-    let resolvedUserId = userId;
-    const uMatch = await lookupRegisteredUser({ userId: resolvedUserId, email: normalizedEmail });
-    if (uMatch) {
-      trustedName = uMatch.full_name || trustedName;
-      resolvedUserId = uMatch.id || resolvedUserId;
-    }
-    const idempotencyKey = `welcome:${resolvedUserId || normalizedEmail}`;
-    if (!forceResend && isDatabaseAvailable()) {
-      try {
-        const existingLog = await query(
-          "SELECT id, status, attempts FROM public.email_dispatch_logs WHERE idempotency_key = $1",
-          [idempotencyKey]
-        );
-        if (existingLog.rows.length > 0) {
-          const log = existingLog.rows[0];
-          if (log.status === "sent") {
-            console.log(`[Welcome Email Idempotency] Email already sent for ${normalizedEmail} (Log ID: ${log.id}). Skipping duplicate.`);
-            return {
-              success: true,
-              status: "skipped_duplicate",
-              logId: log.id,
-              attempts: log.attempts,
-              message: "Welcome email was already sent successfully."
-            };
-          }
-          if (log.status === "pending" || log.status === "retrying") {
-            console.log(`[Welcome Email Idempotency] Email is currently in progress (${log.status}) for ${normalizedEmail}.`);
-            return {
-              success: true,
-              status: log.status,
-              logId: log.id,
-              attempts: log.attempts,
-              message: `Welcome email delivery is currently in progress (${log.status}).`
-            };
-          }
-        }
-      } catch (logErr) {
-        console.warn("[Welcome Email Idempotency Query Warn]:", logErr);
-      }
-    }
-    const attachments = [];
-    const logoFilePath = path7.resolve(process.cwd(), "public", "logo.jpg");
-    let logoSrc = "cid:app_logo";
-    if (APP_CONFIG.appLogoUrl && APP_CONFIG.appLogoUrl.startsWith("http") && !APP_CONFIG.appLogoUrl.includes("localhost")) {
-      logoSrc = APP_CONFIG.appLogoUrl;
-    } else if (fs8.existsSync(logoFilePath)) {
-      attachments.push({
-        filename: "logo.jpg",
-        path: logoFilePath,
-        cid: "app_logo",
-        contentDisposition: "inline"
-      });
-      logoSrc = "cid:app_logo";
-    }
-    const defaultWelcome = generateWelcomeEmail({
-      userName: trustedName,
-      userEmail: normalizedEmail,
-      logoSrc,
-      loginUrl: APP_CONFIG.appLoginUrl,
-      supportEmail: APP_CONFIG.supportEmail,
-      supportPhone: APP_CONFIG.supportPhone
-    });
-    const customWelcome = await getRenderedCustomTemplateIfActive("welcome-email", {
-      user_name: trustedName,
-      user_email: normalizedEmail
-    });
-    const emailData = customWelcome || defaultWelcome;
-    const logId = await createDispatchLogRecord({
-      userId: resolvedUserId || null,
-      email: normalizedEmail,
-      emailType: "welcome_email",
-      idempotencyKey,
-      recipientName: trustedName || null,
-      subject: emailData.subject,
-      triggerEvent: "user_registration",
-      upsertIdempotency: true
-    });
-    const success = await executeEmailDispatch(
-      logId,
-      normalizedEmail,
-      emailData.subject,
-      emailData.html,
-      emailData.text,
-      attachments,
-      1,
-      3,
-      resolvedUserId
-    );
-    return {
-      success,
-      status: success ? "sent" : "retrying",
-      logId,
-      attempts: 1,
-      message: success ? "Welcome email delivered successfully." : "Welcome email queued for delivery / retry."
-    };
-  } catch (err) {
-    const safeErr = sanitizeErrorMessage(err);
-    console.error(`[Welcome Email Error] Recipient: ${normalizedEmail}:`, safeErr);
-    return {
-      success: false,
-      status: "failed",
-      message: "Failed to initiate welcome email dispatch",
-      error: safeErr
-    };
-  }
-}
-async function getWelcomeEmailDeliveryStatus(userIdOrEmail) {
-  const isEmail = userIdOrEmail.includes("@");
-  const sql = isEmail ? `SELECT id, user_id, email, email_type, idempotency_key, recipient_name, subject, status, attempts, max_attempts, last_error, sent_at, created_at, updated_at
-       FROM public.email_dispatch_logs
-       WHERE LOWER(email) = LOWER($1) AND email_type = 'welcome_email'
-       ORDER BY created_at DESC LIMIT 1` : `SELECT id, user_id, email, email_type, idempotency_key, recipient_name, subject, status, attempts, max_attempts, last_error, sent_at, created_at, updated_at
-       FROM public.email_dispatch_logs
-       WHERE user_id = $1 AND email_type = 'welcome_email'
-       ORDER BY created_at DESC LIMIT 1`;
-  const res = await query(sql, [userIdOrEmail]);
-  return res.rows[0] || null;
-}
-async function sendAccountStatusEmail(email, name2, newStatus) {
-  const safeName = escapeEmailHtml(name2 || "User");
-  const safeEmail = escapeEmailHtml(email);
-  const safeStatus = escapeEmailHtml(newStatus);
-  const subject = `[Account Update] Account Status Changed to ${newStatus.toUpperCase()} - ${APP_CONFIG.appName}`;
-  const html = `
-    <!DOCTYPE html>
-    <html>
-    <head><meta charset="utf-8"></head>
-    <body style="font-family: sans-serif; background: #f8fafc; padding: 20px;">
-      <div style="max-width: 500px; margin: auto; background: white; border-radius: 12px; padding: 24px; border: 1px solid #e2e8f0;">
-        <h2>Account Status Notice</h2>
-        <p>Hello ${safeName},</p>
-        <p>Your ${escapeEmailHtml(APP_CONFIG.appName)} account (<strong>${safeEmail}</strong>) status has been updated to: <strong style="text-transform: uppercase;">${safeStatus}</strong> by an administrator.</p>
-        ${newStatus === "suspended" ? '<p style="color: red;">Your active sessions have been revoked. If you believe this is an error, please reach out to administrator support.</p>' : '<p style="color: green;">Your account is in good standing and ready for use.</p>'}
-      </div>
-    </body>
-    </html>
-  `;
-  const text = `Hello ${name2},
-
-Your account status has been changed to: ${newStatus}.
-
-${APP_CONFIG.appName}`;
-  return sendEmail({ to: email, subject, html, text });
-}
-async function sendAccountDeletionRequestedEmail(email, name2, scheduledForDateStr, cancelLink, submissionTimeStr) {
-  const subject = `[Action Required] Account Deletion Scheduled - ${APP_CONFIG.appName}`;
-  const html = `
-    <!DOCTYPE html>
-    <html>
-    <head>
-      <meta charset="utf-8">
-      <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; color: #1e293b; padding: 24px; margin: 0; }
-        .card { max-width: 560px; margin: 0 auto; background: #ffffff; border-radius: 16px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); }
-        .header { background: #0f172a; padding: 26px 24px; text-align: center; border-bottom: 3px solid #dc2626; }
-        .header h1 { color: #ffffff; font-size: 20px; margin: 0; font-weight: 800; }
-        .header p { color: #f87171; font-size: 12px; margin: 4px 0 0; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; }
-        .content { padding: 32px 28px; }
-        .warning-box { background: #fef2f2; border: 1px solid #fecaca; border-radius: 12px; padding: 16px; margin: 20px 0; color: #991b1b; font-size: 13px; line-height: 1.5; }
-        .schedule-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; margin: 20px 0; font-size: 13px; }
-        .btn { display: inline-block; background-color: #059669; color: #ffffff !important; font-weight: 700; font-size: 14px; padding: 14px 32px; text-decoration: none; border-radius: 10px; margin: 16px 0; box-shadow: 0 4px 12px rgba(5, 150, 105, 0.25); text-align: center; }
-        .footer { background: #f1f5f9; padding: 20px; text-align: center; font-size: 11px; color: #64748b; border-top: 1px solid #e2e8f0; }
-        .url-box { background: #f8fafc; border: 1px dashed #cbd5e1; padding: 10px; border-radius: 8px; font-size: 11px; color: #475569; word-break: break-all; margin-top: 12px; }
-      </style>
-    </head>
-    <body>
-      <div class="card">
-        <div class="header">
-          <h1>My Money Manager</h1>
-          <p>Security & Account Protection Notice</p>
-        </div>
-        <div class="content">
-          <p style="font-size: 15px; font-weight: 700; color: #0f172a;">Dear ${escapeEmailHtml(name2 || "User")},</p>
-          <p style="font-size: 13px; line-height: 1.6; color: #334155;">
-            We received an explicit request to permanently delete your <strong>My Money Manager</strong> account and all associated personal financial records.
-          </p>
-
-          <div class="schedule-box">
-            <div style="font-weight: 700; color: #0f172a; margin-bottom: 10px; font-size: 13px;">\u{1F4C5} Request Timeline:</div>
-            <div style="margin-bottom: 6px; font-size: 12px;"><strong>Submission Date & Time:</strong> ${escapeEmailHtml(submissionTimeStr)}</div>
-            <div style="margin-bottom: 6px; font-size: 12px; color: #dc2626;"><strong>Scheduled Permanent Deletion:</strong> ${escapeEmailHtml(scheduledForDateStr)}</div>
-            <div style="font-size: 12px; color: #475569;"><strong>Cancellation Window:</strong> 24 Hours from request time</div>
-          </div>
-
-          <div class="warning-box">
-            <strong>\u26A0\uFE0F What will be permanently deleted after 24 hours:</strong><br/>
-            Unless cancelled, your user account, personal profile, financial records, income & expense history, room ledgers, budgets, financial goals, Udhar records, and saved contacts will be permanently purged in accordance with our Data Retention Policy.
-          </div>
-
-          <p style="font-size: 13px; line-height: 1.6; color: #334155;">
-            If you changed your mind or wish to keep your account, you can cancel this request at any time within the 24-hour window by clicking the button below:
-          </p>
-
-          <div style="text-align: center; margin: 24px 0;">
-            <a href="${sanitizeEmailHref(cancelLink)}" class="btn" target="_blank">Cancel Account Deletion</a>
-          </div>
-
-          <p style="font-size: 11px; color: #64748b; margin-bottom: 4px;">Or copy and paste this secure, single-use cancellation link into your browser:</p>
-          <div class="url-box">${sanitizeEmailHref(cancelLink)}</div>
-
-          <div style="margin-top: 24px; padding-top: 16px; border-top: 1px solid #e2e8f0; font-size: 12px; color: #64748b; line-height: 1.5;">
-            <strong style="color: #b91c1c;">Did not initiate this request?</strong><br/>
-            Please click the cancel button above immediately and change your account password. For immediate assistance, contact HackifyPro Support at <strong>hackifypro@gmail.com</strong> or phone helpline <strong>+91 74149 35405</strong>.
-          </div>
-        </div>
-        <div class="footer">
-          &copy; ${(/* @__PURE__ */ new Date()).getFullYear()} My Money Manager by HackifyPro. DPDP Act 2023 Compliant Financial Management.
-        </div>
-      </div>
-    </body>
-    </html>
-  `;
-  const text = `Dear ${name2 || "User"},
-
-We received a request to permanently delete your My Money Manager account (${email}).
-
-Submitted At: ${submissionTimeStr}
-Scheduled Permanent Deletion: ${scheduledForDateStr}
-Cancellation Window: 24 Hours
-
-To cancel this request and restore your account to active standing, click this secure link:
-${cancelLink}
-
-If you did not request this, cancel immediately and contact HackifyPro Support at hackifypro@gmail.com or +91 74149 35405.
-
-My Money Manager Security Team`;
-  return sendEmail({ to: email, subject, html, text });
-}
-async function sendAccountDeletionCancelledEmail(email, name2) {
-  const subject = `[Confirmed] Account Deletion Cancelled - ${APP_CONFIG.appName}`;
-  const now = (/* @__PURE__ */ new Date()).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
-  const html = `
-    <!DOCTYPE html>
-    <html>
-    <head>
-      <meta charset="utf-8">
-      <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; color: #1e293b; padding: 24px; margin: 0; }
-        .card { max-width: 540px; margin: 0 auto; background: #ffffff; border-radius: 16px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); }
-        .header { background: #059669; padding: 24px; text-align: center; }
-        .header h1 { color: #ffffff; font-size: 20px; margin: 0; font-weight: 800; }
-        .content { padding: 32px 28px; }
-        .success-box { background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 10px; padding: 14px 16px; margin: 16px 0; font-size: 13px; color: #166534; }
-        .footer { background: #f1f5f9; padding: 16px; text-align: center; font-size: 11px; color: #64748b; border-top: 1px solid #e2e8f0; }
-      </style>
-    </head>
-    <body>
-      <div class="card">
-        <div class="header">
-          <h1>My Money Manager</h1>
-        </div>
-        <div class="content">
-          <p style="font-size: 15px; font-weight: 600;">Hello ${escapeEmailHtml(name2 || "User")},</p>
-          <div class="success-box">
-            <strong>\u2713 Account Deletion Request Cancelled</strong><br/>
-            Your pending account deletion request was successfully cancelled on <strong>${escapeEmailHtml(now)} IST</strong>.
-          </div>
-          <p style="font-size: 13px; line-height: 1.6; color: #334155;">
-            Your My Money Manager account has been restored to normal active status. Your transactions, budgets, Udhar records, and saved people contacts remain intact and safe.
-          </p>
-          <p style="font-size: 12px; color: #64748b;">
-            If you did not perform this cancellation, please contact HackifyPro Support immediately at hackifypro@gmail.com or phone helpline +91 74149 35405.
-          </p>
-        </div>
-        <div class="footer">
-          &copy; ${(/* @__PURE__ */ new Date()).getFullYear()} My Money Manager by HackifyPro.
-        </div>
-      </div>
-    </body>
-    </html>
-  `;
-  const text = `Hello ${name2 || "User"},
-
-Your account deletion request for My Money Manager (${email}) was cancelled on ${now} IST. Your account is active and your data has been preserved.
-
-My Money Manager Security`;
-  return sendEmail({ to: email, subject, html, text });
-}
-async function sendAccountDeletionCompletedEmail(email, name2) {
-  const subject = `[Completed] Account and Data Deletion Processed - ${APP_CONFIG.appName}`;
-  const now = (/* @__PURE__ */ new Date()).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
-  const html = `
-    <!DOCTYPE html>
-    <html>
-    <head>
-      <meta charset="utf-8">
-      <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; color: #1e293b; padding: 24px; margin: 0; }
-        .card { max-width: 540px; margin: 0 auto; background: #ffffff; border-radius: 16px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); }
-        .header { background: #0f172a; padding: 24px; text-align: center; }
-        .header h1 { color: #ffffff; font-size: 20px; margin: 0; font-weight: 800; }
-        .content { padding: 32px 28px; }
-        .info-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px 16px; margin: 16px 0; font-size: 13px; color: #334155; }
-        .footer { background: #f1f5f9; padding: 16px; text-align: center; font-size: 11px; color: #64748b; border-top: 1px solid #e2e8f0; }
-      </style>
-    </head>
-    <body>
-      <div class="card">
-        <div class="header">
-          <h1>My Money Manager</h1>
-        </div>
-        <div class="content">
-          <p style="font-size: 15px; font-weight: 600;">Hello ${escapeEmailHtml(name2 || "User")},</p>
-          <div class="info-box">
-            <strong>Permanent Account Deletion Completed</strong><br/>
-            In accordance with your request, your My Money Manager account (<strong>${escapeEmailHtml(email)}</strong>) and associated personal financial data were permanently purged on <strong>${escapeEmailHtml(now)} IST</strong>.
-          </div>
-          <p style="font-size: 13px; line-height: 1.6; color: #334155;">
-            All active sessions and authentication access have been revoked. Any legally mandated security audit logs are retained in accordance with our Data Retention Policy and applicable law.
-          </p>
-          <p style="font-size: 13px; line-height: 1.6; color: #334155;">
-            Thank you for having used My Money Manager by HackifyPro.
-          </p>
-        </div>
-        <div class="footer">
-          &copy; ${(/* @__PURE__ */ new Date()).getFullYear()} My Money Manager by HackifyPro.
-        </div>
-      </div>
-    </body>
-    </html>
-  `;
-  const text = `Hello ${name2 || "User"},
-
-Your account and associated personal financial data for My Money Manager (${email}) have been permanently deleted on ${now} IST as requested.
-
-Thank you for using My Money Manager.
-
-HackifyPro Team`;
-  return sendEmail({ to: email, subject, html, text });
-}
-function getBrandLogoAttachments() {
-  const attachments = [];
-  const logoPath = path7.resolve(process.cwd(), "public", "logo.jpg");
-  if (fs8.existsSync(logoPath)) {
-    attachments.push({
-      filename: "logo.jpg",
-      path: logoPath,
-      cid: "app_logo",
-      contentDisposition: "inline"
-    });
-  }
-  return attachments;
-}
-async function sendFeedbackConfirmationEmail(opts) {
-  const recipient = opts.email || opts.userEmail || "";
-  const template = generateFeedbackReceivedEmail(opts);
-  return sendEmail({
-    to: recipient,
-    subject: template.subject,
-    html: template.html,
-    text: template.text,
-    attachments: getBrandLogoAttachments()
-  });
-}
-async function sendComplaintConfirmationEmail(opts) {
-  const recipient = opts.email || opts.userEmail || "";
-  const template = generateComplaintReceivedEmail(opts);
-  return sendEmail({
-    to: recipient,
-    subject: template.subject,
-    html: template.html,
-    text: template.text,
-    attachments: getBrandLogoAttachments()
-  });
-}
-async function sendSupportTicketConfirmationEmail(opts) {
-  const recipient = opts.email || opts.userEmail || "";
-  const template = generateSupportTicketReceivedEmail(opts);
-  return sendEmail({
-    to: recipient,
-    subject: template.subject,
-    html: template.html,
-    text: template.text,
-    attachments: getBrandLogoAttachments()
-  });
-}
-async function sendAdminReplyToTicketEmail(opts) {
-  const recipient = (opts.email || opts.userEmail || "").trim();
-  const ticketNum = opts.ticketNumber || opts.ticketId || "N/A";
-  try {
-    let trustedName = opts.userName;
-    if (opts.userId) {
-      const found = await lookupRegisteredUser({ userId: opts.userId });
-      if (found?.full_name) trustedName = found.full_name;
-    }
-    const defaultReplyTmpl = generateAdminReplyEmail({
-      userName: trustedName,
-      ticketNumber: ticketNum,
-      ticketType: opts.ticketType || "support",
-      originalSubject: opts.originalSubject,
-      adminReply: opts.adminReply,
-      adminName: opts.adminName,
-      status: opts.status
-    });
-    const customReplyTmpl = await getRenderedCustomTemplateIfActive("admin-ticket-reply", {
-      user_name: trustedName || "Valued User",
-      ticket_number: ticketNum,
-      ticket_type: opts.ticketType || "support",
-      original_subject: opts.originalSubject,
-      admin_reply: opts.adminReply,
-      admin_name: opts.adminName || "HackifyPro Support",
-      status: opts.status || "in_progress"
-    });
-    const template = customReplyTmpl || defaultReplyTmpl;
-    const logId = await createDispatchLogRecord({
-      userId: opts.userId || null,
-      email: recipient,
-      emailType: "admin_ticket_reply",
-      idempotencyKey: `admin_reply:${ticketNum}:${Date.now()}`,
-      recipientName: trustedName || "Valued User",
-      subject: template.subject,
-      referenceId: ticketNum,
-      triggerEvent: "admin_ticket_reply",
-      metadata: { ticketNumber: ticketNum, ticketType: opts.ticketType }
-    });
-    const detailRes = await sendEmailDetailed({
-      to: recipient,
-      subject: template.subject,
-      html: template.html,
-      text: template.text,
-      attachments: getBrandLogoAttachments()
-    });
-    if (isDatabaseAvailable()) {
-      await query(
-        `UPDATE public.email_dispatch_logs SET status = $1, attempts = 1, last_error = $2, sent_at = ${detailRes.success ? "NOW()" : "NULL"}, updated_at = NOW() WHERE id = $3`,
-        [detailRes.success ? "sent" : "failed", detailRes.error || null, logId]
-      ).catch(() => {
-      });
-    }
-    await updateEmailLogFallback(logId, {
-      status: detailRes.success ? "sent" : "failed",
-      attempts: 1,
-      last_error: detailRes.error || null,
-      sent_at: detailRes.success ? (/* @__PURE__ */ new Date()).toISOString() : null
-    }).catch(() => {
-    });
-    return { success: detailRes.success, error: detailRes.error };
-  } catch (err) {
-    const safeMsg = sanitizeErrorMessage(err);
-    console.error(`[Admin Reply Email Failed] Ticket: #${ticketNum} to ${recipient}:`, safeMsg);
-    return { success: false, error: safeMsg };
-  }
-}
-async function sendFeedbackSubmissionEmails(opts) {
-  const normalizedUserEmail = (opts.userEmail || "").trim().toLowerCase();
-  const cleanSubmittedAt = opts.submittedAt || (/* @__PURE__ */ new Date()).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) + " IST";
-  const trustedUserName = (opts.userName || "").trim() || "Valued User";
-  const cleanFeedbackId = opts.feedbackId || `FB-${Date.now().toString(36).toUpperCase()}`;
-  const adminEmail = await getEffectiveSupportAlertEmail();
-  let userEmailSent = false;
-  let adminEmailSent = false;
-  let userLogId = "";
-  let adminLogId = "";
-  if (normalizedUserEmail) {
-    const defaultUserTmpl = generateFeedbackReceivedEmail({
-      userName: trustedUserName,
-      feedbackId: cleanFeedbackId,
-      rating: opts.rating,
-      category: opts.category,
-      feedbackMessage: opts.feedbackMessage,
-      userEmail: normalizedUserEmail
-    });
-    const customUserTmpl = await getRenderedCustomTemplateIfActive("feedback-confirmation", {
-      user_name: trustedUserName,
-      user_email: normalizedUserEmail,
-      feedback_id: cleanFeedbackId,
-      rating: opts.rating,
-      category: opts.category || "General",
-      message: opts.feedbackMessage
-    });
-    const userTemplate = customUserTmpl || defaultUserTmpl;
-    try {
-      userLogId = await createDispatchLogRecord({
-        userId: opts.userId || null,
-        email: normalizedUserEmail,
-        emailType: "feedback_user_confirmation",
-        idempotencyKey: `feedback_user:${cleanFeedbackId}`,
-        recipientName: trustedUserName,
-        subject: userTemplate.subject,
-        referenceId: cleanFeedbackId,
-        triggerEvent: "feedback_submission",
-        metadata: { feedbackId: cleanFeedbackId, rating: opts.rating, category: opts.category },
-        upsertIdempotency: true
-      });
-      userEmailSent = await executeEmailDispatch(
-        userLogId,
-        normalizedUserEmail,
-        userTemplate.subject,
-        userTemplate.html,
-        userTemplate.text,
-        getBrandLogoAttachments(),
-        1,
-        3,
-        opts.userId || void 0
-      );
-    } catch (uErr) {
-      console.error("[Feedback User Confirmation Email Error]:", sanitizeErrorMessage(uErr));
-    }
-  }
-  const defaultAdminTmpl = generateFeedbackAdminNotificationEmail({
-    userName: trustedUserName,
-    userEmail: normalizedUserEmail,
-    userId: opts.userId || "N/A",
-    feedbackId: cleanFeedbackId,
-    rating: opts.rating,
-    message: opts.feedbackMessage,
-    submittedAt: cleanSubmittedAt
-  });
-  const customAdminTmpl = await getRenderedCustomTemplateIfActive("feedback-admin-alert", {
-    user_name: trustedUserName,
-    user_email: normalizedUserEmail,
-    user_id: opts.userId || "N/A",
-    feedback_id: cleanFeedbackId,
-    rating: opts.rating,
-    message: opts.feedbackMessage,
-    submitted_at: cleanSubmittedAt
-  });
-  const adminTemplate = customAdminTmpl || defaultAdminTmpl;
-  try {
-    adminLogId = await createDispatchLogRecord({
-      userId: null,
-      email: adminEmail,
-      emailType: "feedback_admin_notification",
-      idempotencyKey: `feedback_admin:${cleanFeedbackId}`,
-      recipientName: "HackifyPro Admin",
-      subject: adminTemplate.subject,
-      referenceId: cleanFeedbackId,
-      triggerEvent: "feedback_submission",
-      metadata: { feedbackId: cleanFeedbackId, rating: opts.rating, submitterEmail: normalizedUserEmail },
-      upsertIdempotency: true
-    });
-    adminEmailSent = await executeEmailDispatch(
-      adminLogId,
-      adminEmail,
-      adminTemplate.subject,
-      adminTemplate.html,
-      adminTemplate.text,
-      getBrandLogoAttachments(),
-      1,
-      3
-    );
-  } catch (aErr) {
-    console.error("[Feedback Admin Notification Email Error]:", sanitizeErrorMessage(aErr));
-  }
-  return { userEmailSent, adminEmailSent, userLogId, adminLogId };
-}
-async function sendComplaintSubmissionEmails(opts) {
-  const normalizedUserEmail = (opts.userEmail || "").trim().toLowerCase();
-  const cleanSubmittedAt = opts.submittedAt || (/* @__PURE__ */ new Date()).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) + " IST";
-  const trustedUserName = (opts.userName || "").trim() || "Valued User";
-  const adminEmail = await getEffectiveSupportAlertEmail();
-  let userEmailSent = false;
-  let adminEmailSent = false;
-  let userLogId = "";
-  let adminLogId = "";
-  if (normalizedUserEmail) {
-    const defaultUserTmpl = generateComplaintReceivedEmail({
-      userName: trustedUserName,
-      ticketNumber: opts.ticketNumber,
-      category: opts.category,
-      subject: opts.subject,
-      description: opts.description
-    });
-    const customUserTmpl = await getRenderedCustomTemplateIfActive("complaint-confirmation", {
-      user_name: trustedUserName,
-      user_email: normalizedUserEmail,
-      ticket_number: opts.ticketNumber,
-      category: opts.category,
-      subject: opts.subject,
-      description: opts.description
-    });
-    const userTemplate = customUserTmpl || defaultUserTmpl;
-    try {
-      userLogId = await createDispatchLogRecord({
-        userId: opts.userId || null,
-        email: normalizedUserEmail,
-        emailType: "complaint_user_confirmation",
-        idempotencyKey: `complaint_user:${opts.ticketNumber}`,
-        recipientName: trustedUserName,
-        subject: userTemplate.subject,
-        referenceId: opts.ticketId,
-        triggerEvent: "complaint_submission",
-        metadata: { ticketNumber: opts.ticketNumber, category: opts.category },
-        upsertIdempotency: true
-      });
-      userEmailSent = await executeEmailDispatch(
-        userLogId,
-        normalizedUserEmail,
-        userTemplate.subject,
-        userTemplate.html,
-        userTemplate.text,
-        getBrandLogoAttachments(),
-        1,
-        3,
-        opts.userId || void 0
-      );
-    } catch (err) {
-      console.error("[Complaint User Email Error]:", sanitizeErrorMessage(err));
-    }
-  }
-  const defaultAdminTmpl = generateComplaintAdminNotificationEmail({
-    userName: trustedUserName,
-    userEmail: normalizedUserEmail,
-    userPhone: opts.userPhone,
-    ticketNumber: opts.ticketNumber,
-    category: opts.category,
-    subject: opts.subject,
-    description: opts.description,
-    submittedAt: cleanSubmittedAt
-  });
-  const customAdminTmpl = await getRenderedCustomTemplateIfActive("complaint-admin-alert", {
-    user_name: trustedUserName,
-    user_email: normalizedUserEmail,
-    user_phone: opts.userPhone || "Not provided",
-    ticket_number: opts.ticketNumber,
-    category: opts.category,
-    subject: opts.subject,
-    description: opts.description,
-    submitted_at: cleanSubmittedAt
-  });
-  const adminTemplate = customAdminTmpl || defaultAdminTmpl;
-  try {
-    adminLogId = await createDispatchLogRecord({
-      userId: null,
-      email: adminEmail,
-      emailType: "complaint_admin_notification",
-      idempotencyKey: `complaint_admin:${opts.ticketNumber}`,
-      recipientName: "HackifyPro Admin",
-      subject: adminTemplate.subject,
-      referenceId: opts.ticketId,
-      triggerEvent: "complaint_submission",
-      metadata: { ticketNumber: opts.ticketNumber, submitterEmail: normalizedUserEmail },
-      upsertIdempotency: true
-    });
-    adminEmailSent = await executeEmailDispatch(
-      adminLogId,
-      adminEmail,
-      adminTemplate.subject,
-      adminTemplate.html,
-      adminTemplate.text,
-      getBrandLogoAttachments(),
-      1,
-      3
-    );
-  } catch (err) {
-    console.error("[Complaint Admin Email Error]:", sanitizeErrorMessage(err));
-  }
-  return { userEmailSent, adminEmailSent, userLogId, adminLogId };
-}
-async function sendSupportTicketSubmissionEmails(opts) {
-  const normalizedUserEmail = (opts.userEmail || "").trim().toLowerCase();
-  const cleanSubmittedAt = opts.submittedAt || (/* @__PURE__ */ new Date()).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) + " IST";
-  const trustedUserName = (opts.userName || "").trim() || "Valued User";
-  const adminEmail = await getEffectiveSupportAlertEmail();
-  let userEmailSent = false;
-  let adminEmailSent = false;
-  let userLogId = "";
-  let adminLogId = "";
-  if (normalizedUserEmail) {
-    const defaultUserTmpl = generateSupportTicketReceivedEmail({
-      userName: trustedUserName,
-      ticketNumber: opts.ticketNumber,
-      category: opts.category,
-      subject: opts.subject,
-      description: opts.description
-    });
-    const customUserTmpl = await getRenderedCustomTemplateIfActive("support-confirmation", {
-      user_name: trustedUserName,
-      user_email: normalizedUserEmail,
-      ticket_number: opts.ticketNumber,
-      category: opts.category,
-      subject: opts.subject,
-      description: opts.description
-    });
-    const userTemplate = customUserTmpl || defaultUserTmpl;
-    try {
-      userLogId = await createDispatchLogRecord({
-        userId: opts.userId || null,
-        email: normalizedUserEmail,
-        emailType: "support_user_confirmation",
-        idempotencyKey: `support_user:${opts.ticketNumber}`,
-        recipientName: trustedUserName,
-        subject: userTemplate.subject,
-        referenceId: opts.ticketId,
-        triggerEvent: "support_ticket_submission",
-        metadata: { ticketNumber: opts.ticketNumber, category: opts.category },
-        upsertIdempotency: true
-      });
-      userEmailSent = await executeEmailDispatch(
-        userLogId,
-        normalizedUserEmail,
-        userTemplate.subject,
-        userTemplate.html,
-        userTemplate.text,
-        getBrandLogoAttachments(),
-        1,
-        3,
-        opts.userId || void 0
-      );
-    } catch (err) {
-      console.error("[Support User Email Error]:", sanitizeErrorMessage(err));
-    }
-  }
-  const defaultAdminTmpl = generateSupportTicketAdminNotificationEmail({
-    userName: trustedUserName,
-    userEmail: normalizedUserEmail,
-    ticketNumber: opts.ticketNumber,
-    category: opts.category,
-    subject: opts.subject,
-    description: opts.description,
-    submittedAt: cleanSubmittedAt
-  });
-  const customAdminTmpl = await getRenderedCustomTemplateIfActive("support-admin-alert", {
-    user_name: trustedUserName,
-    user_email: normalizedUserEmail,
-    ticket_number: opts.ticketNumber,
-    category: opts.category,
-    subject: opts.subject,
-    description: opts.description,
-    submitted_at: cleanSubmittedAt
-  });
-  const adminTemplate = customAdminTmpl || defaultAdminTmpl;
-  try {
-    adminLogId = await createDispatchLogRecord({
-      userId: null,
-      email: adminEmail,
-      emailType: "support_admin_notification",
-      idempotencyKey: `support_admin:${opts.ticketNumber}`,
-      recipientName: "HackifyPro Admin",
-      subject: adminTemplate.subject,
-      referenceId: opts.ticketId,
-      triggerEvent: "support_ticket_submission",
-      metadata: { ticketNumber: opts.ticketNumber, submitterEmail: normalizedUserEmail },
-      upsertIdempotency: true
-    });
-    adminEmailSent = await executeEmailDispatch(
-      adminLogId,
-      adminEmail,
-      adminTemplate.subject,
-      adminTemplate.html,
-      adminTemplate.text,
-      getBrandLogoAttachments(),
-      1,
-      3
-    );
-  } catch (err) {
-    console.error("[Support Admin Email Error]:", sanitizeErrorMessage(err));
-  }
-  return { userEmailSent, adminEmailSent, userLogId, adminLogId };
-}
-async function sendUdharCreatedEmails(opts) {
-  let initiatorSent = false;
-  let counterpartStatus = "skipped_not_registered";
-  const txIdStr = opts.transactionId;
-  const initiatorEmail = (opts.initiatorEmail || "").trim().toLowerCase();
-  const initiatorTypeStr = opts.direction === "gave" ? "Money Given (You Lent)" : "Money Taken (You Borrowed)";
-  if (initiatorEmail) {
-    const defaultInitTmpl = generateUdharCreatedEmailForInitiator({
-      userName: opts.initiatorName,
-      transactionId: txIdStr,
-      otherPersonName: opts.counterpartName,
-      amount: opts.amount,
-      gaveOrReceived: initiatorTypeStr,
-      description: opts.description,
-      transactionDate: opts.transactionDate,
-      status: opts.status
-    });
-    const customInitTmpl = await getRenderedCustomTemplateIfActive("udhar-created", {
-      user_name: opts.initiatorName,
-      other_person_name: opts.counterpartName,
-      transaction_id: txIdStr,
-      amount: opts.amount,
-      direction_label: initiatorTypeStr,
-      description: opts.description || "None",
-      transaction_date: opts.transactionDate,
-      status: opts.status
-    });
-    const initTmpl = customInitTmpl || defaultInitTmpl;
-    const initKey = `udhar_create_init:${txIdStr}`;
-    try {
-      const logId = await createDispatchLogRecord({
-        userId: opts.initiatorUserId,
-        email: initiatorEmail,
-        emailType: "udhar_created_initiator",
-        idempotencyKey: initKey,
-        recipientName: opts.initiatorName,
-        subject: initTmpl.subject,
-        referenceId: txIdStr,
-        triggerEvent: "udhar_created",
-        metadata: { linkId: opts.linkId, counterpartName: opts.counterpartName, amount: opts.amount, direction: opts.direction },
-        upsertIdempotency: true
-      });
-      initiatorSent = await executeEmailDispatch(
-        logId,
-        initiatorEmail,
-        initTmpl.subject,
-        initTmpl.html,
-        initTmpl.text,
-        getBrandLogoAttachments(),
-        1,
-        3,
-        opts.initiatorUserId
-      );
-    } catch (e2) {
-      console.error("[Udhar Initiator Email Error]:", sanitizeErrorMessage(e2));
-    }
-  }
-  let verifiedCounterpart = null;
-  let unverifiedEmailProvided = false;
-  try {
-    if (opts.counterpartUserId && opts.counterpartUserId !== opts.initiatorUserId) {
-      verifiedCounterpart = await lookupRegisteredUser({ userId: opts.counterpartUserId });
-    } else if (opts.counterpartEmail) {
-      const cleanCpEmail = opts.counterpartEmail.trim().toLowerCase();
-      if (cleanCpEmail) {
-        unverifiedEmailProvided = true;
-        verifiedCounterpart = await lookupRegisteredUser({ email: cleanCpEmail });
-      }
-    }
-  } catch (vErr) {
-    console.warn("[Counterpart Verification DB Warn]:", vErr);
-  }
-  const cpKey = `udhar_create_cp:${txIdStr}`;
-  if (verifiedCounterpart && verifiedCounterpart.email) {
-    const recipientPerspectiveType = opts.direction === "gave" ? "Money Received (You Borrowed)" : "Money Given (You Lent)";
-    const defaultCpTmpl = generateUdharCreatedEmailForRecipient({
-      recipientName: verifiedCounterpart.full_name,
-      senderName: opts.initiatorName,
-      transactionId: txIdStr,
-      amount: opts.amount,
-      recipientTransactionType: recipientPerspectiveType,
-      description: opts.description,
-      transactionDate: opts.transactionDate,
-      status: opts.status
-    });
-    const customCpTmpl = await getRenderedCustomTemplateIfActive("udhar-created", {
-      user_name: verifiedCounterpart.full_name,
-      other_person_name: opts.initiatorName,
-      transaction_id: txIdStr,
-      amount: opts.amount,
-      direction_label: recipientPerspectiveType,
-      description: opts.description || "None",
-      transaction_date: opts.transactionDate,
-      status: opts.status
-    });
-    const cpTmpl = customCpTmpl || defaultCpTmpl;
-    try {
-      const cpLogId = await createDispatchLogRecord({
-        userId: verifiedCounterpart.id,
-        email: verifiedCounterpart.email.toLowerCase(),
-        emailType: "udhar_created_counterpart",
-        idempotencyKey: cpKey,
-        recipientName: verifiedCounterpart.full_name,
-        subject: cpTmpl.subject,
-        referenceId: txIdStr,
-        triggerEvent: "udhar_created",
-        metadata: { linkId: opts.linkId, initiatorName: opts.initiatorName, amount: opts.amount, recipientType: recipientPerspectiveType },
-        upsertIdempotency: true
-      });
-      const sent = await executeEmailDispatch(
-        cpLogId,
-        verifiedCounterpart.email.toLowerCase(),
-        cpTmpl.subject,
-        cpTmpl.html,
-        cpTmpl.text,
-        getBrandLogoAttachments(),
-        1,
-        3,
-        verifiedCounterpart.id
-      );
-      counterpartStatus = sent ? "sent" : "failed";
-    } catch (cpErr) {
-      console.error("[Udhar Counterpart Email Error]:", sanitizeErrorMessage(cpErr));
-      counterpartStatus = "failed";
-    }
-  } else {
-    const skipStatus = unverifiedEmailProvided ? "skipped_unverified" : "skipped_not_registered";
-    const reasonText = unverifiedEmailProvided ? "Skipped: Counterpart email is not verified or registered in My Money Manager" : "Skipped: Counterpart is not a registered My Money Manager user";
-    try {
-      await createDispatchLogRecord({
-        userId: null,
-        email: opts.counterpartEmail || null,
-        emailType: "udhar_created_counterpart",
-        idempotencyKey: `udhar_skip_cp:${txIdStr}`,
-        recipientName: opts.counterpartName,
-        subject: `[Skipped] New Udhar Transaction Recorded \u2013 ${APP_CONFIG.appName}`,
-        status: skipStatus,
-        maxAttempts: 0,
-        lastError: reasonText,
-        referenceId: txIdStr,
-        triggerEvent: "udhar_created",
-        metadata: { linkId: opts.linkId, counterpartName: opts.counterpartName, reason: "unregistered_counterpart" },
-        upsertIdempotency: true
-      });
-      counterpartStatus = skipStatus;
-    } catch (skipErr) {
-      console.warn("[Udhar Skip Log Insert Warn]:", skipErr);
-      counterpartStatus = skipStatus;
-    }
-  }
-  return { initiatorSent, counterpartStatus };
-}
-async function sendUdharSettledEmails(opts) {
-  let initiatorSent = false;
-  let counterpartStatus = "skipped_not_registered";
-  const txIdStr = opts.transactionId;
-  const initiatorEmail = (opts.initiatorEmail || "").trim().toLowerCase();
-  if (initiatorEmail) {
-    const defaultInitTmpl = generateUdharSettledEmail({
-      userName: opts.initiatorName,
-      counterpartName: opts.counterpartName,
-      transactionId: txIdStr,
-      amountSettled: opts.amountSettled,
-      settlementDate: opts.settlementDate,
-      updatedBalance: opts.updatedBalance,
-      isLenderPerspective: opts.direction === "gave"
-    });
-    const customInitTmpl = await getRenderedCustomTemplateIfActive("udhar-settled", {
-      user_name: opts.initiatorName,
-      other_person_name: opts.counterpartName,
-      transaction_id: txIdStr,
-      amount_settled: opts.amountSettled,
-      updated_balance: opts.updatedBalance,
-      settlement_date: opts.settlementDate
-    });
-    const initTmpl = customInitTmpl || defaultInitTmpl;
-    const initKey = `udhar_settle_init:${txIdStr}_${Date.now()}`;
-    try {
-      const logId = await createDispatchLogRecord({
-        userId: opts.initiatorUserId,
-        email: initiatorEmail,
-        emailType: "udhar_settled_initiator",
-        idempotencyKey: initKey,
-        recipientName: opts.initiatorName,
-        subject: initTmpl.subject,
-        referenceId: txIdStr,
-        triggerEvent: "udhar_settled",
-        metadata: { linkId: opts.linkId, counterpartName: opts.counterpartName, amountSettled: opts.amountSettled, updatedBalance: opts.updatedBalance }
-      });
-      initiatorSent = await executeEmailDispatch(
-        logId,
-        initiatorEmail,
-        initTmpl.subject,
-        initTmpl.html,
-        initTmpl.text,
-        getBrandLogoAttachments(),
-        1,
-        3,
-        opts.initiatorUserId
-      );
-    } catch (e2) {
-      console.error("[Udhar Settled Initiator Email Error]:", sanitizeErrorMessage(e2));
-    }
-  }
-  let verifiedCounterpart = null;
-  let unverifiedEmailProvided = false;
-  try {
-    if (opts.counterpartUserId && opts.counterpartUserId !== opts.initiatorUserId) {
-      verifiedCounterpart = await lookupRegisteredUser({ userId: opts.counterpartUserId });
-    } else if (opts.counterpartEmail) {
-      const cleanCpEmail = opts.counterpartEmail.trim().toLowerCase();
-      if (cleanCpEmail) {
-        unverifiedEmailProvided = true;
-        verifiedCounterpart = await lookupRegisteredUser({ email: cleanCpEmail });
-      }
-    }
-  } catch (vErr) {
-    console.warn("[Counterpart Settlement Verification Warn]:", vErr);
-  }
-  const cpKey = `udhar_settle_cp:${txIdStr}_${Date.now()}`;
-  if (verifiedCounterpart && verifiedCounterpart.email) {
-    const defaultCpTmpl = generateUdharSettledEmail({
-      userName: verifiedCounterpart.full_name,
-      counterpartName: opts.initiatorName,
-      transactionId: txIdStr,
-      amountSettled: opts.amountSettled,
-      settlementDate: opts.settlementDate,
-      updatedBalance: opts.updatedBalance,
-      isLenderPerspective: opts.direction !== "gave"
-    });
-    const customCpTmpl = await getRenderedCustomTemplateIfActive("udhar-settled", {
-      user_name: verifiedCounterpart.full_name,
-      other_person_name: opts.initiatorName,
-      transaction_id: txIdStr,
-      amount_settled: opts.amountSettled,
-      updated_balance: opts.updatedBalance,
-      settlement_date: opts.settlementDate
-    });
-    const cpTmpl = customCpTmpl || defaultCpTmpl;
-    try {
-      const cpLogId = await createDispatchLogRecord({
-        userId: verifiedCounterpart.id,
-        email: verifiedCounterpart.email.toLowerCase(),
-        emailType: "udhar_settled_counterpart",
-        idempotencyKey: cpKey,
-        recipientName: verifiedCounterpart.full_name,
-        subject: cpTmpl.subject,
-        referenceId: txIdStr,
-        triggerEvent: "udhar_settled",
-        metadata: { linkId: opts.linkId, initiatorName: opts.initiatorName, amountSettled: opts.amountSettled, updatedBalance: opts.updatedBalance }
-      });
-      const sent = await executeEmailDispatch(
-        cpLogId,
-        verifiedCounterpart.email.toLowerCase(),
-        cpTmpl.subject,
-        cpTmpl.html,
-        cpTmpl.text,
-        getBrandLogoAttachments(),
-        1,
-        3,
-        verifiedCounterpart.id
-      );
-      counterpartStatus = sent ? "sent" : "failed";
-    } catch (cpErr) {
-      console.error("[Udhar Settled Counterpart Email Error]:", sanitizeErrorMessage(cpErr));
-      counterpartStatus = "failed";
-    }
-  } else {
-    const skipStatus = unverifiedEmailProvided ? "skipped_unverified" : "skipped_not_registered";
-    const reasonText = unverifiedEmailProvided ? "Skipped: Counterpart email is not verified or registered in My Money Manager" : "Skipped: Counterpart is not a registered My Money Manager user";
-    try {
-      await createDispatchLogRecord({
-        userId: null,
-        email: opts.counterpartEmail || null,
-        emailType: "udhar_settled_counterpart",
-        idempotencyKey: `udhar_skip_settle_cp:${txIdStr}_${Date.now()}`,
-        recipientName: opts.counterpartName,
-        subject: `[Skipped] Udhar Transaction Settled \u2013 ${APP_CONFIG.appName}`,
-        status: skipStatus,
-        maxAttempts: 0,
-        lastError: reasonText,
-        referenceId: txIdStr,
-        triggerEvent: "udhar_settled",
-        metadata: { linkId: opts.linkId, counterpartName: opts.counterpartName, reason: "unregistered_counterpart" }
-      });
-      counterpartStatus = skipStatus;
-    } catch (skipErr) {
-      console.warn("[Udhar Settle Skip Log Insert Warn]:", skipErr);
-      counterpartStatus = skipStatus;
-    }
-  }
-  return { initiatorSent, counterpartStatus };
-}
-async function sendUdharUpdatedEmails(opts) {
-  let initiatorSent = false;
-  let counterpartStatus = "skipped_not_registered";
-  const txIdStr = opts.transactionId;
-  const initiatorEmail = (opts.initiatorEmail || "").trim().toLowerCase();
-  const initiatorTypeStr = opts.direction === "gave" ? "Money Given (You Lent)" : "Money Taken (You Borrowed)";
-  if (initiatorEmail) {
-    const defaultInitTmpl = generateUdharUpdatedEmail({
-      userName: opts.initiatorName,
-      counterpartName: opts.counterpartName,
-      transactionId: txIdStr,
-      amount: opts.amount,
-      gaveOrReceived: initiatorTypeStr,
-      description: opts.description,
-      transactionDate: opts.transactionDate,
-      status: opts.status,
-      isRecipientView: false
-    });
-    const customInitTmpl = await getRenderedCustomTemplateIfActive("udhar-updated", {
-      user_name: opts.initiatorName,
-      other_person_name: opts.counterpartName,
-      transaction_id: txIdStr,
-      amount: opts.amount,
-      direction_label: initiatorTypeStr,
-      description: opts.description || "None",
-      transaction_date: opts.transactionDate,
-      status: opts.status
-    });
-    const initTmpl = customInitTmpl || defaultInitTmpl;
-    const initKey = `udhar_update_init:${txIdStr}_${Date.now()}`;
-    try {
-      const logId = await createDispatchLogRecord({
-        userId: opts.initiatorUserId,
-        email: initiatorEmail,
-        emailType: "udhar_updated_initiator",
-        idempotencyKey: initKey,
-        recipientName: opts.initiatorName,
-        subject: initTmpl.subject,
-        referenceId: txIdStr,
-        triggerEvent: "udhar_updated",
-        metadata: { linkId: opts.linkId, counterpartName: opts.counterpartName, amount: opts.amount }
-      });
-      initiatorSent = await executeEmailDispatch(
-        logId,
-        initiatorEmail,
-        initTmpl.subject,
-        initTmpl.html,
-        initTmpl.text,
-        getBrandLogoAttachments(),
-        1,
-        3,
-        opts.initiatorUserId
-      );
-    } catch (e2) {
-      console.error("[Udhar Updated Initiator Email Error]:", sanitizeErrorMessage(e2));
-    }
-  }
-  let verifiedCounterpart = null;
-  let unverifiedEmailProvided = false;
-  try {
-    if (opts.counterpartUserId && opts.counterpartUserId !== opts.initiatorUserId) {
-      verifiedCounterpart = await lookupRegisteredUser({ userId: opts.counterpartUserId });
-    } else if (opts.counterpartEmail) {
-      const cleanCpEmail = opts.counterpartEmail.trim().toLowerCase();
-      if (cleanCpEmail) {
-        unverifiedEmailProvided = true;
-        verifiedCounterpart = await lookupRegisteredUser({ email: cleanCpEmail });
-      }
-    }
-  } catch (vErr) {
-    console.warn("[Counterpart Update Verification Warn]:", vErr);
-  }
-  const cpKey = `udhar_update_cp:${txIdStr}_${Date.now()}`;
-  if (verifiedCounterpart && verifiedCounterpart.email) {
-    const recipientPerspectiveType = opts.direction === "gave" ? "Money Received (You Borrowed)" : "Money Given (You Lent)";
-    const defaultCpTmpl = generateUdharUpdatedEmail({
-      userName: verifiedCounterpart.full_name,
-      counterpartName: opts.initiatorName,
-      transactionId: txIdStr,
-      amount: opts.amount,
-      gaveOrReceived: recipientPerspectiveType,
-      description: opts.description,
-      transactionDate: opts.transactionDate,
-      status: opts.status,
-      isRecipientView: true
-    });
-    const customCpTmpl = await getRenderedCustomTemplateIfActive("udhar-updated", {
-      user_name: verifiedCounterpart.full_name,
-      other_person_name: opts.initiatorName,
-      transaction_id: txIdStr,
-      amount: opts.amount,
-      direction_label: recipientPerspectiveType,
-      description: opts.description || "None",
-      transaction_date: opts.transactionDate,
-      status: opts.status
-    });
-    const cpTmpl = customCpTmpl || defaultCpTmpl;
-    try {
-      const cpLogId = await createDispatchLogRecord({
-        userId: verifiedCounterpart.id,
-        email: verifiedCounterpart.email.toLowerCase(),
-        emailType: "udhar_updated_counterpart",
-        idempotencyKey: cpKey,
-        recipientName: verifiedCounterpart.full_name,
-        subject: cpTmpl.subject,
-        referenceId: txIdStr,
-        triggerEvent: "udhar_updated",
-        metadata: { linkId: opts.linkId, initiatorName: opts.initiatorName, amount: opts.amount }
-      });
-      const sent = await executeEmailDispatch(
-        cpLogId,
-        verifiedCounterpart.email.toLowerCase(),
-        cpTmpl.subject,
-        cpTmpl.html,
-        cpTmpl.text,
-        getBrandLogoAttachments(),
-        1,
-        3,
-        verifiedCounterpart.id
-      );
-      counterpartStatus = sent ? "sent" : "failed";
-    } catch (cpErr) {
-      console.error("[Udhar Updated Counterpart Email Error]:", sanitizeErrorMessage(cpErr));
-      counterpartStatus = "failed";
-    }
-  } else {
-    const skipStatus = unverifiedEmailProvided ? "skipped_unverified" : "skipped_not_registered";
-    const reasonText = unverifiedEmailProvided ? "Skipped: Counterpart email is not verified or registered in My Money Manager" : "Skipped: Counterpart is not a registered My Money Manager user";
-    try {
-      await createDispatchLogRecord({
-        userId: null,
-        email: opts.counterpartEmail || null,
-        emailType: "udhar_updated_counterpart",
-        idempotencyKey: `udhar_skip_update_cp:${txIdStr}_${Date.now()}`,
-        recipientName: opts.counterpartName,
-        subject: `[Skipped] Udhar Transaction Updated \u2013 ${APP_CONFIG.appName}`,
-        status: skipStatus,
-        maxAttempts: 0,
-        lastError: reasonText,
-        referenceId: txIdStr,
-        triggerEvent: "udhar_updated",
-        metadata: { linkId: opts.linkId, counterpartName: opts.counterpartName, reason: "unregistered_counterpart" }
-      });
-      counterpartStatus = skipStatus;
-    } catch (skipErr) {
-      console.warn("[Udhar Update Skip Log Insert Warn]:", skipErr);
-      counterpartStatus = skipStatus;
-    }
-  }
-  return { initiatorSent, counterpartStatus };
-}
-async function sendContactInvitationEmail(opts) {
-  const subject = `You've been invited to ${APP_CONFIG.appName} by ${opts.inviterName}`;
-  const html = `
-    <!DOCTYPE html>
-    <html>
-    <head>
-      <meta charset="utf-8">
-      <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; color: #1e293b; padding: 24px; margin: 0; }
-        .card { max-width: 540px; margin: 0 auto; background: #ffffff; border-radius: 16px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); }
-        .header { background: #065f46; padding: 24px; text-align: center; }
-        .header h1 { color: #ffffff; font-size: 20px; margin: 0; font-weight: 800; }
-        .header p { color: #a7f3d0; font-size: 12px; margin: 4px 0 0; font-weight: 600; }
-        .content { padding: 32px 28px; }
-        .btn { display: inline-block; background-color: #047857; color: #ffffff !important; font-weight: 700; font-size: 14px; padding: 12px 28px; text-decoration: none; border-radius: 10px; margin: 20px 0; }
-        .feature-box { background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 12px; padding: 16px; margin: 20px 0; }
-        .footer { background: #f1f5f9; padding: 16px; text-align: center; font-size: 11px; color: #64748b; border-top: 1px solid #e2e8f0; }
-        .url-box { background: #f8fafc; border: 1px dashed #cbd5e1; padding: 10px; border-radius: 8px; font-size: 11px; color: #475569; word-break: break-all; margin-top: 12px; }
-      </style>
-    </head>
-    <body>
-      <div class="card">
-        <div class="header">
-          <h1>${escapeEmailHtml(APP_CONFIG.appName)}</h1>
-          <p>by ${escapeEmailHtml(APP_CONFIG.companyName)} \xB7 Smart Money & Udhar Tracker</p>
-        </div>
-        <div class="content">
-          <p style="font-size: 15px; font-weight: 600; color: #0f172a;">Hi ${escapeEmailHtml(opts.recipientName || "Friend")},</p>
-          <p style="font-size: 13px; line-height: 1.6; color: #334155;">
-            <strong>${escapeEmailHtml(opts.inviterName)}</strong> has added you as a contact in ${escapeEmailHtml(APP_CONFIG.appName)} to help manage money lending, borrowing, and repayment records digitally.
-          </p>
-          <div class="feature-box">
-            <p style="font-weight: 700; font-size: 13px; color: #065f46; margin: 0 0 10px 0;">With ${escapeEmailHtml(APP_CONFIG.appName)}, you can:</p>
-            <ul style="margin: 0; padding-left: 20px; font-size: 13px; color: #166534; line-height: 1.6;">
-              <li>Track money given and received.</li>
-              <li>Manage borrowing and repayment records.</li>
-              <li>Maintain transparent transaction history.</li>
-              <li>Keep track of outstanding balances.</li>
-            </ul>
-          </div>
-          <p style="font-size: 13px; line-height: 1.6; color: #334155;">
-            Create your account to join and manage your financial records:
-          </p>
-          <div style="text-align: center;">
-            <a href="${sanitizeEmailHref(opts.inviteLink)}" class="btn" target="_blank">Create Your Account</a>
-          </div>
-          <p style="font-size: 12px; color: #64748b; margin-bottom: 4px;">Or copy and paste this link into your browser:</p>
-          <div class="url-box">${sanitizeEmailHref(opts.inviteLink)}</div>
-        </div>
-        <div class="footer">
-          &copy; ${(/* @__PURE__ */ new Date()).getFullYear()} ${APP_CONFIG.appName} \xB7 Developed under ${APP_CONFIG.companyName}.
-        </div>
-      </div>
-    </body>
-    </html>
-  `;
-  const text = `Hi ${opts.recipientName || "Friend"},
-
-${opts.inviterName} has added you as a contact in ${APP_CONFIG.appName} to help manage money lending, borrowing, and repayment records digitally.
-
-With ${APP_CONFIG.appName}, you can:
-- Track money given and received.
-- Manage borrowing and repayment records.
-- Maintain transparent transaction history.
-- Keep track of outstanding balances.
-
-Create your account to join and manage your financial records:
-${opts.inviteLink}
-
-${APP_CONFIG.appName} by ${APP_CONFIG.companyName}`;
-  try {
-    const customInvite = await getRenderedCustomTemplateIfActive("contact-invitation", {
-      user_name: opts.recipientName || "Friend",
-      inviter_name: opts.inviterName,
-      invite_link: opts.inviteLink
-    });
-    const finalSubject = customInvite?.subject || subject;
-    const finalHtml = customInvite?.html || html;
-    const finalText = customInvite?.text || text;
-    const cleanEmail = opts.recipientEmail.toLowerCase().trim();
-    const logId = await createDispatchLogRecord({
-      userId: null,
-      email: cleanEmail,
-      emailType: "contact_invitation",
-      idempotencyKey: `invite:${cleanEmail}_${Date.now()}`,
-      recipientName: opts.recipientName,
-      subject: finalSubject,
-      referenceId: opts.inviteToken || null,
-      triggerEvent: "contact_invitation",
-      metadata: { inviterName: opts.inviterName, inviterEmail: opts.inviterEmail }
-    });
-    return await executeEmailDispatch(
-      logId,
-      cleanEmail,
-      finalSubject,
-      finalHtml,
-      finalText,
-      getBrandLogoAttachments(),
-      1,
-      3
-    );
-  } catch (err) {
-    console.error("[sendContactInvitationEmail Error]:", err.message);
-    return false;
-  }
-}
-var init_email = __esm({
-  "server/email.ts"() {
-    init_nodemailer();
-    init_config();
-    init_db();
-    init_security();
-    init_supabaseRestFallback();
-    init_adminSettingsStore();
-    init_emailTemplateService();
-    init_welcomeEmailTemplate();
-    init_supportEmailTemplates();
-    init_udharEmailTemplates();
-  }
-});
-
-// server/firebaseDb.ts
-import crypto16 from "crypto";
-import fs9 from "fs";
-import path8 from "path";
-function loadLocalMirrorOnce() {
-  if (mirrorLoaded) return;
-  mirrorLoaded = true;
-  try {
-    if (fs9.existsSync(MIRROR_FILE)) {
-      const raw = JSON.parse(fs9.readFileSync(MIRROR_FILE, "utf8"));
-      if (raw && typeof raw === "object") {
-        for (const [col, docs] of Object.entries(raw)) {
-          const map2 = /* @__PURE__ */ new Map();
-          for (const [id, env2] of Object.entries(docs)) {
-            map2.set(id, env2);
-          }
-          localMirrorStore.set(col, map2);
-        }
-      }
-    }
-  } catch {
-  }
-}
-function persistLocalMirrorBestEffort() {
-  if (process.env.VERCEL) return;
-  try {
-    const out = {};
-    for (const [col, map2] of localMirrorStore.entries()) {
-      out[col] = Object.fromEntries(map2.entries());
-    }
-    fs9.writeFileSync(MIRROR_FILE, JSON.stringify(out), "utf8");
-  } catch {
-  }
-}
-function getFirebaseServiceAccount() {
-  const rawJson = (process.env.FIREBASE_SERVICE_ACCOUNT_JSON || "").trim();
-  if (rawJson) {
-    try {
-      const parsed = JSON.parse(rawJson);
-      if (parsed.project_id && parsed.client_email && parsed.private_key) {
-        return {
-          projectId: String(parsed.project_id).trim(),
-          clientEmail: String(parsed.client_email).trim(),
-          privateKey: String(parsed.private_key).replace(/\\n/g, "\n")
-        };
-      }
-    } catch {
-    }
-  }
-  const projectId = (process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID || "").trim();
-  const clientEmail = (process.env.FIREBASE_CLIENT_EMAIL || "").trim();
-  const privateKey = (process.env.FIREBASE_PRIVATE_KEY || "").replace(/\\n/g, "\n").trim();
-  if (projectId && clientEmail && privateKey) {
-    return { projectId, clientEmail, privateKey };
-  }
-  return null;
-}
-function isFirebaseDbConfigured() {
-  return Boolean(getFirebaseServiceAccount());
-}
-async function getGoogleOAuthToken(sa, scope = "https://www.googleapis.com/auth/datastore") {
-  if (scope === "https://www.googleapis.com/auth/datastore" && cachedAccessToken && Date.now() < cachedAccessToken.expiresAt - 6e4) {
-    return cachedAccessToken.token;
-  }
-  const now = Math.floor(Date.now() / 1e3);
-  const header = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT" })).toString("base64url");
-  const claim = Buffer.from(
-    JSON.stringify({
-      iss: sa.clientEmail,
-      scope,
-      aud: "https://oauth2.googleapis.com/token",
-      exp: now + 3600,
-      iat: now
-    })
-  ).toString("base64url");
-  const signer = crypto16.createSign("RSA-SHA256");
-  signer.update(`${header}.${claim}`);
-  const signature = signer.sign(sa.privateKey, "base64url");
-  const assertion = `${header}.${claim}.${signature}`;
-  const res = await fetch("https://oauth2.googleapis.com/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: `grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=${encodeURIComponent(assertion)}`,
-    signal: AbortSignal.timeout(6e3)
-  });
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(`Firebase OAuth2 token failed (${res.status}): ${text.slice(0, 120)}`);
-  }
-  const json2 = await res.json();
-  if (scope === "https://www.googleapis.com/auth/datastore") {
-    cachedAccessToken = {
-      token: json2.access_token,
-      expiresAt: Date.now() + (Number(json2.expires_in) || 3600) * 1e3
-    };
-  }
-  return json2.access_token;
-}
-function toFirestoreValue(val) {
-  if (val === null || val === void 0) return { nullValue: null };
-  if (typeof val === "boolean") return { booleanValue: val };
-  if (typeof val === "number") {
-    if (!Number.isFinite(val)) return { nullValue: null };
-    return Number.isInteger(val) ? { integerValue: String(val) } : { doubleValue: val };
-  }
-  if (typeof val === "string") return { stringValue: val };
-  if (Array.isArray(val)) {
-    return { arrayValue: { values: val.map(toFirestoreValue) } };
-  }
-  if (typeof val === "object") {
-    const fields = {};
-    for (const [k, v] of Object.entries(val)) {
-      if (v !== void 0) fields[k] = toFirestoreValue(v);
-    }
-    return { mapValue: { fields } };
-  }
-  return { stringValue: String(val) };
-}
-function fromFirestoreValue(v) {
-  if (!v || typeof v !== "object") return null;
-  if ("nullValue" in v) return null;
-  if ("booleanValue" in v) return Boolean(v.booleanValue);
-  if ("integerValue" in v) return Number(v.integerValue);
-  if ("doubleValue" in v) return Number(v.doubleValue);
-  if ("stringValue" in v) return String(v.stringValue);
-  if ("timestampValue" in v) return String(v.timestampValue);
-  if ("arrayValue" in v) {
-    return Array.isArray(v.arrayValue?.values) ? v.arrayValue.values.map(fromFirestoreValue) : [];
-  }
-  if ("mapValue" in v) {
-    const out = {};
-    for (const [k, fv] of Object.entries(v.mapValue?.fields || {})) {
-      out[k] = fromFirestoreValue(fv);
-    }
-    return out;
-  }
-  return null;
-}
-function parseFirestoreDocument(collection, doc) {
-  const id = String(doc.name || "").split("/").pop() || "";
-  const dataObj = {};
-  for (const [k, v] of Object.entries(doc.fields || {})) {
-    dataObj[k] = fromFirestoreValue(v);
-  }
-  return {
-    id,
-    collection,
-    data: dataObj,
-    sync_version: Number(dataObj._sync_version || 1),
-    source_db: dataObj._source_db === "firebase" ? "firebase" : "supabase",
-    idempotency_key: String(dataObj._idempotency_key || id),
-    updated_at: String(dataObj._updated_at || doc.updateTime || (/* @__PURE__ */ new Date()).toISOString()),
-    created_at: String(dataObj._created_at || doc.createTime || dataObj.created_at || (/* @__PURE__ */ new Date()).toISOString()),
-    deleted_at: dataObj._deleted_at || null
-  };
-}
-async function checkFirebaseHealth() {
-  const t0 = Date.now();
-  const sa = getFirebaseServiceAccount();
-  if (!sa) {
-    return {
-      status: "unknown",
-      configured: false,
-      responseTimeMs: Date.now() - t0,
-      message: "Firebase Service Account credentials not configured (FIREBASE_SERVICE_ACCOUNT_JSON or FIREBASE_PROJECT_ID + FIREBASE_CLIENT_EMAIL + FIREBASE_PRIVATE_KEY required; local mirror staging active)."
-    };
-  }
-  try {
-    const token = await getGoogleOAuthToken(sa);
-    const res = await fetch(
-      `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(sa.projectId)}/databases/(default)/documents/failover_state/primary_lease`,
-      {
-        headers: { Authorization: `Bearer ${token}` },
-        signal: AbortSignal.timeout(5e3)
-      }
-    );
-    const ms = Date.now() - t0;
-    if (res.ok || res.status === 404) {
-      return { status: "healthy", configured: true, responseTimeMs: ms, message: `Cloud Firestore reachable (project: ${sa.projectId})` };
-    }
-    const errText = await res.text().catch(() => "");
-    return {
-      status: res.status >= 500 ? "unhealthy" : "degraded",
-      configured: true,
-      responseTimeMs: ms,
-      message: `Firestore HTTP ${res.status}${errText ? `: ${errText.slice(0, 100)}` : ""}`
-    };
-  } catch (err) {
-    return {
-      status: "unhealthy",
-      configured: true,
-      responseTimeMs: Date.now() - t0,
-      message: err?.message || "Firestore connection failed"
-    };
-  }
-}
-async function checkFirebaseAuthHealth() {
-  const t0 = Date.now();
-  const projectId = (process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID || "").trim();
-  const webApiKey = (process.env.VITE_FIREBASE_API_KEY || "").trim();
-  if (!projectId) {
-    return {
-      status: "unknown",
-      configured: false,
-      responseTimeMs: Date.now() - t0,
-      message: "Firebase Auth project ID not configured (FIREBASE_PROJECT_ID / VITE_FIREBASE_PROJECT_ID)."
-    };
-  }
-  try {
-    const res = await fetch(
-      "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com",
-      { signal: AbortSignal.timeout(4500) }
-    );
-    const ms = Date.now() - t0;
-    if (!res.ok) {
-      return {
-        status: res.status >= 500 ? "unhealthy" : "degraded",
-        configured: true,
-        responseTimeMs: ms,
-        message: `Firebase SecureToken certs HTTP ${res.status}`
-      };
-    }
-    return {
-      status: webApiKey ? "healthy" : "degraded",
-      configured: true,
-      responseTimeMs: ms,
-      message: webApiKey ? `Firebase Auth token verification ready (project: ${projectId})` : `Server token verification ready (project: ${projectId}); VITE_FIREBASE_API_KEY unset for browser popup`
-    };
-  } catch (err) {
-    return {
-      status: "unhealthy",
-      configured: true,
-      responseTimeMs: Date.now() - t0,
-      message: err?.message || "Firebase Auth verification endpoint unreachable"
-    };
-  }
-}
-async function checkFirebaseStorageHealth() {
-  const t0 = Date.now();
-  const sa = getFirebaseServiceAccount();
-  const bucket = (process.env.FIREBASE_STORAGE_BUCKET || process.env.VITE_FIREBASE_STORAGE_BUCKET || (sa?.projectId ? `${sa.projectId}.firebasestorage.app` : "")).trim();
-  if (!sa || !bucket) {
-    return {
-      status: "unknown",
-      configured: false,
-      responseTimeMs: Date.now() - t0,
-      message: "Firebase Storage bucket / service account not configured."
-    };
-  }
-  try {
-    const token = await getGoogleOAuthToken(sa, "https://www.googleapis.com/auth/devstorage.read_only");
-    const res = await fetch(
-      `https://storage.googleapis.com/storage/v1/b/${encodeURIComponent(bucket)}?fields=name,location`,
-      {
-        headers: { Authorization: `Bearer ${token}` },
-        signal: AbortSignal.timeout(4500)
-      }
-    );
-    const ms = Date.now() - t0;
-    if (res.ok) {
-      return { status: "healthy", configured: true, responseTimeMs: ms, message: `Firebase Storage bucket reachable (${bucket})` };
-    }
-    if (res.status === 404) {
-      return { status: "unknown", configured: false, responseTimeMs: ms, message: `Firebase Storage bucket not provisioned (${bucket})` };
-    }
-    return {
-      status: res.status >= 500 ? "unhealthy" : "degraded",
-      configured: true,
-      responseTimeMs: ms,
-      message: `Firebase Storage HTTP ${res.status}`
-    };
-  } catch (err) {
-    return {
-      status: "unhealthy",
-      configured: true,
-      responseTimeMs: Date.now() - t0,
-      message: err?.message || "Firebase Storage probe failed"
-    };
-  }
-}
-async function getSecondaryRecord(collection, id) {
-  const sa = getFirebaseServiceAccount();
-  if (sa) {
-    try {
-      const token = await getGoogleOAuthToken(sa);
-      const res = await fetch(
-        `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(sa.projectId)}/databases/(default)/documents/${encodeURIComponent(collection)}/${encodeURIComponent(id)}`,
-        {
-          headers: { Authorization: `Bearer ${token}` },
-          signal: AbortSignal.timeout(5e3)
-        }
-      );
-      if (res.ok) {
-        const doc = await res.json();
-        return parseFirestoreDocument(collection, doc);
-      }
-      if (res.status === 404) return null;
-    } catch {
-    }
-  }
-  loadLocalMirrorOnce();
-  return localMirrorStore.get(collection)?.get(id) || null;
-}
-async function upsertSecondaryRecord(envelope) {
-  loadLocalMirrorOnce();
-  let colMap = localMirrorStore.get(envelope.collection);
-  if (!colMap) {
-    colMap = /* @__PURE__ */ new Map();
-    localMirrorStore.set(envelope.collection, colMap);
-  }
-  const existing = colMap.get(envelope.id);
-  if (existing && existing.sync_version > envelope.sync_version) {
-    return { ok: true, mode: getFirebaseServiceAccount() ? "firestore" : "local_mirror", skippedStale: true };
-  }
-  if (!existing || existing.sync_version <= envelope.sync_version) {
-    colMap.set(envelope.id, {
-      ...envelope,
-      created_at: existing?.created_at || envelope.created_at || envelope.updated_at
-    });
-    persistLocalMirrorBestEffort();
-  }
-  const sa = getFirebaseServiceAccount();
-  if (!sa) {
-    return { ok: true, mode: "local_mirror" };
-  }
-  try {
-    const token = await getGoogleOAuthToken(sa);
-    const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(sa.projectId)}/databases/(default)/documents/${encodeURIComponent(envelope.collection)}/${encodeURIComponent(envelope.id)}`;
-    const remoteExisting = await getSecondaryRecord(envelope.collection, envelope.id).catch(() => null);
-    if (remoteExisting && remoteExisting.sync_version > envelope.sync_version) {
-      return { ok: true, mode: "firestore", skippedStale: true };
-    }
-    const fields = {};
-    const merged = {
-      ...envelope.data,
-      _sync_version: envelope.sync_version,
-      _source_db: envelope.source_db,
-      _idempotency_key: envelope.idempotency_key,
-      _created_at: remoteExisting?.created_at || envelope.created_at || envelope.updated_at,
-      _updated_at: envelope.updated_at,
-      _deleted_at: envelope.deleted_at || null
-    };
-    for (const [k, v] of Object.entries(merged)) {
-      if (v !== void 0) fields[k] = toFirestoreValue(v);
-    }
-    const res = await fetch(docUrl, {
-      method: "PATCH",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({ fields }),
-      signal: AbortSignal.timeout(6e3)
-    });
-    if (!res.ok) {
-      const txt = await res.text().catch(() => "");
-      return { ok: false, mode: "firestore", error: `Firestore write ${res.status}: ${txt.slice(0, 140)}` };
-    }
-    return { ok: true, mode: "firestore" };
-  } catch (err) {
-    return { ok: false, mode: "firestore", error: err?.message || "Firestore write failed" };
-  }
-}
-async function listSecondaryCollection(collection, userIdFilter, includeDeleted = false) {
-  const sa = getFirebaseServiceAccount();
-  if (sa) {
-    try {
-      const token = await getGoogleOAuthToken(sa);
-      const allDocs = [];
-      let pageToken = "";
-      for (let page = 0; page < 5; page++) {
-        const qs = new URLSearchParams({ pageSize: "200" });
-        if (pageToken) qs.set("pageToken", pageToken);
-        const res = await fetch(
-          `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(sa.projectId)}/databases/(default)/documents/${encodeURIComponent(collection)}?${qs.toString()}`,
-          {
-            headers: { Authorization: `Bearer ${token}` },
-            signal: AbortSignal.timeout(6e3)
-          }
-        );
-        if (!res.ok) break;
-        const json2 = await res.json();
-        const docs = Array.isArray(json2?.documents) ? json2.documents : [];
-        for (const d of docs) {
-          allDocs.push(parseFirestoreDocument(collection, d));
-        }
-        if (!json2?.nextPageToken) break;
-        pageToken = String(json2.nextPageToken);
-      }
-      return allDocs.filter((env2) => includeDeleted || !env2.deleted_at).filter(
-        (env2) => !userIdFilter || env2.data.user_id === userIdFilter || env2.data.user_a_id === userIdFilter || env2.data.user_b_id === userIdFilter || env2.id === userIdFilter
-      );
-    } catch {
-    }
-  }
-  loadLocalMirrorOnce();
-  const map2 = localMirrorStore.get(collection);
-  if (!map2) return [];
-  return Array.from(map2.values()).filter((env2) => includeDeleted || !env2.deleted_at).filter(
-    (env2) => !userIdFilter || env2.data.user_id === userIdFilter || env2.data.user_a_id === userIdFilter || env2.data.user_b_id === userIdFilter || env2.id === userIdFilter
-  );
-}
-async function writeFailoverLeaseToSecondary(lease) {
-  await upsertSecondaryRecord({
-    id: "primary_lease",
-    collection: "failover_state",
-    data: lease,
-    sync_version: lease.providerEpoch,
-    source_db: lease.activeProvider === "firebase" ? "firebase" : "supabase",
-    idempotency_key: `lease_epoch_${lease.providerEpoch}`,
-    updated_at: (/* @__PURE__ */ new Date()).toISOString()
-  }).catch(() => {
-  });
-}
-function getLocalMirrorStats() {
-  loadLocalMirrorOnce();
-  const counts = {};
-  let total = 0;
-  for (const [col, map2] of localMirrorStore.entries()) {
-    counts[col] = map2.size;
-    total += map2.size;
-  }
-  return {
-    configured: isFirebaseDbConfigured(),
-    mode: isFirebaseDbConfigured() ? "cloud_firestore" : "local_mirror_staging",
-    totalRecords: total,
-    collections: counts
-  };
-}
-var SYNCED_BUSINESS_COLLECTIONS, cachedAccessToken, localMirrorStore, MIRROR_FILE, mirrorLoaded;
-var init_firebaseDb = __esm({
-  "server/firebaseDb.ts"() {
-    SYNCED_BUSINESS_COLLECTIONS = [
-      "app_users",
-      "transactions",
-      "sections",
-      "udhar_transactions",
-      "udhar_repayments",
-      "udhar_contacts",
-      "user_connections",
-      "user_notifications",
-      "app_settings"
-    ];
-    cachedAccessToken = null;
-    localMirrorStore = /* @__PURE__ */ new Map();
-    MIRROR_FILE = path8.resolve(process.cwd(), ".runtime-firebase-mirror.json");
-    mirrorLoaded = false;
-  }
-});
-
-// server/dbFailover.ts
-import crypto17 from "crypto";
-import fs10 from "fs";
-import os6 from "os";
-import path9 from "path";
-function registerFailoverAlertHook(hook) {
-  registeredAlertHook = hook;
-}
-function getFailoverState() {
-  return { ...state2 };
-}
-function getFailoverHistory() {
-  return failoverHistory.slice(0, 50);
-}
-function getReconciliationHistory() {
-  return reconciliationHistory.slice(0, 30);
-}
-function pruneOutboxIfBounded() {
-  if (outboxQueue.size <= MAX_OUTBOX_ENTRIES) return;
-  for (const [k, ev] of outboxQueue.entries()) {
-    if (ev.status === "synced") {
-      outboxQueue.delete(k);
-      if (outboxQueue.size <= MAX_OUTBOX_ENTRIES) break;
-    }
-  }
-}
-async function persistFailoverLease() {
-  const leaseSnapshot = {
-    activeProvider: state2.activeProvider,
-    providerEpoch: state2.providerEpoch,
-    leaseUntil: state2.leaseUntil,
-    lastFailoverAt: state2.lastFailoverAt,
-    lastRecoveryAt: state2.lastRecoveryAt,
-    reason: state2.reason
-  };
-  if (isDatabaseAvailable()) {
-    await query(
-      `INSERT INTO public.failover_state (id, active_provider, provider_epoch, lease_until, last_failover_at, last_recovery_at, reason, updated_at)
-       VALUES ('primary_lease', $1, $2, $3, $4, $5, $6, NOW())
-       ON CONFLICT (id) DO UPDATE SET
-         active_provider = EXCLUDED.active_provider,
-         provider_epoch = EXCLUDED.provider_epoch,
-         lease_until = EXCLUDED.lease_until,
-         last_failover_at = EXCLUDED.last_failover_at,
-         last_recovery_at = EXCLUDED.last_recovery_at,
-         reason = EXCLUDED.reason,
-         updated_at = NOW()`,
-      [
-        state2.activeProvider,
-        state2.providerEpoch,
-        state2.leaseUntil ? new Date(state2.leaseUntil).toISOString() : null,
-        state2.lastFailoverAt,
-        state2.lastRecoveryAt,
-        state2.reason
-      ]
-    ).catch(() => {
-    });
-  }
-  await writeFailoverLeaseToSecondary(leaseSnapshot).catch(() => {
-  });
-}
-function assertAuthoritativeWriteEpoch(expectedEpoch, targetProvider) {
-  if (state2.activeProvider === "degraded_readonly") {
-    return {
-      allowed: false,
-      reason: "Both primary and secondary databases are currently unavailable. Financial write rejected to protect data integrity."
-    };
-  }
-  if (expectedEpoch !== state2.providerEpoch) {
-    return {
-      allowed: false,
-      reason: `Stale writer fencing rejection: writer epoch ${expectedEpoch} !== active epoch ${state2.providerEpoch}.`
-    };
-  }
-  if (targetProvider !== state2.activeProvider) {
-    return {
-      allowed: false,
-      reason: `Split-brain protection: ${targetProvider} is not the active primary (${state2.activeProvider}).`
-    };
-  }
-  return { allowed: true };
-}
-async function applyEventBackToSupabase(ev) {
-  if (simulatedPrimaryWriteError) {
-    return { ok: false, error: simulatedPrimaryWriteError };
-  }
-  if (!ALLOWED_RECONCILE_TABLES.has(ev.collection)) {
-    return { ok: true };
-  }
-  const cleanPayload = {};
-  for (const [k, v] of Object.entries(ev.payload || {})) {
-    if (!k.startsWith("_")) {
-      cleanPayload[k] = v;
-    }
-  }
-  if (!cleanPayload.id && ev.collection !== "app_settings") {
-    cleanPayload.id = ev.recordId;
-  }
-  if (isDatabaseAvailable() && ev.collection === "transactions") {
-    try {
-      if (ev.operation === "delete") {
-        await query(
-          `UPDATE public.transactions
-           SET is_deleted = TRUE, deleted_at = COALESCE($2::timestamptz, NOW()), updated_at = NOW()
-           WHERE id = $1`,
-          [ev.recordId, cleanPayload.deleted_at || null]
-        );
-        return { ok: true };
-      }
-      await query(
-        `INSERT INTO public.transactions (
-           id, user_id, user_email, category, subcategory, transaction_type, amount, title,
-           description, person_name, transaction_date, transaction_time, notes, metadata,
-           is_deleted, deleted_at, deleted_by, created_at, updated_at
-         ) VALUES (
-           $1, $2, $3, $4, $5, $6, $7, $8,
-           $9, $10, $11, $12, $13, $14::jsonb,
-           $15, $16, $17, COALESCE($18::timestamptz, NOW()), COALESCE($19::timestamptz, NOW())
-         )
-         ON CONFLICT (id) DO UPDATE SET
-           category = EXCLUDED.category,
-           subcategory = EXCLUDED.subcategory,
-           transaction_type = EXCLUDED.transaction_type,
-           amount = EXCLUDED.amount,
-           title = EXCLUDED.title,
-           description = EXCLUDED.description,
-           person_name = EXCLUDED.person_name,
-           transaction_date = EXCLUDED.transaction_date,
-           transaction_time = EXCLUDED.transaction_time,
-           notes = EXCLUDED.notes,
-           metadata = EXCLUDED.metadata,
-           is_deleted = EXCLUDED.is_deleted,
-           deleted_at = EXCLUDED.deleted_at,
-           deleted_by = EXCLUDED.deleted_by,
-           updated_at = GREATEST(public.transactions.updated_at, EXCLUDED.updated_at)`,
-        [
-          cleanPayload.id,
-          cleanPayload.user_id,
-          cleanPayload.user_email || null,
-          cleanPayload.category || "other",
-          cleanPayload.subcategory || "General",
-          cleanPayload.transaction_type || "expense",
-          Number(cleanPayload.amount || 0),
-          cleanPayload.title || "Synced Transaction",
-          cleanPayload.description || null,
-          cleanPayload.person_name || null,
-          cleanPayload.transaction_date || (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
-          cleanPayload.transaction_time || "00:00",
-          cleanPayload.notes || null,
-          JSON.stringify(cleanPayload.metadata || {}),
-          Boolean(cleanPayload.is_deleted),
-          cleanPayload.deleted_at || null,
-          cleanPayload.deleted_by || null,
-          cleanPayload.created_at || null,
-          cleanPayload.updated_at || null
-        ]
-      );
-      return { ok: true };
-    } catch (err) {
-      return { ok: false, error: err?.message || "PG reconciliation failed" };
-    }
-  }
-  if (ev.operation === "delete") {
-    const patchRes = await sbRestRequest(
-      `${encodeURIComponent(ev.collection)}?id=eq.${encodeURIComponent(ev.recordId)}`,
-      {
-        method: "PATCH",
-        body: { is_deleted: true, deleted_at: cleanPayload.deleted_at || (/* @__PURE__ */ new Date()).toISOString(), updated_at: (/* @__PURE__ */ new Date()).toISOString() }
-      }
-    );
-    if (patchRes.ok || patchRes.status === 404) return { ok: true };
-    return { ok: false, error: patchRes.error || `REST delete HTTP ${patchRes.status}` };
-  }
-  const upsertRes = await sbRestRequest(encodeURIComponent(ev.collection), {
-    method: "POST",
-    prefer: "resolution=merge-duplicates,return=minimal",
-    body: cleanPayload
-  });
-  if (upsertRes.ok) return { ok: true };
-  return { ok: false, error: upsertRes.error || `Supabase REST reconcile HTTP ${upsertRes.status}` };
-}
-async function evaluateFailoverTransition(params) {
-  const primaryHealthy = params.supabaseDbHealthy && params.supabasePostgrestHealthy;
-  if (primaryHealthy) {
-    state2.consecutivePrimaryFailures = 0;
-    if (state2.activeProvider !== "supabase") {
-      state2.consecutivePrimaryRecoveries += 1;
-      if (state2.consecutivePrimaryRecoveries >= RECOVERY_THRESHOLD) {
-        const prev = state2.activeProvider;
-        const downtimeMs = state2.lastFailoverAt ? Math.max(0, Date.now() - Date.parse(state2.lastFailoverAt)) : null;
-        await processOutboxQueue(50, { allowPrimaryReconcile: true }).catch(() => {
-        });
-        state2.activeProvider = "supabase";
-        state2.providerEpoch += 1;
-        state2.leaseUntil = null;
-        state2.lastRecoveryAt = (/* @__PURE__ */ new Date()).toISOString();
-        state2.reason = "Supabase DB & PostgREST verified healthy; primary restored after outbox reconciliation.";
-        state2.consecutivePrimaryRecoveries = 0;
-        failoverHistory.unshift({
-          timestamp: state2.lastRecoveryAt,
-          fromProvider: prev,
-          toProvider: "supabase",
-          epoch: state2.providerEpoch,
-          reason: state2.reason,
-          downtimeMs
-        });
-        if (failoverHistory.length > 50) failoverHistory.length = 50;
-        await persistFailoverLease().catch(() => {
-        });
-        if (registeredAlertHook) {
-          await registeredAlertHook({
-            serviceKey: "database_failover",
-            serviceLabel: "Database Recovery Completed (Supabase Primary Restored)",
-            transition: "recovery",
-            errorDetails: null,
-            severity: "high",
-            downtimeMs,
-            recommendedAction: "Review reconciliation logs in Admin \u2192 Database & Service Health to confirm zero pending sync items."
-          }).catch(() => {
-          });
-        }
-        return { transitioned: true, from: prev, to: "supabase", state: getFailoverState() };
-      }
-    }
-    return { transitioned: false, state: getFailoverState() };
-  }
-  state2.consecutivePrimaryRecoveries = 0;
-  state2.consecutivePrimaryFailures += 1;
-  if (state2.consecutivePrimaryFailures >= FAILURE_THRESHOLD) {
-    const nextProvider = params.firebaseHealthy ? "firebase" : "degraded_readonly";
-    if (state2.activeProvider !== nextProvider) {
-      const prev = state2.activeProvider;
-      state2.activeProvider = nextProvider;
-      state2.providerEpoch += 1;
-      state2.leaseUntil = Date.now() + LEASE_DURATION_MS;
-      state2.lastFailoverAt = (/* @__PURE__ */ new Date()).toISOString();
-      state2.reason = !params.supabaseDbHealthy ? "Supabase Database unreachable (sustained >= 3 probes)" : "Supabase PostgREST unhealthy / timing out (sustained >= 3 probes)";
-      if (nextProvider === "degraded_readonly") {
-        state2.reason += "; Firebase secondary also unavailable \u2014 financial writes locked.";
-      }
-      failoverHistory.unshift({
-        timestamp: state2.lastFailoverAt,
-        fromProvider: prev,
-        toProvider: nextProvider,
-        epoch: state2.providerEpoch,
-        reason: state2.reason
-      });
-      if (failoverHistory.length > 50) failoverHistory.length = 50;
-      await persistFailoverLease().catch(() => {
-      });
-      if (registeredAlertHook) {
-        await registeredAlertHook({
-          serviceKey: "database_failover",
-          serviceLabel: nextProvider === "firebase" ? "Database Failover Activated (Switched to Firebase Secondary)" : "Critical Dual-Database Outage (Degraded Read-Only Mode)",
-          transition: "failure",
-          errorDetails: state2.reason,
-          severity: "critical",
-          recommendedAction: nextProvider === "firebase" ? "Inspect Supabase PostgREST/DB health in Supabase Dashboard (check RAM/connections on Nano compute) while Firebase serves controlled failover." : "Both Supabase and Firebase are unreachable. Writes are blocked to protect financial integrity. Restore primary or secondary database immediately."
-        }).catch(() => {
-        });
-      }
-      return { transitioned: true, from: prev, to: nextProvider, state: getFailoverState() };
-    }
-  }
-  return { transitioned: false, state: getFailoverState() };
-}
-async function enqueueOutboxEvent(params) {
-  const existing = outboxQueue.get(params.idempotencyKey);
-  if (existing) {
-    return existing;
-  }
-  const resolvedSource = params.sourceDb || (state2.activeProvider === "firebase" ? "firebase" : "supabase");
-  const resolvedTarget = params.targetDb || (resolvedSource === "firebase" ? "supabase" : "firebase");
-  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-  const ev = {
-    id: crypto17.randomUUID(),
-    idempotencyKey: params.idempotencyKey,
-    collection: params.collection,
-    recordId: params.recordId,
-    operation: params.operation,
-    payload: params.payload,
-    syncVersion: params.syncVersion || Date.now(),
-    sourceDb: resolvedSource,
-    targetDb: resolvedTarget,
-    providerEpoch: state2.providerEpoch,
-    status: "pending",
-    attempts: 0,
-    maxAttempts: MAX_RETRY_ATTEMPTS,
-    lastError: null,
-    nextRetryAt: Date.now(),
-    syncedAt: null,
-    createdAt: nowIso
-  };
-  outboxQueue.set(ev.idempotencyKey, ev);
-  pruneOutboxIfBounded();
-  if (isDatabaseAvailable() && resolvedSource === "supabase") {
-    await query(
-      `INSERT INTO public.sync_outbox (id, idempotency_key, collection_name, record_id, operation, payload, sync_version, source_db, status)
-       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, 'pending')
-       ON CONFLICT (idempotency_key) DO NOTHING`,
-      [
-        ev.id,
-        ev.idempotencyKey,
-        ev.collection,
-        ev.recordId,
-        ev.operation,
-        JSON.stringify(ev.payload),
-        ev.syncVersion,
-        ev.sourceDb
-      ]
-    ).catch(() => {
-    });
-  }
-  return ev;
-}
-async function processOutboxQueue(batchLimit = 20, options) {
-  const now = Date.now();
-  const allowPrimary = options?.allowPrimaryReconcile ?? state2.activeProvider === "supabase";
-  const due = Array.from(outboxQueue.values()).filter((ev) => {
-    if (ev.status === "synced") return false;
-    if (ev.attempts >= ev.maxAttempts && !options?.forceImmediate) return false;
-    if (!options?.forceImmediate && ev.nextRetryAt > now) return false;
-    if (ev.targetDb === "supabase" && !allowPrimary) return false;
-    return true;
-  }).sort((a, b) => {
-    if (a.status === b.status) return a.createdAt.localeCompare(b.createdAt);
-    return a.status === "pending" ? -1 : 1;
-  }).slice(0, batchLimit);
-  let synced = 0;
-  let failed = 0;
-  let reconciledToPrimary = 0;
-  let reconciledToSecondary = 0;
-  await mapWithConcurrency(due, 4, async (ev) => {
-    ev.attempts += 1;
-    let ok = false;
-    let errMsg;
-    if (ev.targetDb === "supabase") {
-      const res = await applyEventBackToSupabase(ev);
-      ok = res.ok;
-      errMsg = res.error;
-      if (ok) reconciledToPrimary += 1;
-    } else {
-      const envelope = {
-        id: ev.recordId,
-        collection: ev.collection,
-        data: ev.payload,
-        sync_version: ev.syncVersion,
-        source_db: ev.sourceDb,
-        idempotency_key: ev.idempotencyKey,
-        updated_at: (/* @__PURE__ */ new Date()).toISOString(),
-        deleted_at: ev.operation === "delete" ? (/* @__PURE__ */ new Date()).toISOString() : null
-      };
-      const res = await upsertSecondaryRecord(envelope);
-      ok = res.ok;
-      errMsg = res.error;
-      if (ok) reconciledToSecondary += 1;
-    }
-    if (ok) {
-      ev.status = "synced";
-      ev.lastError = null;
-      ev.syncedAt = (/* @__PURE__ */ new Date()).toISOString();
-      synced += 1;
-    } else {
-      ev.status = "failed";
-      ev.lastError = errMsg || "Sync error";
-      const backoffMs = Math.min(3e5, 1e3 * Math.pow(2, Math.min(ev.attempts, 8)));
-      const jitterMs = Math.floor(Math.random() * 500);
-      ev.nextRetryAt = Date.now() + backoffMs + jitterMs;
-      failed += 1;
-    }
-    if (isDatabaseAvailable()) {
-      await query(
-        `UPDATE public.sync_outbox
-         SET status = $2, attempts = $3, last_error = $4, synced_at = $5, updated_at = NOW()
-         WHERE idempotency_key = $1`,
-        [ev.idempotencyKey, ev.status, ev.attempts, ev.lastError, ev.syncedAt]
-      ).catch(() => {
-      });
-    }
-  });
-  const totalFailed = Array.from(outboxQueue.values()).filter((e2) => e2.status === "failed").length;
-  if (totalFailed >= 3 && registeredAlertHook) {
-    await registeredAlertHook({
-      serviceKey: "sync_engine",
-      serviceLabel: "Data Synchronization Threshold Exceeded",
-      transition: "failure",
-      errorDetails: `${totalFailed} outbox synchronization event(s) failed replication.`,
-      severity: "high",
-      recommendedAction: "Open Admin \u2192 Database & Service Health to inspect failed outbox items and trigger Retry Failed Syncs or Manual Reconciliation."
-    }).catch(() => {
-    });
-  }
-  return { processed: due.length, synced, failed, reconciledToPrimary, reconciledToSecondary };
-}
-function getOutboxSummary() {
-  const all = Array.from(outboxQueue.values());
-  return {
-    total: all.length,
-    pending: all.filter((e2) => e2.status === "pending").length,
-    synced: all.filter((e2) => e2.status === "synced").length,
-    failed: all.filter((e2) => e2.status === "failed").length,
-    conflicts: all.filter((e2) => e2.status === "conflict").length,
-    recentEvents: all.slice(-30).reverse().map((e2) => ({
-      id: e2.id,
-      idempotencyKey: e2.idempotencyKey,
-      collection: e2.collection,
-      recordId: e2.recordId,
-      operation: e2.operation,
-      sourceDb: e2.sourceDb,
-      targetDb: e2.targetDb,
-      syncVersion: e2.syncVersion,
-      status: e2.status,
-      attempts: e2.attempts,
-      lastError: e2.lastError,
-      syncedAt: e2.syncedAt,
-      createdAt: e2.createdAt
-    })),
-    recentFailed: all.filter((e2) => e2.status === "failed").slice(0, 20).map((e2) => ({
-      id: e2.id,
-      idempotencyKey: e2.idempotencyKey,
-      collection: e2.collection,
-      recordId: e2.recordId,
-      sourceDb: e2.sourceDb,
-      targetDb: e2.targetDb,
-      attempts: e2.attempts,
-      lastError: e2.lastError,
-      createdAt: e2.createdAt
-    })),
-    mirrorStats: getLocalMirrorStats()
-  };
-}
-async function retryFailedOutboxEvents() {
-  for (const ev of outboxQueue.values()) {
-    if (ev.status === "failed") {
-      ev.nextRetryAt = Date.now();
-      if (ev.attempts >= ev.maxAttempts) {
-        ev.attempts = ev.maxAttempts - 1;
-      }
-    }
-  }
-  const res = await processOutboxQueue(50, { forceImmediate: true });
-  return { retried: res.processed, synced: res.synced, failed: res.failed };
-}
-async function fetchPrimaryCollectionSnapshot(collection) {
-  if (isDatabaseAvailable()) {
-    const safeTables = new Set(SYNCED_BUSINESS_COLLECTIONS);
-    if (safeTables.has(collection)) {
-      try {
-        const res = await query(`SELECT * FROM public.${collection} LIMIT 500`);
-        if (Array.isArray(res.rows)) return res.rows;
-      } catch {
-      }
-    }
-  }
-  const restRes = await sbRestRequest(`${encodeURIComponent(collection)}?select=*&limit=500`, {
-    timeoutMs: 5e3
-  });
-  if (restRes.ok && Array.isArray(restRes.data)) {
-    return restRes.data;
-  }
-  return [];
-}
-function resolveBackupDir() {
-  if (process.env.VERCEL) return null;
-  const candidates = [
-    path9.resolve(process.cwd(), ".data", "backups"),
-    path9.resolve(os6.tmpdir(), "mymoney-backups")
-  ];
-  for (const dir of candidates) {
-    try {
-      if (!fs10.existsSync(dir)) fs10.mkdirSync(dir, { recursive: true });
-      fs10.accessSync(dir, fs10.constants.W_OK);
-      return dir;
-    } catch {
-    }
-  }
-  return null;
-}
-async function createLogicalBackupAndVerifyRestore(actor = "system", backupType = "logical_snapshot") {
-  const collections = [...SYNCED_BUSINESS_COLLECTIONS];
-  const snapshotData = {};
-  const recordCounts = {};
-  let totalRecords = 0;
-  for (const col of collections) {
-    const [primaryRows, secondaryDocs] = await Promise.all([
-      fetchPrimaryCollectionSnapshot(col).catch(() => []),
-      listSecondaryCollection(col, void 0, true).catch(() => [])
-    ]);
-    const mergedById = /* @__PURE__ */ new Map();
-    for (const row of primaryRows) {
-      const id2 = String(row?.id || row?.key || "");
-      if (id2) mergedById.set(id2, { id: id2, source: "supabase", data: row });
-    }
-    for (const doc of secondaryDocs) {
-      if (doc?.id && !mergedById.has(doc.id)) {
-        mergedById.set(doc.id, { id: doc.id, source: doc.source_db, sync_version: doc.sync_version, data: doc.data });
-      }
-    }
-    const list = Array.from(mergedById.values());
-    snapshotData[col] = list;
-    recordCounts[col] = list.length;
-    totalRecords += list.length;
-  }
-  const expectedTxNet = (snapshotData.transactions || []).reduce((acc, item) => {
-    const d = item?.data || {};
-    if (d.is_deleted) return acc;
-    const amt = Number(d.amount || 0);
-    return acc + (d.transaction_type === "income" ? amt : -amt);
-  }, 0);
-  const id = `bk_${Date.now()}`;
-  const serialized = JSON.stringify({
-    backupId: id,
-    createdAt: (/* @__PURE__ */ new Date()).toISOString(),
-    createdBy: actor,
-    collections: snapshotData
-  });
-  const byteSize = Buffer.byteLength(serialized, "utf8");
-  const checksumSha256 = crypto17.createHash("sha256").update(serialized).digest("hex");
-  let storageLocation = "memory://logical-verified-snapshot";
-  const backupDir = resolveBackupDir();
-  if (backupDir) {
-    try {
-      const filePath = path9.resolve(backupDir, `${id}.json`);
-      if (filePath.startsWith(backupDir + path9.sep)) {
-        fs10.writeFileSync(filePath, serialized, { encoding: "utf8", mode: 384 });
-        storageLocation = `.data/backups/${id}.json`;
-        const files = fs10.readdirSync(backupDir).filter((f3) => f3.startsWith("bk_") && f3.endsWith(".json")).sort().reverse();
-        for (const stale of files.slice(10)) {
-          fs10.unlinkSync(path9.resolve(backupDir, stale));
-        }
-      }
-    } catch {
-    }
-  }
-  let rawForRestore = serialized;
-  if (backupDir && storageLocation.endsWith(`${id}.json`)) {
-    try {
-      rawForRestore = fs10.readFileSync(path9.resolve(backupDir, `${id}.json`), "utf8");
-    } catch {
-    }
-  }
-  const reChecksum = crypto17.createHash("sha256").update(rawForRestore).digest("hex");
-  const reparsed = JSON.parse(rawForRestore);
-  const restoredCols = reparsed?.collections || {};
-  const countsMatch = collections.every(
-    (c) => Array.isArray(restoredCols[c]) && restoredCols[c].length === recordCounts[c]
-  );
-  const restoredTxNet = (restoredCols.transactions || []).reduce((acc, item) => {
-    const d = item?.data || {};
-    if (d.is_deleted) return acc;
-    const amt = Number(d.amount || 0);
-    return acc + (d.transaction_type === "income" ? amt : -amt);
-  }, 0);
-  const balanceVerified = Math.abs(restoredTxNet - expectedTxNet) < 1e-3;
-  const restoreVerified = reChecksum === checksumSha256 && countsMatch && balanceVerified;
-  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-  const record = {
-    id,
-    backupType,
-    checksumSha256,
-    recordCounts,
-    totalRecords,
-    byteSize,
-    storageLocation,
-    restoreVerified,
-    balanceVerified,
-    restoreVerifiedAt: restoreVerified ? nowIso : null,
-    status: restoreVerified ? "verified" : "failed_verification",
-    createdBy: actor,
-    createdAt: nowIso
-  };
-  backupSnapshots.unshift(record);
-  if (backupSnapshots.length > 30) backupSnapshots.length = 30;
-  if (isDatabaseAvailable()) {
-    await query(
-      `INSERT INTO public.backup_snapshots (id, backup_type, checksum_sha256, record_counts, restore_verified, restore_verified_at, status, created_by)
-       VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8)
-       ON CONFLICT (id) DO NOTHING`,
-      [
-        record.id,
-        record.backupType,
-        record.checksumSha256,
-        JSON.stringify(record.recordCounts),
-        record.restoreVerified,
-        record.restoreVerifiedAt,
-        record.status,
-        record.createdBy
-      ]
-    ).catch(() => {
-    });
-  }
-  return record;
-}
-function getBackupSnapshots() {
-  return backupSnapshots.slice(0, 20);
-}
-async function runDualDbReconciliation() {
-  const fb = await checkFirebaseHealth();
-  const outboxRes = await processOutboxQueue(100, {
-    allowPrimaryReconcile: state2.activeProvider === "supabase",
-    forceImmediate: true
-  });
-  const auditCollections = ["app_users", "transactions", "udhar_transactions", "udhar_contacts", "user_connections", "user_notifications"];
-  let missingInSecondary = 0;
-  let missingInPrimary = 0;
-  let conflictsDetected = 0;
-  const notes = [];
-  for (const col of auditCollections) {
-    const [primaryRows, secondaryDocs] = await Promise.all([
-      fetchPrimaryCollectionSnapshot(col).catch(() => []),
-      listSecondaryCollection(col, void 0, true).catch(() => [])
-    ]);
-    const primaryMap = /* @__PURE__ */ new Map();
-    for (const r2 of primaryRows) {
-      const id = String(r2?.id || "");
-      if (id) primaryMap.set(id, r2);
-    }
-    const secondaryMap = /* @__PURE__ */ new Map();
-    for (const d of secondaryDocs) {
-      if (d?.id) secondaryMap.set(d.id, d);
-    }
-    for (const [id, row] of primaryMap.entries()) {
-      const sec = secondaryMap.get(id);
-      if (!sec) {
-        missingInSecondary += 1;
-        await enqueueOutboxEvent({
-          idempotencyKey: `reconcile_p2s_${col}_${id}_${row.updated_at || "v1"}`,
-          collection: col,
-          recordId: id,
-          operation: row.is_deleted ? "delete" : "upsert",
-          payload: row,
-          syncVersion: row.updated_at ? Date.parse(row.updated_at) || Date.now() : Date.now(),
-          sourceDb: "supabase",
-          targetDb: "firebase"
-        });
-      } else if (col === "transactions" && Math.abs(Number(row.amount || 0) - Number(sec.data?.amount || 0)) > 1e-3) {
-        conflictsDetected += 1;
-        notes.push(`Amount drift detected on ${col}/${id}: primary=${row.amount}, secondary=${sec.data?.amount}`);
-      }
-    }
-    for (const [id, sec] of secondaryMap.entries()) {
-      if (!primaryMap.has(id) && sec.source_db === "firebase" && !sec.deleted_at) {
-        missingInPrimary += 1;
-        await enqueueOutboxEvent({
-          idempotencyKey: `reconcile_s2p_${col}_${id}_v${sec.sync_version}`,
-          collection: col,
-          recordId: id,
-          operation: "upsert",
-          payload: sec.data,
-          syncVersion: sec.sync_version,
-          sourceDb: "firebase",
-          targetDb: "supabase"
-        });
-      }
-    }
-  }
-  const backfillRes = await processOutboxQueue(100, {
-    allowPrimaryReconcile: state2.activeProvider === "supabase",
-    forceImmediate: true
-  });
-  const report = {
-    timestamp: (/* @__PURE__ */ new Date()).toISOString(),
-    checkedCollections: auditCollections.length,
-    outboxProcessed: outboxRes.processed + backfillRes.processed,
-    outboxSynced: outboxRes.synced + backfillRes.synced,
-    reconciledToPrimary: outboxRes.reconciledToPrimary + backfillRes.reconciledToPrimary,
-    reconciledToSecondary: outboxRes.reconciledToSecondary + backfillRes.reconciledToSecondary,
-    missingInSecondary,
-    missingInPrimary,
-    conflictsDetected,
-    firebaseStatus: fb.status,
-    notes
-  };
-  reconciliationHistory.unshift(report);
-  if (reconciliationHistory.length > 30) reconciliationHistory.length = 30;
-  if (conflictsDetected > 0 && registeredAlertHook) {
-    await registeredAlertHook({
-      serviceKey: "reconciliation_conflicts",
-      serviceLabel: "Data Reconciliation Required",
-      transition: "failure",
-      errorDetails: `${conflictsDetected} record conflict(s) detected between Supabase and Firebase.`,
-      severity: "high",
-      recommendedAction: "Review conflict notes in Admin \u2192 Database & Service Health and reconcile affected records."
-    }).catch(() => {
-    });
-  }
-  return report;
-}
-var FAILURE_THRESHOLD, RECOVERY_THRESHOLD, LEASE_DURATION_MS, MAX_OUTBOX_ENTRIES, MAX_RETRY_ATTEMPTS, state2, outboxQueue, failoverHistory, reconciliationHistory, backupSnapshots, simulatedPrimaryWriteError, registeredAlertHook, ALLOWED_RECONCILE_TABLES;
-var init_dbFailover = __esm({
-  "server/dbFailover.ts"() {
-    init_db();
-    init_supabaseRestFallback();
-    init_firebaseDb();
-    init_cache();
-    FAILURE_THRESHOLD = 3;
-    RECOVERY_THRESHOLD = 2;
-    LEASE_DURATION_MS = 6e4;
-    MAX_OUTBOX_ENTRIES = 2e3;
-    MAX_RETRY_ATTEMPTS = 10;
-    state2 = {
-      activeProvider: "supabase",
-      providerEpoch: 1,
-      leaseUntil: null,
-      lastFailoverAt: null,
-      lastRecoveryAt: null,
-      reason: "Normal primary operation",
-      consecutivePrimaryFailures: 0,
-      consecutivePrimaryRecoveries: 0
-    };
-    outboxQueue = /* @__PURE__ */ new Map();
-    failoverHistory = [];
-    reconciliationHistory = [];
-    backupSnapshots = [];
-    simulatedPrimaryWriteError = null;
-    registeredAlertHook = null;
-    ALLOWED_RECONCILE_TABLES = /* @__PURE__ */ new Set([
-      "transactions",
-      "udhar_transactions",
-      "udhar_repayments",
-      "udhar_contacts",
-      "user_connections",
-      "user_notifications",
-      "sections",
-      "app_settings"
-    ]);
   }
 });
 
@@ -37995,16 +35151,2493 @@ var init_svgSanitizer = __esm({
   }
 });
 
+// server/firebaseDb.ts
+import crypto16 from "crypto";
+import fs8 from "fs";
+import path7 from "path";
+function loadLocalMirrorOnce() {
+  if (mirrorLoaded) return;
+  mirrorLoaded = true;
+  try {
+    if (fs8.existsSync(MIRROR_FILE)) {
+      const raw = JSON.parse(fs8.readFileSync(MIRROR_FILE, "utf8"));
+      if (raw && typeof raw === "object") {
+        for (const [col, docs] of Object.entries(raw)) {
+          const map2 = /* @__PURE__ */ new Map();
+          for (const [id, env2] of Object.entries(docs)) {
+            map2.set(id, env2);
+          }
+          localMirrorStore.set(col, map2);
+        }
+      }
+    }
+  } catch {
+  }
+}
+function persistLocalMirrorBestEffort() {
+  if (process.env.VERCEL) return;
+  try {
+    const out = {};
+    for (const [col, map2] of localMirrorStore.entries()) {
+      out[col] = Object.fromEntries(map2.entries());
+    }
+    fs8.writeFileSync(MIRROR_FILE, JSON.stringify(out), "utf8");
+  } catch {
+  }
+}
+function getFirebaseServiceAccount() {
+  const rawJson = (process.env.FIREBASE_SERVICE_ACCOUNT_JSON || "").trim();
+  if (rawJson) {
+    try {
+      const parsed = JSON.parse(rawJson);
+      if (parsed.project_id && parsed.client_email && parsed.private_key) {
+        return {
+          projectId: String(parsed.project_id).trim(),
+          clientEmail: String(parsed.client_email).trim(),
+          privateKey: String(parsed.private_key).replace(/\\n/g, "\n")
+        };
+      }
+    } catch {
+    }
+  }
+  const projectId = (process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID || "").trim();
+  const clientEmail = (process.env.FIREBASE_CLIENT_EMAIL || "").trim();
+  const privateKey = (process.env.FIREBASE_PRIVATE_KEY || "").replace(/\\n/g, "\n").trim();
+  if (projectId && clientEmail && privateKey) {
+    return { projectId, clientEmail, privateKey };
+  }
+  return null;
+}
+function isFirebaseDbConfigured() {
+  return Boolean(getFirebaseServiceAccount());
+}
+async function getGoogleOAuthToken(sa, scope = "https://www.googleapis.com/auth/datastore") {
+  if (scope === "https://www.googleapis.com/auth/datastore" && cachedAccessToken && Date.now() < cachedAccessToken.expiresAt - 6e4) {
+    return cachedAccessToken.token;
+  }
+  const now = Math.floor(Date.now() / 1e3);
+  const header = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT" })).toString("base64url");
+  const claim = Buffer.from(
+    JSON.stringify({
+      iss: sa.clientEmail,
+      scope,
+      aud: "https://oauth2.googleapis.com/token",
+      exp: now + 3600,
+      iat: now
+    })
+  ).toString("base64url");
+  const signer = crypto16.createSign("RSA-SHA256");
+  signer.update(`${header}.${claim}`);
+  const signature = signer.sign(sa.privateKey, "base64url");
+  const assertion = `${header}.${claim}.${signature}`;
+  const res = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: `grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=${encodeURIComponent(assertion)}`,
+    signal: AbortSignal.timeout(6e3)
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`Firebase OAuth2 token failed (${res.status}): ${text.slice(0, 120)}`);
+  }
+  const json2 = await res.json();
+  if (scope === "https://www.googleapis.com/auth/datastore") {
+    cachedAccessToken = {
+      token: json2.access_token,
+      expiresAt: Date.now() + (Number(json2.expires_in) || 3600) * 1e3
+    };
+  }
+  return json2.access_token;
+}
+function toFirestoreValue(val) {
+  if (val === null || val === void 0) return { nullValue: null };
+  if (typeof val === "boolean") return { booleanValue: val };
+  if (typeof val === "number") {
+    if (!Number.isFinite(val)) return { nullValue: null };
+    return Number.isInteger(val) ? { integerValue: String(val) } : { doubleValue: val };
+  }
+  if (typeof val === "string") return { stringValue: val };
+  if (Array.isArray(val)) {
+    return { arrayValue: { values: val.map(toFirestoreValue) } };
+  }
+  if (typeof val === "object") {
+    const fields = {};
+    for (const [k, v] of Object.entries(val)) {
+      if (v !== void 0) fields[k] = toFirestoreValue(v);
+    }
+    return { mapValue: { fields } };
+  }
+  return { stringValue: String(val) };
+}
+function fromFirestoreValue(v) {
+  if (!v || typeof v !== "object") return null;
+  if ("nullValue" in v) return null;
+  if ("booleanValue" in v) return Boolean(v.booleanValue);
+  if ("integerValue" in v) return Number(v.integerValue);
+  if ("doubleValue" in v) return Number(v.doubleValue);
+  if ("stringValue" in v) return String(v.stringValue);
+  if ("timestampValue" in v) return String(v.timestampValue);
+  if ("arrayValue" in v) {
+    return Array.isArray(v.arrayValue?.values) ? v.arrayValue.values.map(fromFirestoreValue) : [];
+  }
+  if ("mapValue" in v) {
+    const out = {};
+    for (const [k, fv] of Object.entries(v.mapValue?.fields || {})) {
+      out[k] = fromFirestoreValue(fv);
+    }
+    return out;
+  }
+  return null;
+}
+function parseFirestoreDocument(collection, doc) {
+  const id = String(doc.name || "").split("/").pop() || "";
+  const dataObj = {};
+  for (const [k, v] of Object.entries(doc.fields || {})) {
+    dataObj[k] = fromFirestoreValue(v);
+  }
+  return {
+    id,
+    collection,
+    data: dataObj,
+    sync_version: Number(dataObj._sync_version || 1),
+    source_db: dataObj._source_db === "firebase" ? "firebase" : "supabase",
+    idempotency_key: String(dataObj._idempotency_key || id),
+    updated_at: String(dataObj._updated_at || doc.updateTime || (/* @__PURE__ */ new Date()).toISOString()),
+    created_at: String(dataObj._created_at || doc.createTime || dataObj.created_at || (/* @__PURE__ */ new Date()).toISOString()),
+    deleted_at: dataObj._deleted_at || null
+  };
+}
+async function checkFirebaseHealth() {
+  const t0 = Date.now();
+  const sa = getFirebaseServiceAccount();
+  if (!sa) {
+    return {
+      status: "unknown",
+      configured: false,
+      responseTimeMs: Date.now() - t0,
+      message: "Firebase Service Account credentials not configured (FIREBASE_SERVICE_ACCOUNT_JSON or FIREBASE_PROJECT_ID + FIREBASE_CLIENT_EMAIL + FIREBASE_PRIVATE_KEY required; local mirror staging active)."
+    };
+  }
+  try {
+    const token = await getGoogleOAuthToken(sa);
+    const res = await fetch(
+      `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(sa.projectId)}/databases/(default)/documents/failover_state/primary_lease`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(5e3)
+      }
+    );
+    const ms = Date.now() - t0;
+    if (res.ok || res.status === 404) {
+      return { status: "healthy", configured: true, responseTimeMs: ms, message: `Cloud Firestore reachable (project: ${sa.projectId})` };
+    }
+    const errText = await res.text().catch(() => "");
+    return {
+      status: res.status >= 500 ? "unhealthy" : "degraded",
+      configured: true,
+      responseTimeMs: ms,
+      message: `Firestore HTTP ${res.status}${errText ? `: ${errText.slice(0, 100)}` : ""}`
+    };
+  } catch (err) {
+    return {
+      status: "unhealthy",
+      configured: true,
+      responseTimeMs: Date.now() - t0,
+      message: err?.message || "Firestore connection failed"
+    };
+  }
+}
+async function checkFirebaseAuthHealth() {
+  const t0 = Date.now();
+  const projectId = (process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID || "").trim();
+  const webApiKey = (process.env.VITE_FIREBASE_API_KEY || "").trim();
+  if (!projectId) {
+    return {
+      status: "unknown",
+      configured: false,
+      responseTimeMs: Date.now() - t0,
+      message: "Firebase Auth project ID not configured (FIREBASE_PROJECT_ID / VITE_FIREBASE_PROJECT_ID)."
+    };
+  }
+  try {
+    const res = await fetch(
+      "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com",
+      { signal: AbortSignal.timeout(4500) }
+    );
+    const ms = Date.now() - t0;
+    if (!res.ok) {
+      return {
+        status: res.status >= 500 ? "unhealthy" : "degraded",
+        configured: true,
+        responseTimeMs: ms,
+        message: `Firebase SecureToken certs HTTP ${res.status}`
+      };
+    }
+    return {
+      status: webApiKey ? "healthy" : "degraded",
+      configured: true,
+      responseTimeMs: ms,
+      message: webApiKey ? `Firebase Auth token verification ready (project: ${projectId})` : `Server token verification ready (project: ${projectId}); VITE_FIREBASE_API_KEY unset for browser popup`
+    };
+  } catch (err) {
+    return {
+      status: "unhealthy",
+      configured: true,
+      responseTimeMs: Date.now() - t0,
+      message: err?.message || "Firebase Auth verification endpoint unreachable"
+    };
+  }
+}
+async function checkFirebaseStorageHealth() {
+  const t0 = Date.now();
+  const sa = getFirebaseServiceAccount();
+  const bucket = (process.env.FIREBASE_STORAGE_BUCKET || process.env.VITE_FIREBASE_STORAGE_BUCKET || (sa?.projectId ? `${sa.projectId}.firebasestorage.app` : "")).trim();
+  if (!sa || !bucket) {
+    return {
+      status: "unknown",
+      configured: false,
+      responseTimeMs: Date.now() - t0,
+      message: "Firebase Storage bucket / service account not configured."
+    };
+  }
+  try {
+    const token = await getGoogleOAuthToken(sa, "https://www.googleapis.com/auth/devstorage.read_only");
+    const res = await fetch(
+      `https://storage.googleapis.com/storage/v1/b/${encodeURIComponent(bucket)}?fields=name,location`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(4500)
+      }
+    );
+    const ms = Date.now() - t0;
+    if (res.ok) {
+      return { status: "healthy", configured: true, responseTimeMs: ms, message: `Firebase Storage bucket reachable (${bucket})` };
+    }
+    if (res.status === 404) {
+      return { status: "unknown", configured: false, responseTimeMs: ms, message: `Firebase Storage bucket not provisioned (${bucket})` };
+    }
+    return {
+      status: res.status >= 500 ? "unhealthy" : "degraded",
+      configured: true,
+      responseTimeMs: ms,
+      message: `Firebase Storage HTTP ${res.status}`
+    };
+  } catch (err) {
+    return {
+      status: "unhealthy",
+      configured: true,
+      responseTimeMs: Date.now() - t0,
+      message: err?.message || "Firebase Storage probe failed"
+    };
+  }
+}
+async function getSecondaryRecord(collection, id) {
+  const sa = getFirebaseServiceAccount();
+  if (sa) {
+    try {
+      const token = await getGoogleOAuthToken(sa);
+      const res = await fetch(
+        `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(sa.projectId)}/databases/(default)/documents/${encodeURIComponent(collection)}/${encodeURIComponent(id)}`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: AbortSignal.timeout(5e3)
+        }
+      );
+      if (res.ok) {
+        const doc = await res.json();
+        return parseFirestoreDocument(collection, doc);
+      }
+      if (res.status === 404) return null;
+    } catch {
+    }
+  }
+  loadLocalMirrorOnce();
+  return localMirrorStore.get(collection)?.get(id) || null;
+}
+async function upsertSecondaryRecord(envelope) {
+  loadLocalMirrorOnce();
+  let colMap = localMirrorStore.get(envelope.collection);
+  if (!colMap) {
+    colMap = /* @__PURE__ */ new Map();
+    localMirrorStore.set(envelope.collection, colMap);
+  }
+  const existing = colMap.get(envelope.id);
+  if (existing && existing.sync_version > envelope.sync_version) {
+    return { ok: true, mode: getFirebaseServiceAccount() ? "firestore" : "local_mirror", skippedStale: true };
+  }
+  if (!existing || existing.sync_version <= envelope.sync_version) {
+    colMap.set(envelope.id, {
+      ...envelope,
+      created_at: existing?.created_at || envelope.created_at || envelope.updated_at
+    });
+    persistLocalMirrorBestEffort();
+  }
+  const sa = getFirebaseServiceAccount();
+  if (!sa) {
+    return { ok: true, mode: "local_mirror" };
+  }
+  try {
+    const token = await getGoogleOAuthToken(sa);
+    const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(sa.projectId)}/databases/(default)/documents/${encodeURIComponent(envelope.collection)}/${encodeURIComponent(envelope.id)}`;
+    const remoteExisting = await getSecondaryRecord(envelope.collection, envelope.id).catch(() => null);
+    if (remoteExisting && remoteExisting.sync_version > envelope.sync_version) {
+      return { ok: true, mode: "firestore", skippedStale: true };
+    }
+    const fields = {};
+    const merged = {
+      ...envelope.data,
+      _sync_version: envelope.sync_version,
+      _source_db: envelope.source_db,
+      _idempotency_key: envelope.idempotency_key,
+      _created_at: remoteExisting?.created_at || envelope.created_at || envelope.updated_at,
+      _updated_at: envelope.updated_at,
+      _deleted_at: envelope.deleted_at || null
+    };
+    for (const [k, v] of Object.entries(merged)) {
+      if (v !== void 0) fields[k] = toFirestoreValue(v);
+    }
+    const res = await fetch(docUrl, {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ fields }),
+      signal: AbortSignal.timeout(6e3)
+    });
+    if (!res.ok) {
+      const txt = await res.text().catch(() => "");
+      return { ok: false, mode: "firestore", error: `Firestore write ${res.status}: ${txt.slice(0, 140)}` };
+    }
+    return { ok: true, mode: "firestore" };
+  } catch (err) {
+    return { ok: false, mode: "firestore", error: err?.message || "Firestore write failed" };
+  }
+}
+async function listSecondaryCollection(collection, userIdFilter, includeDeleted = false) {
+  const sa = getFirebaseServiceAccount();
+  if (sa) {
+    try {
+      const token = await getGoogleOAuthToken(sa);
+      const allDocs = [];
+      let pageToken = "";
+      for (let page = 0; page < 5; page++) {
+        const qs = new URLSearchParams({ pageSize: "200" });
+        if (pageToken) qs.set("pageToken", pageToken);
+        const res = await fetch(
+          `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(sa.projectId)}/databases/(default)/documents/${encodeURIComponent(collection)}?${qs.toString()}`,
+          {
+            headers: { Authorization: `Bearer ${token}` },
+            signal: AbortSignal.timeout(6e3)
+          }
+        );
+        if (!res.ok) break;
+        const json2 = await res.json();
+        const docs = Array.isArray(json2?.documents) ? json2.documents : [];
+        for (const d of docs) {
+          allDocs.push(parseFirestoreDocument(collection, d));
+        }
+        if (!json2?.nextPageToken) break;
+        pageToken = String(json2.nextPageToken);
+      }
+      return allDocs.filter((env2) => includeDeleted || !env2.deleted_at).filter(
+        (env2) => !userIdFilter || env2.data.user_id === userIdFilter || env2.data.user_a_id === userIdFilter || env2.data.user_b_id === userIdFilter || env2.id === userIdFilter
+      );
+    } catch {
+    }
+  }
+  loadLocalMirrorOnce();
+  const map2 = localMirrorStore.get(collection);
+  if (!map2) return [];
+  return Array.from(map2.values()).filter((env2) => includeDeleted || !env2.deleted_at).filter(
+    (env2) => !userIdFilter || env2.data.user_id === userIdFilter || env2.data.user_a_id === userIdFilter || env2.data.user_b_id === userIdFilter || env2.id === userIdFilter
+  );
+}
+async function writeFailoverLeaseToSecondary(lease) {
+  await upsertSecondaryRecord({
+    id: "primary_lease",
+    collection: "failover_state",
+    data: lease,
+    sync_version: lease.providerEpoch,
+    source_db: lease.activeProvider === "firebase" ? "firebase" : "supabase",
+    idempotency_key: `lease_epoch_${lease.providerEpoch}`,
+    updated_at: (/* @__PURE__ */ new Date()).toISOString()
+  }).catch(() => {
+  });
+}
+function getLocalMirrorStats() {
+  loadLocalMirrorOnce();
+  const counts = {};
+  let total = 0;
+  for (const [col, map2] of localMirrorStore.entries()) {
+    counts[col] = map2.size;
+    total += map2.size;
+  }
+  return {
+    configured: isFirebaseDbConfigured(),
+    mode: isFirebaseDbConfigured() ? "cloud_firestore" : "local_mirror_staging",
+    totalRecords: total,
+    collections: counts
+  };
+}
+var SYNCED_BUSINESS_COLLECTIONS, cachedAccessToken, localMirrorStore, MIRROR_FILE, mirrorLoaded;
+var init_firebaseDb = __esm({
+  "server/firebaseDb.ts"() {
+    SYNCED_BUSINESS_COLLECTIONS = [
+      "app_users",
+      "transactions",
+      "sections",
+      "udhar_transactions",
+      "udhar_repayments",
+      "udhar_contacts",
+      "user_connections",
+      "user_notifications",
+      "app_settings"
+    ];
+    cachedAccessToken = null;
+    localMirrorStore = /* @__PURE__ */ new Map();
+    MIRROR_FILE = path7.resolve(process.cwd(), ".runtime-firebase-mirror.json");
+    mirrorLoaded = false;
+  }
+});
+
+// server/dbFailover.ts
+import crypto17 from "crypto";
+import fs9 from "fs";
+import os6 from "os";
+import path8 from "path";
+function registerFailoverAlertHook(hook) {
+  registeredAlertHook = hook;
+}
+function getFailoverState() {
+  return { ...state2 };
+}
+function getFailoverHistory() {
+  return failoverHistory.slice(0, 50);
+}
+function getReconciliationHistory() {
+  return reconciliationHistory.slice(0, 30);
+}
+function pruneOutboxIfBounded() {
+  if (outboxQueue.size <= MAX_OUTBOX_ENTRIES) return;
+  for (const [k, ev] of outboxQueue.entries()) {
+    if (ev.status === "synced") {
+      outboxQueue.delete(k);
+      if (outboxQueue.size <= MAX_OUTBOX_ENTRIES) break;
+    }
+  }
+}
+async function persistFailoverLease() {
+  const leaseSnapshot = {
+    activeProvider: state2.activeProvider,
+    providerEpoch: state2.providerEpoch,
+    leaseUntil: state2.leaseUntil,
+    lastFailoverAt: state2.lastFailoverAt,
+    lastRecoveryAt: state2.lastRecoveryAt,
+    reason: state2.reason
+  };
+  if (isDatabaseAvailable()) {
+    await query(
+      `INSERT INTO public.failover_state (id, active_provider, provider_epoch, lease_until, last_failover_at, last_recovery_at, reason, updated_at)
+       VALUES ('primary_lease', $1, $2, $3, $4, $5, $6, NOW())
+       ON CONFLICT (id) DO UPDATE SET
+         active_provider = EXCLUDED.active_provider,
+         provider_epoch = EXCLUDED.provider_epoch,
+         lease_until = EXCLUDED.lease_until,
+         last_failover_at = EXCLUDED.last_failover_at,
+         last_recovery_at = EXCLUDED.last_recovery_at,
+         reason = EXCLUDED.reason,
+         updated_at = NOW()`,
+      [
+        state2.activeProvider,
+        state2.providerEpoch,
+        state2.leaseUntil ? new Date(state2.leaseUntil).toISOString() : null,
+        state2.lastFailoverAt,
+        state2.lastRecoveryAt,
+        state2.reason
+      ]
+    ).catch(() => {
+    });
+  }
+  await writeFailoverLeaseToSecondary(leaseSnapshot).catch(() => {
+  });
+}
+function assertAuthoritativeWriteEpoch(expectedEpoch, targetProvider) {
+  if (state2.activeProvider === "degraded_readonly") {
+    return {
+      allowed: false,
+      reason: "Both primary and secondary databases are currently unavailable. Financial write rejected to protect data integrity."
+    };
+  }
+  if (expectedEpoch !== state2.providerEpoch) {
+    return {
+      allowed: false,
+      reason: `Stale writer fencing rejection: writer epoch ${expectedEpoch} !== active epoch ${state2.providerEpoch}.`
+    };
+  }
+  if (targetProvider !== state2.activeProvider) {
+    return {
+      allowed: false,
+      reason: `Split-brain protection: ${targetProvider} is not the active primary (${state2.activeProvider}).`
+    };
+  }
+  return { allowed: true };
+}
+async function applyEventBackToSupabase(ev) {
+  if (simulatedPrimaryWriteError) {
+    return { ok: false, error: simulatedPrimaryWriteError };
+  }
+  if (!ALLOWED_RECONCILE_TABLES.has(ev.collection)) {
+    return { ok: true };
+  }
+  const cleanPayload = {};
+  for (const [k, v] of Object.entries(ev.payload || {})) {
+    if (!k.startsWith("_")) {
+      cleanPayload[k] = v;
+    }
+  }
+  if (!cleanPayload.id && ev.collection !== "app_settings") {
+    cleanPayload.id = ev.recordId;
+  }
+  if (isDatabaseAvailable() && ev.collection === "transactions") {
+    try {
+      if (ev.operation === "delete") {
+        await query(
+          `UPDATE public.transactions
+           SET is_deleted = TRUE, deleted_at = COALESCE($2::timestamptz, NOW()), updated_at = NOW()
+           WHERE id = $1`,
+          [ev.recordId, cleanPayload.deleted_at || null]
+        );
+        return { ok: true };
+      }
+      await query(
+        `INSERT INTO public.transactions (
+           id, user_id, user_email, category, subcategory, transaction_type, amount, title,
+           description, person_name, transaction_date, transaction_time, notes, metadata,
+           is_deleted, deleted_at, deleted_by, created_at, updated_at
+         ) VALUES (
+           $1, $2, $3, $4, $5, $6, $7, $8,
+           $9, $10, $11, $12, $13, $14::jsonb,
+           $15, $16, $17, COALESCE($18::timestamptz, NOW()), COALESCE($19::timestamptz, NOW())
+         )
+         ON CONFLICT (id) DO UPDATE SET
+           category = EXCLUDED.category,
+           subcategory = EXCLUDED.subcategory,
+           transaction_type = EXCLUDED.transaction_type,
+           amount = EXCLUDED.amount,
+           title = EXCLUDED.title,
+           description = EXCLUDED.description,
+           person_name = EXCLUDED.person_name,
+           transaction_date = EXCLUDED.transaction_date,
+           transaction_time = EXCLUDED.transaction_time,
+           notes = EXCLUDED.notes,
+           metadata = EXCLUDED.metadata,
+           is_deleted = EXCLUDED.is_deleted,
+           deleted_at = EXCLUDED.deleted_at,
+           deleted_by = EXCLUDED.deleted_by,
+           updated_at = GREATEST(public.transactions.updated_at, EXCLUDED.updated_at)`,
+        [
+          cleanPayload.id,
+          cleanPayload.user_id,
+          cleanPayload.user_email || null,
+          cleanPayload.category || "other",
+          cleanPayload.subcategory || "General",
+          cleanPayload.transaction_type || "expense",
+          Number(cleanPayload.amount || 0),
+          cleanPayload.title || "Synced Transaction",
+          cleanPayload.description || null,
+          cleanPayload.person_name || null,
+          cleanPayload.transaction_date || (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
+          cleanPayload.transaction_time || "00:00",
+          cleanPayload.notes || null,
+          JSON.stringify(cleanPayload.metadata || {}),
+          Boolean(cleanPayload.is_deleted),
+          cleanPayload.deleted_at || null,
+          cleanPayload.deleted_by || null,
+          cleanPayload.created_at || null,
+          cleanPayload.updated_at || null
+        ]
+      );
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err?.message || "PG reconciliation failed" };
+    }
+  }
+  if (ev.operation === "delete") {
+    const patchRes = await sbRestRequest(
+      `${encodeURIComponent(ev.collection)}?id=eq.${encodeURIComponent(ev.recordId)}`,
+      {
+        method: "PATCH",
+        body: { is_deleted: true, deleted_at: cleanPayload.deleted_at || (/* @__PURE__ */ new Date()).toISOString(), updated_at: (/* @__PURE__ */ new Date()).toISOString() }
+      }
+    );
+    if (patchRes.ok || patchRes.status === 404) return { ok: true };
+    return { ok: false, error: patchRes.error || `REST delete HTTP ${patchRes.status}` };
+  }
+  const upsertRes = await sbRestRequest(encodeURIComponent(ev.collection), {
+    method: "POST",
+    prefer: "resolution=merge-duplicates,return=minimal",
+    body: cleanPayload
+  });
+  if (upsertRes.ok) return { ok: true };
+  return { ok: false, error: upsertRes.error || `Supabase REST reconcile HTTP ${upsertRes.status}` };
+}
+async function evaluateFailoverTransition(params) {
+  const primaryHealthy = params.supabaseDbHealthy && params.supabasePostgrestHealthy;
+  if (primaryHealthy) {
+    state2.consecutivePrimaryFailures = 0;
+    if (state2.activeProvider !== "supabase") {
+      state2.consecutivePrimaryRecoveries += 1;
+      if (state2.consecutivePrimaryRecoveries >= RECOVERY_THRESHOLD) {
+        const prev = state2.activeProvider;
+        const downtimeMs = state2.lastFailoverAt ? Math.max(0, Date.now() - Date.parse(state2.lastFailoverAt)) : null;
+        await processOutboxQueue(50, { allowPrimaryReconcile: true }).catch(() => {
+        });
+        state2.activeProvider = "supabase";
+        state2.providerEpoch += 1;
+        state2.leaseUntil = null;
+        state2.lastRecoveryAt = (/* @__PURE__ */ new Date()).toISOString();
+        state2.reason = "Supabase DB & PostgREST verified healthy; primary restored after outbox reconciliation.";
+        state2.consecutivePrimaryRecoveries = 0;
+        failoverHistory.unshift({
+          timestamp: state2.lastRecoveryAt,
+          fromProvider: prev,
+          toProvider: "supabase",
+          epoch: state2.providerEpoch,
+          reason: state2.reason,
+          downtimeMs
+        });
+        if (failoverHistory.length > 50) failoverHistory.length = 50;
+        await persistFailoverLease().catch(() => {
+        });
+        if (registeredAlertHook) {
+          await registeredAlertHook({
+            serviceKey: "database_failover",
+            serviceLabel: "Database Recovery Completed (Supabase Primary Restored)",
+            transition: "recovery",
+            errorDetails: null,
+            severity: "high",
+            downtimeMs,
+            recommendedAction: "Review reconciliation logs in Admin \u2192 Database & Service Health to confirm zero pending sync items."
+          }).catch(() => {
+          });
+        }
+        return { transitioned: true, from: prev, to: "supabase", state: getFailoverState() };
+      }
+    }
+    return { transitioned: false, state: getFailoverState() };
+  }
+  state2.consecutivePrimaryRecoveries = 0;
+  state2.consecutivePrimaryFailures += 1;
+  if (state2.consecutivePrimaryFailures >= FAILURE_THRESHOLD) {
+    const nextProvider = params.firebaseHealthy ? "firebase" : "degraded_readonly";
+    if (state2.activeProvider !== nextProvider) {
+      const prev = state2.activeProvider;
+      state2.activeProvider = nextProvider;
+      state2.providerEpoch += 1;
+      state2.leaseUntil = Date.now() + LEASE_DURATION_MS;
+      state2.lastFailoverAt = (/* @__PURE__ */ new Date()).toISOString();
+      state2.reason = !params.supabaseDbHealthy ? "Supabase Database unreachable (sustained >= 3 probes)" : "Supabase PostgREST unhealthy / timing out (sustained >= 3 probes)";
+      if (nextProvider === "degraded_readonly") {
+        state2.reason += "; Firebase secondary also unavailable \u2014 financial writes locked.";
+      }
+      failoverHistory.unshift({
+        timestamp: state2.lastFailoverAt,
+        fromProvider: prev,
+        toProvider: nextProvider,
+        epoch: state2.providerEpoch,
+        reason: state2.reason
+      });
+      if (failoverHistory.length > 50) failoverHistory.length = 50;
+      await persistFailoverLease().catch(() => {
+      });
+      if (registeredAlertHook) {
+        await registeredAlertHook({
+          serviceKey: "database_failover",
+          serviceLabel: nextProvider === "firebase" ? "Database Failover Activated (Switched to Firebase Secondary)" : "Critical Dual-Database Outage (Degraded Read-Only Mode)",
+          transition: "failure",
+          errorDetails: state2.reason,
+          severity: "critical",
+          recommendedAction: nextProvider === "firebase" ? "Inspect Supabase PostgREST/DB health in Supabase Dashboard (check RAM/connections on Nano compute) while Firebase serves controlled failover." : "Both Supabase and Firebase are unreachable. Writes are blocked to protect financial integrity. Restore primary or secondary database immediately."
+        }).catch(() => {
+        });
+      }
+      return { transitioned: true, from: prev, to: nextProvider, state: getFailoverState() };
+    }
+  }
+  return { transitioned: false, state: getFailoverState() };
+}
+async function enqueueOutboxEvent(params) {
+  const existing = outboxQueue.get(params.idempotencyKey);
+  if (existing) {
+    return existing;
+  }
+  const resolvedSource = params.sourceDb || (state2.activeProvider === "firebase" ? "firebase" : "supabase");
+  const resolvedTarget = params.targetDb || (resolvedSource === "firebase" ? "supabase" : "firebase");
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const ev = {
+    id: crypto17.randomUUID(),
+    idempotencyKey: params.idempotencyKey,
+    collection: params.collection,
+    recordId: params.recordId,
+    operation: params.operation,
+    payload: params.payload,
+    syncVersion: params.syncVersion || Date.now(),
+    sourceDb: resolvedSource,
+    targetDb: resolvedTarget,
+    providerEpoch: state2.providerEpoch,
+    status: "pending",
+    attempts: 0,
+    maxAttempts: MAX_RETRY_ATTEMPTS,
+    lastError: null,
+    nextRetryAt: Date.now(),
+    syncedAt: null,
+    createdAt: nowIso
+  };
+  outboxQueue.set(ev.idempotencyKey, ev);
+  pruneOutboxIfBounded();
+  if (isDatabaseAvailable() && resolvedSource === "supabase") {
+    await query(
+      `INSERT INTO public.sync_outbox (id, idempotency_key, collection_name, record_id, operation, payload, sync_version, source_db, status)
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, 'pending')
+       ON CONFLICT (idempotency_key) DO NOTHING`,
+      [
+        ev.id,
+        ev.idempotencyKey,
+        ev.collection,
+        ev.recordId,
+        ev.operation,
+        JSON.stringify(ev.payload),
+        ev.syncVersion,
+        ev.sourceDb
+      ]
+    ).catch(() => {
+    });
+  }
+  return ev;
+}
+async function processOutboxQueue(batchLimit = 20, options) {
+  const now = Date.now();
+  const allowPrimary = options?.allowPrimaryReconcile ?? state2.activeProvider === "supabase";
+  const due = Array.from(outboxQueue.values()).filter((ev) => {
+    if (ev.status === "synced") return false;
+    if (ev.attempts >= ev.maxAttempts && !options?.forceImmediate) return false;
+    if (!options?.forceImmediate && ev.nextRetryAt > now) return false;
+    if (ev.targetDb === "supabase" && !allowPrimary) return false;
+    return true;
+  }).sort((a, b) => {
+    if (a.status === b.status) return a.createdAt.localeCompare(b.createdAt);
+    return a.status === "pending" ? -1 : 1;
+  }).slice(0, batchLimit);
+  let synced = 0;
+  let failed = 0;
+  let reconciledToPrimary = 0;
+  let reconciledToSecondary = 0;
+  await mapWithConcurrency(due, 4, async (ev) => {
+    ev.attempts += 1;
+    let ok = false;
+    let errMsg;
+    if (ev.targetDb === "supabase") {
+      const res = await applyEventBackToSupabase(ev);
+      ok = res.ok;
+      errMsg = res.error;
+      if (ok) reconciledToPrimary += 1;
+    } else {
+      const envelope = {
+        id: ev.recordId,
+        collection: ev.collection,
+        data: ev.payload,
+        sync_version: ev.syncVersion,
+        source_db: ev.sourceDb,
+        idempotency_key: ev.idempotencyKey,
+        updated_at: (/* @__PURE__ */ new Date()).toISOString(),
+        deleted_at: ev.operation === "delete" ? (/* @__PURE__ */ new Date()).toISOString() : null
+      };
+      const res = await upsertSecondaryRecord(envelope);
+      ok = res.ok;
+      errMsg = res.error;
+      if (ok) reconciledToSecondary += 1;
+    }
+    if (ok) {
+      ev.status = "synced";
+      ev.lastError = null;
+      ev.syncedAt = (/* @__PURE__ */ new Date()).toISOString();
+      synced += 1;
+    } else {
+      ev.status = "failed";
+      ev.lastError = errMsg || "Sync error";
+      const backoffMs = Math.min(3e5, 1e3 * Math.pow(2, Math.min(ev.attempts, 8)));
+      const jitterMs = Math.floor(Math.random() * 500);
+      ev.nextRetryAt = Date.now() + backoffMs + jitterMs;
+      failed += 1;
+    }
+    if (isDatabaseAvailable()) {
+      await query(
+        `UPDATE public.sync_outbox
+         SET status = $2, attempts = $3, last_error = $4, synced_at = $5, updated_at = NOW()
+         WHERE idempotency_key = $1`,
+        [ev.idempotencyKey, ev.status, ev.attempts, ev.lastError, ev.syncedAt]
+      ).catch(() => {
+      });
+    }
+  });
+  const totalFailed = Array.from(outboxQueue.values()).filter((e2) => e2.status === "failed").length;
+  if (totalFailed >= 3 && registeredAlertHook) {
+    await registeredAlertHook({
+      serviceKey: "sync_engine",
+      serviceLabel: "Data Synchronization Threshold Exceeded",
+      transition: "failure",
+      errorDetails: `${totalFailed} outbox synchronization event(s) failed replication.`,
+      severity: "high",
+      recommendedAction: "Open Admin \u2192 Database & Service Health to inspect failed outbox items and trigger Retry Failed Syncs or Manual Reconciliation."
+    }).catch(() => {
+    });
+  }
+  return { processed: due.length, synced, failed, reconciledToPrimary, reconciledToSecondary };
+}
+function getOutboxSummary() {
+  const all = Array.from(outboxQueue.values());
+  return {
+    total: all.length,
+    pending: all.filter((e2) => e2.status === "pending").length,
+    synced: all.filter((e2) => e2.status === "synced").length,
+    failed: all.filter((e2) => e2.status === "failed").length,
+    conflicts: all.filter((e2) => e2.status === "conflict").length,
+    recentEvents: all.slice(-30).reverse().map((e2) => ({
+      id: e2.id,
+      idempotencyKey: e2.idempotencyKey,
+      collection: e2.collection,
+      recordId: e2.recordId,
+      operation: e2.operation,
+      sourceDb: e2.sourceDb,
+      targetDb: e2.targetDb,
+      syncVersion: e2.syncVersion,
+      status: e2.status,
+      attempts: e2.attempts,
+      lastError: e2.lastError,
+      syncedAt: e2.syncedAt,
+      createdAt: e2.createdAt
+    })),
+    recentFailed: all.filter((e2) => e2.status === "failed").slice(0, 20).map((e2) => ({
+      id: e2.id,
+      idempotencyKey: e2.idempotencyKey,
+      collection: e2.collection,
+      recordId: e2.recordId,
+      sourceDb: e2.sourceDb,
+      targetDb: e2.targetDb,
+      attempts: e2.attempts,
+      lastError: e2.lastError,
+      createdAt: e2.createdAt
+    })),
+    mirrorStats: getLocalMirrorStats()
+  };
+}
+async function retryFailedOutboxEvents() {
+  for (const ev of outboxQueue.values()) {
+    if (ev.status === "failed") {
+      ev.nextRetryAt = Date.now();
+      if (ev.attempts >= ev.maxAttempts) {
+        ev.attempts = ev.maxAttempts - 1;
+      }
+    }
+  }
+  const res = await processOutboxQueue(50, { forceImmediate: true });
+  return { retried: res.processed, synced: res.synced, failed: res.failed };
+}
+async function fetchPrimaryCollectionSnapshot(collection) {
+  if (isDatabaseAvailable()) {
+    const safeTables = new Set(SYNCED_BUSINESS_COLLECTIONS);
+    if (safeTables.has(collection)) {
+      try {
+        const res = await query(`SELECT * FROM public.${collection} LIMIT 500`);
+        if (Array.isArray(res.rows)) return res.rows;
+      } catch {
+      }
+    }
+  }
+  const restRes = await sbRestRequest(`${encodeURIComponent(collection)}?select=*&limit=500`, {
+    timeoutMs: 5e3
+  });
+  if (restRes.ok && Array.isArray(restRes.data)) {
+    return restRes.data;
+  }
+  return [];
+}
+function resolveBackupDir() {
+  if (process.env.VERCEL) return null;
+  const candidates = [
+    path8.resolve(process.cwd(), ".data", "backups"),
+    path8.resolve(os6.tmpdir(), "mymoney-backups")
+  ];
+  for (const dir of candidates) {
+    try {
+      if (!fs9.existsSync(dir)) fs9.mkdirSync(dir, { recursive: true });
+      fs9.accessSync(dir, fs9.constants.W_OK);
+      return dir;
+    } catch {
+    }
+  }
+  return null;
+}
+async function createLogicalBackupAndVerifyRestore(actor = "system", backupType = "logical_snapshot") {
+  const collections = [...SYNCED_BUSINESS_COLLECTIONS];
+  const snapshotData = {};
+  const recordCounts = {};
+  let totalRecords = 0;
+  for (const col of collections) {
+    const [primaryRows, secondaryDocs] = await Promise.all([
+      fetchPrimaryCollectionSnapshot(col).catch(() => []),
+      listSecondaryCollection(col, void 0, true).catch(() => [])
+    ]);
+    const mergedById = /* @__PURE__ */ new Map();
+    for (const row of primaryRows) {
+      const id2 = String(row?.id || row?.key || "");
+      if (id2) mergedById.set(id2, { id: id2, source: "supabase", data: row });
+    }
+    for (const doc of secondaryDocs) {
+      if (doc?.id && !mergedById.has(doc.id)) {
+        mergedById.set(doc.id, { id: doc.id, source: doc.source_db, sync_version: doc.sync_version, data: doc.data });
+      }
+    }
+    const list = Array.from(mergedById.values());
+    snapshotData[col] = list;
+    recordCounts[col] = list.length;
+    totalRecords += list.length;
+  }
+  const expectedTxNet = (snapshotData.transactions || []).reduce((acc, item) => {
+    const d = item?.data || {};
+    if (d.is_deleted) return acc;
+    const amt = Number(d.amount || 0);
+    return acc + (d.transaction_type === "income" ? amt : -amt);
+  }, 0);
+  const id = `bk_${Date.now()}`;
+  const serialized = JSON.stringify({
+    backupId: id,
+    createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+    createdBy: actor,
+    collections: snapshotData
+  });
+  const byteSize = Buffer.byteLength(serialized, "utf8");
+  const checksumSha256 = crypto17.createHash("sha256").update(serialized).digest("hex");
+  let storageLocation = "memory://logical-verified-snapshot";
+  const backupDir = resolveBackupDir();
+  if (backupDir) {
+    try {
+      const filePath = path8.resolve(backupDir, `${id}.json`);
+      if (filePath.startsWith(backupDir + path8.sep)) {
+        fs9.writeFileSync(filePath, serialized, { encoding: "utf8", mode: 384 });
+        storageLocation = `.data/backups/${id}.json`;
+        const files = fs9.readdirSync(backupDir).filter((f3) => f3.startsWith("bk_") && f3.endsWith(".json")).sort().reverse();
+        for (const stale of files.slice(10)) {
+          fs9.unlinkSync(path8.resolve(backupDir, stale));
+        }
+      }
+    } catch {
+    }
+  }
+  let rawForRestore = serialized;
+  if (backupDir && storageLocation.endsWith(`${id}.json`)) {
+    try {
+      rawForRestore = fs9.readFileSync(path8.resolve(backupDir, `${id}.json`), "utf8");
+    } catch {
+    }
+  }
+  const reChecksum = crypto17.createHash("sha256").update(rawForRestore).digest("hex");
+  const reparsed = JSON.parse(rawForRestore);
+  const restoredCols = reparsed?.collections || {};
+  const countsMatch = collections.every(
+    (c) => Array.isArray(restoredCols[c]) && restoredCols[c].length === recordCounts[c]
+  );
+  const restoredTxNet = (restoredCols.transactions || []).reduce((acc, item) => {
+    const d = item?.data || {};
+    if (d.is_deleted) return acc;
+    const amt = Number(d.amount || 0);
+    return acc + (d.transaction_type === "income" ? amt : -amt);
+  }, 0);
+  const balanceVerified = Math.abs(restoredTxNet - expectedTxNet) < 1e-3;
+  const restoreVerified = reChecksum === checksumSha256 && countsMatch && balanceVerified;
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const record = {
+    id,
+    backupType,
+    checksumSha256,
+    recordCounts,
+    totalRecords,
+    byteSize,
+    storageLocation,
+    restoreVerified,
+    balanceVerified,
+    restoreVerifiedAt: restoreVerified ? nowIso : null,
+    status: restoreVerified ? "verified" : "failed_verification",
+    createdBy: actor,
+    createdAt: nowIso
+  };
+  backupSnapshots.unshift(record);
+  if (backupSnapshots.length > 30) backupSnapshots.length = 30;
+  if (isDatabaseAvailable()) {
+    await query(
+      `INSERT INTO public.backup_snapshots (id, backup_type, checksum_sha256, record_counts, restore_verified, restore_verified_at, status, created_by)
+       VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8)
+       ON CONFLICT (id) DO NOTHING`,
+      [
+        record.id,
+        record.backupType,
+        record.checksumSha256,
+        JSON.stringify(record.recordCounts),
+        record.restoreVerified,
+        record.restoreVerifiedAt,
+        record.status,
+        record.createdBy
+      ]
+    ).catch(() => {
+    });
+  }
+  return record;
+}
+function getBackupSnapshots() {
+  return backupSnapshots.slice(0, 20);
+}
+async function runDualDbReconciliation() {
+  const fb = await checkFirebaseHealth();
+  const outboxRes = await processOutboxQueue(100, {
+    allowPrimaryReconcile: state2.activeProvider === "supabase",
+    forceImmediate: true
+  });
+  const auditCollections = ["app_users", "transactions", "udhar_transactions", "udhar_contacts", "user_connections", "user_notifications"];
+  let missingInSecondary = 0;
+  let missingInPrimary = 0;
+  let conflictsDetected = 0;
+  const notes = [];
+  for (const col of auditCollections) {
+    const [primaryRows, secondaryDocs] = await Promise.all([
+      fetchPrimaryCollectionSnapshot(col).catch(() => []),
+      listSecondaryCollection(col, void 0, true).catch(() => [])
+    ]);
+    const primaryMap = /* @__PURE__ */ new Map();
+    for (const r2 of primaryRows) {
+      const id = String(r2?.id || "");
+      if (id) primaryMap.set(id, r2);
+    }
+    const secondaryMap = /* @__PURE__ */ new Map();
+    for (const d of secondaryDocs) {
+      if (d?.id) secondaryMap.set(d.id, d);
+    }
+    for (const [id, row] of primaryMap.entries()) {
+      const sec = secondaryMap.get(id);
+      if (!sec) {
+        missingInSecondary += 1;
+        await enqueueOutboxEvent({
+          idempotencyKey: `reconcile_p2s_${col}_${id}_${row.updated_at || "v1"}`,
+          collection: col,
+          recordId: id,
+          operation: row.is_deleted ? "delete" : "upsert",
+          payload: row,
+          syncVersion: row.updated_at ? Date.parse(row.updated_at) || Date.now() : Date.now(),
+          sourceDb: "supabase",
+          targetDb: "firebase"
+        });
+      } else if (col === "transactions" && Math.abs(Number(row.amount || 0) - Number(sec.data?.amount || 0)) > 1e-3) {
+        conflictsDetected += 1;
+        notes.push(`Amount drift detected on ${col}/${id}: primary=${row.amount}, secondary=${sec.data?.amount}`);
+      }
+    }
+    for (const [id, sec] of secondaryMap.entries()) {
+      if (!primaryMap.has(id) && sec.source_db === "firebase" && !sec.deleted_at) {
+        missingInPrimary += 1;
+        await enqueueOutboxEvent({
+          idempotencyKey: `reconcile_s2p_${col}_${id}_v${sec.sync_version}`,
+          collection: col,
+          recordId: id,
+          operation: "upsert",
+          payload: sec.data,
+          syncVersion: sec.sync_version,
+          sourceDb: "firebase",
+          targetDb: "supabase"
+        });
+      }
+    }
+  }
+  const backfillRes = await processOutboxQueue(100, {
+    allowPrimaryReconcile: state2.activeProvider === "supabase",
+    forceImmediate: true
+  });
+  const report = {
+    timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+    checkedCollections: auditCollections.length,
+    outboxProcessed: outboxRes.processed + backfillRes.processed,
+    outboxSynced: outboxRes.synced + backfillRes.synced,
+    reconciledToPrimary: outboxRes.reconciledToPrimary + backfillRes.reconciledToPrimary,
+    reconciledToSecondary: outboxRes.reconciledToSecondary + backfillRes.reconciledToSecondary,
+    missingInSecondary,
+    missingInPrimary,
+    conflictsDetected,
+    firebaseStatus: fb.status,
+    notes
+  };
+  reconciliationHistory.unshift(report);
+  if (reconciliationHistory.length > 30) reconciliationHistory.length = 30;
+  if (conflictsDetected > 0 && registeredAlertHook) {
+    await registeredAlertHook({
+      serviceKey: "reconciliation_conflicts",
+      serviceLabel: "Data Reconciliation Required",
+      transition: "failure",
+      errorDetails: `${conflictsDetected} record conflict(s) detected between Supabase and Firebase.`,
+      severity: "high",
+      recommendedAction: "Review conflict notes in Admin \u2192 Database & Service Health and reconcile affected records."
+    }).catch(() => {
+    });
+  }
+  return report;
+}
+var FAILURE_THRESHOLD, RECOVERY_THRESHOLD, LEASE_DURATION_MS, MAX_OUTBOX_ENTRIES, MAX_RETRY_ATTEMPTS, state2, outboxQueue, failoverHistory, reconciliationHistory, backupSnapshots, simulatedPrimaryWriteError, registeredAlertHook, ALLOWED_RECONCILE_TABLES;
+var init_dbFailover = __esm({
+  "server/dbFailover.ts"() {
+    init_db();
+    init_supabaseRestFallback();
+    init_firebaseDb();
+    init_cache();
+    FAILURE_THRESHOLD = 3;
+    RECOVERY_THRESHOLD = 2;
+    LEASE_DURATION_MS = 6e4;
+    MAX_OUTBOX_ENTRIES = 2e3;
+    MAX_RETRY_ATTEMPTS = 10;
+    state2 = {
+      activeProvider: "supabase",
+      providerEpoch: 1,
+      leaseUntil: null,
+      lastFailoverAt: null,
+      lastRecoveryAt: null,
+      reason: "Normal primary operation",
+      consecutivePrimaryFailures: 0,
+      consecutivePrimaryRecoveries: 0
+    };
+    outboxQueue = /* @__PURE__ */ new Map();
+    failoverHistory = [];
+    reconciliationHistory = [];
+    backupSnapshots = [];
+    simulatedPrimaryWriteError = null;
+    registeredAlertHook = null;
+    ALLOWED_RECONCILE_TABLES = /* @__PURE__ */ new Set([
+      "transactions",
+      "udhar_transactions",
+      "udhar_repayments",
+      "udhar_contacts",
+      "user_connections",
+      "user_notifications",
+      "sections",
+      "app_settings"
+    ]);
+  }
+});
+
+// server/errorMonitor.ts
+var errorMonitor_exports = {};
+__export(errorMonitor_exports, {
+  captureFrontendClientError: () => captureFrontendClientError,
+  captureSystemError: () => captureSystemError,
+  drainErrorAlertRetryQueue: () => drainErrorAlertRetryQueue,
+  getErrorMonitorSummary: () => getErrorMonitorSummary,
+  installGlobalProcessErrorHandlers: () => installGlobalProcessErrorHandlers,
+  isRoutineValidationError: () => isRoutineValidationError,
+  listSystemErrors: () => listSystemErrors,
+  reopenSystemError: () => reopenSystemError,
+  resolveSystemError: () => resolveSystemError,
+  sanitizeErrorMetadata: () => sanitizeErrorMetadata,
+  scrubSensitiveText: () => scrubSensitiveText
+});
+import crypto18 from "crypto";
+import fs10 from "fs";
+import os7 from "os";
+import path9 from "path";
+function scrubSensitiveText(input, maxLen = 600) {
+  const raw = String(input ?? "").replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, "Bearer [REDACTED]").replace(/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}/g, "[REDACTED_JWT]").replace(/AIza[0-9A-Za-z_-]{20,}/g, "[REDACTED_API_KEY]").replace(/sb_(?:secret|publishable)_[A-Za-z0-9_-]+/g, "[REDACTED_SUPABASE_KEY]").replace(/(?:postgres(?:ql)?|mysql|redis):\/\/[^@\s]+@[^\s]+/gi, "[REDACTED_CONNECTION_URI]").replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}:[^\s@]+/g, "[REDACTED_CREDENTIAL]").replace(
+    /(password|pass|token|secret|api[_-]?key|authorization)\s*[:=]\s*["']?[^\s,"';}]+/gi,
+    (_match, key) => `${key}=[REDACTED]`
+  );
+  return raw.trim().slice(0, maxLen);
+}
+function sanitizeErrorMetadata(meta, depth = 0) {
+  if (!meta || typeof meta !== "object" || Array.isArray(meta) || depth > 3) return {};
+  const out = {};
+  const entries = Object.entries(meta).slice(0, 20);
+  for (const [k, v] of entries) {
+    if (SENSITIVE_KEY_PATTERN.test(k)) {
+      out[k] = "[REDACTED]";
+      continue;
+    }
+    if (v === null || v === void 0) {
+      out[k] = null;
+    } else if (typeof v === "string") {
+      out[k] = scrubSensitiveText(v, 240);
+    } else if (typeof v === "number" || typeof v === "boolean") {
+      out[k] = v;
+    } else if (typeof v === "object" && !Array.isArray(v)) {
+      out[k] = sanitizeErrorMetadata(v, depth + 1);
+    }
+  }
+  return out;
+}
+function hashUserId(userId) {
+  const clean = String(userId || "").trim();
+  if (!clean) return null;
+  return "usr_" + crypto18.createHash("sha256").update(clean).digest("hex").slice(0, 12);
+}
+function normalizeMessageForSignature(message) {
+  return message.toLowerCase().replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "<uuid>").replace(/\b\d{4,}\b/g, "<num>").replace(/\s+/g, " ").trim().slice(0, 180);
+}
+function buildSignature(parts) {
+  const raw = [
+    parts.source,
+    parts.category,
+    (parts.route || "").split("?")[0].toLowerCase(),
+    parts.errorCode || "",
+    normalizeMessageForSignature(parts.message)
+  ].join("|");
+  return crypto18.createHash("sha256").update(raw).digest("hex").slice(0, 24);
+}
+function isRoutineValidationError(params) {
+  const status = Number(params.httpStatus || 0);
+  if (status >= 400 && status < 500 && status !== 401 && status !== 403 && status !== 429) {
+    return true;
+  }
+  const msg = String(params.message || "").toLowerCase();
+  if (msg.includes("aborterror") || msg.includes("the user aborted a request") || msg.includes("validation error") || msg.includes("missing required field")) {
+    return true;
+  }
+  return false;
+}
+function suggestFixForError(category, message, route, httpStatus) {
+  const lower2 = message.toLowerCase();
+  if (category === "email_smtp" || lower2.includes("smtp") || lower2.includes("nodemailer")) {
+    return "Verify SMTP host, port, and App Password in Admin \u2192 Settings \u2192 SMTP Email Configuration.";
+  }
+  if (category === "push_notification" || lower2.includes("vapid") || lower2.includes("web push")) {
+    return "Check persistent VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY env variables and clear expired push subscriptions.";
+  }
+  if (category === "database" || lower2.includes("postgrest") || lower2.includes("econnrefused") || lower2.includes("postgres")) {
+    return "Inspect PostgreSQL / Supabase connection health, pool limits, and REST API availability in Service Health.";
+  }
+  if (category === "frontend_runtime" || lower2.includes("chunkloaderror") || lower2.includes("dynamically imported module")) {
+    return "Check browser bundle chunk loading and ensure recent deployment assets match active service worker cache.";
+  }
+  if (httpStatus === 502 || httpStatus === 503 || httpStatus === 504) {
+    return "Upstream service returned a gateway/timeout error. Review backend latency and provider status.";
+  }
+  if (route && route.includes("/udhar")) {
+    return "Inspect Udhaar ledger endpoints, Supabase REST queries, and linked user validation for the affected route.";
+  }
+  return "Review the sanitized stack preview and affected route telemetry, then verify reproduction in staging.";
+}
+function escapeHtml4(value) {
+  return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function loadStore() {
+  if (memoryErrors) return memoryErrors;
+  for (const target of [PRIMARY_ERROR_FILE, TMP_ERROR_FILE]) {
+    try {
+      if (fs10.existsSync(target)) {
+        const parsed = JSON.parse(fs10.readFileSync(target, "utf8"));
+        if (Array.isArray(parsed)) {
+          memoryErrors = parsed;
+          return memoryErrors;
+        }
+      }
+    } catch {
+    }
+  }
+  memoryErrors = [];
+  return memoryErrors;
+}
+function saveStore(records) {
+  const sliced = records.slice(0, MAX_RECORDS);
+  memoryErrors = sliced;
+  for (const target of [PRIMARY_ERROR_FILE, TMP_ERROR_FILE]) {
+    try {
+      const dir = path9.dirname(target);
+      if (!fs10.existsSync(dir)) fs10.mkdirSync(dir, { recursive: true });
+      fs10.writeFileSync(target, JSON.stringify(sliced, null, 2), "utf8");
+      return;
+    } catch {
+    }
+  }
+}
+async function ensurePgTable() {
+  if (pgSchemaInitialized || !isDatabaseAvailable()) return;
+  try {
+    await query(`
+      CREATE TABLE IF NOT EXISTS public.system_error_logs (
+        id TEXT PRIMARY KEY,
+        reference_id TEXT NOT NULL,
+        signature TEXT NOT NULL UNIQUE,
+        severity TEXT NOT NULL,
+        source TEXT NOT NULL,
+        category TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'open',
+        title TEXT NOT NULL,
+        message TEXT NOT NULL,
+        error_code TEXT,
+        http_status INTEGER,
+        route TEXT,
+        method TEXT,
+        component TEXT,
+        environment TEXT,
+        browser_info TEXT,
+        user_id_hash TEXT,
+        stack_preview TEXT,
+        suggested_fix TEXT,
+        occurrence_count INTEGER NOT NULL DEFAULT 1,
+        first_occurred_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        last_occurred_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        resolved_at TIMESTAMPTZ,
+        resolved_by TEXT,
+        resolution_notes TEXT,
+        alert_email_sent BOOLEAN NOT NULL DEFAULT FALSE,
+        alert_push_sent BOOLEAN NOT NULL DEFAULT FALSE,
+        metadata JSONB NOT NULL DEFAULT '{}'::jsonb
+      )
+    `);
+    pgSchemaInitialized = true;
+  } catch {
+  }
+}
+async function persistRecordToPg(rec) {
+  if (!isDatabaseAvailable()) return;
+  try {
+    await ensurePgTable();
+    await query(
+      `INSERT INTO public.system_error_logs (
+        id, reference_id, signature, severity, source, category, status,
+        title, message, error_code, http_status, route, method, component,
+        environment, browser_info, user_id_hash, stack_preview, suggested_fix,
+        occurrence_count, first_occurred_at, last_occurred_at, resolved_at,
+        resolved_by, resolution_notes, alert_email_sent, alert_push_sent, metadata
+      ) VALUES (
+        $1, $2, $3, $4, $5, $6, $7,
+        $8, $9, $10, $11, $12, $13, $14,
+        $15, $16, $17, $18, $19,
+        $20, $21, $22, $23,
+        $24, $25, $26, $27, $28::jsonb
+      )
+      ON CONFLICT (signature) DO UPDATE SET
+        severity = CASE
+          WHEN EXCLUDED.severity = 'critical' THEN 'critical'
+          WHEN public.system_error_logs.severity = 'critical' THEN 'critical'
+          ELSE EXCLUDED.severity
+        END,
+        status = CASE
+          WHEN public.system_error_logs.status = 'resolved' THEN 'reopened'
+          ELSE public.system_error_logs.status
+        END,
+        title = EXCLUDED.title,
+        message = EXCLUDED.message,
+        http_status = COALESCE(EXCLUDED.http_status, public.system_error_logs.http_status),
+        stack_preview = COALESCE(EXCLUDED.stack_preview, public.system_error_logs.stack_preview),
+        occurrence_count = public.system_error_logs.occurrence_count + 1,
+        last_occurred_at = EXCLUDED.last_occurred_at,
+        alert_email_sent = public.system_error_logs.alert_email_sent OR EXCLUDED.alert_email_sent,
+        alert_push_sent = public.system_error_logs.alert_push_sent OR EXCLUDED.alert_push_sent,
+        metadata = EXCLUDED.metadata`,
+      [
+        rec.id,
+        rec.referenceId,
+        rec.signature,
+        rec.severity,
+        rec.source,
+        rec.category,
+        rec.status,
+        rec.title,
+        rec.message,
+        rec.errorCode,
+        rec.httpStatus,
+        rec.route,
+        rec.method,
+        rec.component,
+        rec.environment,
+        rec.browserInfo,
+        rec.userIdHash,
+        rec.stackPreview,
+        rec.suggestedFix,
+        rec.occurrenceCount,
+        rec.firstOccurredAt,
+        rec.lastOccurredAt,
+        rec.resolvedAt,
+        rec.resolvedBy,
+        rec.resolutionNotes,
+        rec.alertEmailSent,
+        rec.alertPushSent,
+        JSON.stringify(rec.metadata || {})
+      ]
+    );
+  } catch {
+  }
+}
+function canSendAlertEmailNow(signature) {
+  const now = Date.now();
+  const lastSigSent = signatureAlertCooldownMap.get(signature) || 0;
+  if (now - lastSigSent < ALERT_COOLDOWN_MS) return false;
+  while (sentEmailTimestamps.length > 0 && now - sentEmailTimestamps[0] > GLOBAL_EMAIL_WINDOW_MS) {
+    sentEmailTimestamps.shift();
+  }
+  if (sentEmailTimestamps.length >= MAX_EMAILS_PER_WINDOW) return false;
+  signatureAlertCooldownMap.set(signature, now);
+  sentEmailTimestamps.push(now);
+  return true;
+}
+function buildAdminErrorEmailPayload(rec) {
+  const subject = `${APP_CONFIG.appName} \u2013 Critical Production Error`;
+  const istTime = new Date(rec.lastOccurredAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) + " IST";
+  const badgeColor = rec.severity === "critical" ? "#991b1b" : "#b45309";
+  const html = `
+<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden;">
+  <div style="background:${badgeColor};padding:20px 24px;color:#ffffff;">
+    <div style="font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;">${escapeHtml4(APP_CONFIG.appName)} \xB7 ${escapeHtml4(rec.severity)} Production Error</div>
+    <h2 style="margin:6px 0 0;font-size:18px;">${escapeHtml4(rec.title)}</h2>
+  </div>
+  <div style="padding:22px 24px;color:#0f172a;font-size:13px;line-height:1.6;">
+    <table style="width:100%;border-collapse:collapse;margin-bottom:16px;">
+      <tr><td style="padding:5px 0;color:#64748b;width:160px;"><strong>Reference ID</strong></td><td><code>${escapeHtml4(rec.referenceId)}</code></td></tr>
+      <tr><td style="padding:5px 0;color:#64748b;"><strong>Severity</strong></td><td style="text-transform:uppercase;font-weight:700;color:${badgeColor};">${escapeHtml4(rec.severity)}</td></tr>
+      <tr><td style="padding:5px 0;color:#64748b;"><strong>Source / Category</strong></td><td>${escapeHtml4(rec.source)} \xB7 ${escapeHtml4(rec.category)}</td></tr>
+      <tr><td style="padding:5px 0;color:#64748b;"><strong>Endpoint / Component</strong></td><td>${escapeHtml4([rec.method, rec.route || rec.component].filter(Boolean).join(" ") || "N/A")}</td></tr>
+      <tr><td style="padding:5px 0;color:#64748b;"><strong>Occurrences</strong></td><td>${rec.occurrenceCount} (Last: ${escapeHtml4(istTime)})</td></tr>
+      <tr><td style="padding:5px 0;color:#64748b;"><strong>Environment</strong></td><td>${escapeHtml4(rec.environment)}</td></tr>
+    </table>
+    <div style="background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:12px 14px;margin-bottom:14px;color:#991b1b;">
+      <strong>Sanitized Error Message:</strong><br/>${escapeHtml4(rec.message)}
+    </div>
+    <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px 14px;">
+      <strong>Suggested Fix:</strong><br/>${escapeHtml4(rec.suggestedFix)}
+    </div>
+  </div>
+</div>`;
+  const text = `${subject}
+Ref: ${rec.referenceId}
+Severity: ${rec.severity.toUpperCase()}
+Source: ${rec.source} (${rec.category})
+Target: ${[rec.method, rec.route || rec.component].filter(Boolean).join(" ") || "N/A"}
+Time: ${istTime}
+Occurrences: ${rec.occurrenceCount}
+Message: ${rec.message}
+Suggested Fix: ${rec.suggestedFix}`;
+  return { subject, html, text };
+}
+async function dispatchAdminAlertsForError(rec, forceAlert = false) {
+  if (rec.severity === "low") return;
+  if (rec.severity === "critical" || rec.severity === "high" || rec.severity === "medium") {
+    try {
+      const { recordAdminNotification: recordAdminNotification2 } = await Promise.resolve().then(() => (init_notificationService(), notificationService_exports));
+      const ok = await recordAdminNotification2({
+        eventType: rec.severity === "medium" ? "push_failure" : "critical_alert",
+        title: rec.severity === "medium" ? `[Medium Error] ${rec.title}` : `[${rec.severity.toUpperCase()} Error] ${rec.title}`,
+        message: `${rec.message.slice(0, 180)} (Ref: ${rec.referenceId}${rec.route ? ` \xB7 ${rec.route}` : ""})`,
+        metadata: {
+          errorId: rec.id,
+          referenceId: rec.referenceId,
+          severity: rec.severity,
+          category: rec.category,
+          source: rec.source,
+          route: rec.route,
+          occurrenceCount: rec.occurrenceCount,
+          deepLink: "/myadmin?tab=system"
+        }
+      });
+      if (ok) rec.alertPushSent = true;
+    } catch {
+    }
+  }
+  if ((rec.severity === "critical" || rec.severity === "high") && (forceAlert || canSendAlertEmailNow(rec.signature))) {
+    try {
+      const to = await getEffectiveSupportAlertEmail().catch(() => APP_CONFIG.supportEmail);
+      const emailPayload = buildAdminErrorEmailPayload(rec);
+      const { sendEmailDetailed: sendEmailDetailed2 } = await Promise.resolve().then(() => (init_email(), email_exports));
+      const res = await sendEmailDetailed2({
+        to,
+        subject: emailPayload.subject,
+        html: emailPayload.html,
+        text: emailPayload.text,
+        emailType: "admin_production_error_alert"
+      });
+      if (res.success) {
+        rec.alertEmailSent = true;
+      } else if (pendingAlertEmailQueue.length < 40) {
+        pendingAlertEmailQueue.push({
+          errorId: rec.id,
+          to,
+          subject: emailPayload.subject,
+          html: emailPayload.html,
+          text: emailPayload.text,
+          attempts: 1,
+          nextRetryAt: Date.now() + 6e4
+        });
+      }
+    } catch {
+    }
+  }
+}
+async function drainErrorAlertRetryQueue() {
+  const now = Date.now();
+  let attempted = 0;
+  let delivered = 0;
+  for (let i2 = pendingAlertEmailQueue.length - 1; i2 >= 0; i2--) {
+    const item = pendingAlertEmailQueue[i2];
+    if (item.nextRetryAt > now) continue;
+    attempted += 1;
+    item.attempts += 1;
+    try {
+      const { sendEmailDetailed: sendEmailDetailed2 } = await Promise.resolve().then(() => (init_email(), email_exports));
+      const res = await sendEmailDetailed2({
+        to: item.to,
+        subject: item.subject,
+        html: item.html,
+        text: item.text,
+        emailType: "admin_production_error_retry"
+      });
+      if (res.success) {
+        delivered += 1;
+        const list = loadStore();
+        const found = list.find((r2) => r2.id === item.errorId);
+        if (found) {
+          found.alertEmailSent = true;
+          saveStore(list);
+        }
+        pendingAlertEmailQueue.splice(i2, 1);
+      } else if (item.attempts >= 5) {
+        pendingAlertEmailQueue.splice(i2, 1);
+      } else {
+        item.nextRetryAt = Date.now() + Math.min(9e5, 6e4 * Math.pow(2, item.attempts));
+      }
+    } catch {
+      item.nextRetryAt = Date.now() + 12e4;
+    }
+  }
+  return { attempted, delivered, remaining: pendingAlertEmailQueue.length };
+}
+async function captureSystemError(input) {
+  if (!input.forceAlert && isRoutineValidationError({
+    httpStatus: input.httpStatus,
+    message: input.message,
+    errorCode: input.errorCode
+  })) {
+    return null;
+  }
+  const cleanMessage = scrubSensitiveText(input.message || "Unknown error", 500) || "Unknown error";
+  const cleanTitle = scrubSensitiveText(input.title || cleanMessage.split("\n")[0] || "System Error", 140) || "System Error";
+  const cleanRoute = input.route ? scrubSensitiveText(input.route.split("?")[0], 180) : null;
+  const cleanComponent = input.component ? scrubSensitiveText(input.component, 120) : null;
+  const cleanStack = input.stack ? scrubSensitiveText(input.stack, 1200) : null;
+  const severity = input.severity || (input.httpStatus && input.httpStatus >= 500 ? "high" : "medium");
+  const signature = buildSignature({
+    source: input.source,
+    category: input.category,
+    route: cleanRoute || cleanComponent,
+    errorCode: input.errorCode || (input.httpStatus ? String(input.httpStatus) : null),
+    message: cleanMessage
+  });
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const list = loadStore();
+  let existing = list.find((r2) => r2.signature === signature);
+  let shouldDispatchAlert = Boolean(input.forceAlert);
+  if (existing) {
+    const wasResolved = existing.status === "resolved";
+    existing.occurrenceCount += 1;
+    existing.lastOccurredAt = nowIso;
+    existing.message = cleanMessage;
+    if (cleanStack) existing.stackPreview = cleanStack;
+    if (severity === "critical" || severity === "high" && existing.severity === "medium") {
+      existing.severity = severity;
+    }
+    if (wasResolved) {
+      existing.status = "reopened";
+      existing.resolvedAt = null;
+      shouldDispatchAlert = true;
+    } else if (existing.occurrenceCount % 10 === 0) {
+      shouldDispatchAlert = true;
+    }
+    existing.metadata = {
+      ...existing.metadata,
+      ...sanitizeErrorMetadata(input.metadata),
+      lastUserIdHash: hashUserId(input.userId)
+    };
+    saveStore(list);
+  } else {
+    const refToken = crypto18.randomBytes(3).toString("hex").toUpperCase();
+    existing = {
+      id: `err_${Date.now()}_${crypto18.randomBytes(3).toString("hex")}`,
+      referenceId: `ERR-${refToken}`,
+      signature,
+      severity,
+      source: input.source,
+      category: input.category,
+      status: "open",
+      title: cleanTitle,
+      message: cleanMessage,
+      errorCode: input.errorCode ? scrubSensitiveText(input.errorCode, 60) : null,
+      httpStatus: typeof input.httpStatus === "number" ? input.httpStatus : null,
+      route: cleanRoute,
+      method: input.method ? String(input.method).toUpperCase().slice(0, 12) : null,
+      component: cleanComponent,
+      environment: process.env.VERCEL_ENV || process.env.NODE_ENV || "production",
+      browserInfo: input.browserInfo ? scrubSensitiveText(input.browserInfo, 180) : null,
+      userIdHash: hashUserId(input.userId),
+      stackPreview: cleanStack,
+      suggestedFix: suggestFixForError(input.category, cleanMessage, cleanRoute, input.httpStatus),
+      occurrenceCount: 1,
+      firstOccurredAt: nowIso,
+      lastOccurredAt: nowIso,
+      resolvedAt: null,
+      resolvedBy: null,
+      resolutionNotes: null,
+      alertEmailSent: false,
+      alertPushSent: false,
+      metadata: sanitizeErrorMetadata(input.metadata)
+    };
+    list.unshift(existing);
+    saveStore(list);
+    shouldDispatchAlert = true;
+  }
+  if (shouldDispatchAlert) {
+    await dispatchAdminAlertsForError(existing, input.forceAlert).catch(() => {
+    });
+    saveStore(list);
+  }
+  await persistRecordToPg(existing).catch(() => {
+  });
+  return existing;
+}
+async function captureFrontendClientError(params) {
+  const now = Date.now();
+  const bucket = clientIpRateMap.get(params.ip) || { count: 0, resetAt: now + 6e4 };
+  if (now > bucket.resetAt) {
+    bucket.count = 0;
+    bucket.resetAt = now + 6e4;
+  }
+  bucket.count += 1;
+  clientIpRateMap.set(params.ip, bucket);
+  if (bucket.count > 20) {
+    return { captured: false, ignoredReason: "rate_limited" };
+  }
+  const p = params.payload || {};
+  const httpStatus = typeof p.httpStatus === "number" ? p.httpStatus : null;
+  const message = String(p.message || "").trim();
+  if (!message) {
+    return { captured: false, ignoredReason: "empty_message" };
+  }
+  if (isRoutineValidationError({ httpStatus, message, errorCode: p.errorCode })) {
+    return { captured: false, ignoredReason: "routine_validation_error" };
+  }
+  const category = p.category === "frontend_api" || httpStatus && httpStatus >= 500 ? "frontend_api" : "frontend_runtime";
+  const severity = p.severity === "critical" || p.severity === "high" || p.severity === "medium" || p.severity === "low" ? p.severity : category === "frontend_runtime" ? "high" : httpStatus && httpStatus >= 500 ? "high" : "medium";
+  const rec = await captureSystemError({
+    severity,
+    source: "frontend",
+    category,
+    title: typeof p.title === "string" ? p.title : void 0,
+    message,
+    errorCode: typeof p.errorCode === "string" ? p.errorCode : null,
+    httpStatus,
+    route: typeof p.route === "string" ? p.route : null,
+    method: typeof p.method === "string" ? p.method : null,
+    component: typeof p.component === "string" ? p.component : null,
+    browserInfo: params.userAgent || (typeof p.browserInfo === "string" ? p.browserInfo : null),
+    userId: params.userId || null,
+    stack: typeof p.stack === "string" ? p.stack : null,
+    metadata: typeof p.metadata === "object" ? p.metadata : void 0
+  });
+  return { captured: Boolean(rec), error: rec };
+}
+async function listSystemErrors(filters) {
+  let records = [...loadStore()];
+  if (isDatabaseAvailable()) {
+    try {
+      await ensurePgTable();
+      const res = await query(
+        `SELECT * FROM public.system_error_logs ORDER BY last_occurred_at DESC LIMIT 250`
+      );
+      if (res.rows && res.rows.length > 0) {
+        const bySig = /* @__PURE__ */ new Map();
+        for (const row of res.rows) {
+          bySig.set(row.signature, {
+            id: row.id,
+            referenceId: row.reference_id,
+            signature: row.signature,
+            severity: row.severity,
+            source: row.source,
+            category: row.category,
+            status: row.status,
+            title: row.title,
+            message: row.message,
+            errorCode: row.error_code,
+            httpStatus: row.http_status,
+            route: row.route,
+            method: row.method,
+            component: row.component,
+            environment: row.environment || "production",
+            browserInfo: row.browser_info,
+            userIdHash: row.user_id_hash,
+            stackPreview: row.stack_preview,
+            suggestedFix: row.suggested_fix || "Review error logs and recent changes.",
+            occurrenceCount: Number(row.occurrence_count || 1),
+            firstOccurredAt: new Date(row.first_occurred_at).toISOString(),
+            lastOccurredAt: new Date(row.last_occurred_at).toISOString(),
+            resolvedAt: row.resolved_at ? new Date(row.resolved_at).toISOString() : null,
+            resolvedBy: row.resolved_by || null,
+            resolutionNotes: row.resolution_notes || null,
+            alertEmailSent: Boolean(row.alert_email_sent),
+            alertPushSent: Boolean(row.alert_push_sent),
+            metadata: row.metadata || {}
+          });
+        }
+        for (const mem of records) {
+          if (!bySig.has(mem.signature)) bySig.set(mem.signature, mem);
+        }
+        records = Array.from(bySig.values());
+      }
+    } catch {
+    }
+  }
+  records.sort((a, b) => new Date(b.lastOccurredAt).getTime() - new Date(a.lastOccurredAt).getTime());
+  if (filters?.severity && filters.severity !== "all") {
+    records = records.filter((r2) => r2.severity === filters.severity);
+  }
+  if (filters?.status && filters.status !== "all") {
+    records = records.filter((r2) => r2.status === filters.status);
+  }
+  if (filters?.category && filters.category !== "all") {
+    records = records.filter((r2) => r2.category === filters.category);
+  }
+  if (filters?.search && filters.search.trim()) {
+    const q = filters.search.trim().toLowerCase();
+    records = records.filter(
+      (r2) => r2.title.toLowerCase().includes(q) || r2.message.toLowerCase().includes(q) || r2.referenceId.toLowerCase().includes(q) || (r2.route || "").toLowerCase().includes(q) || (r2.component || "").toLowerCase().includes(q)
+    );
+  }
+  const limit = Math.min(200, Math.max(1, Number(filters?.limit || 100)));
+  return records.slice(0, limit);
+}
+async function resolveSystemError(params) {
+  const list = loadStore();
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const found = list.find((r2) => r2.id === params.id || r2.referenceId === params.id);
+  if (found) {
+    found.status = "resolved";
+    found.resolvedAt = nowIso;
+    found.resolvedBy = params.adminEmail;
+    found.resolutionNotes = params.notes ? scrubSensitiveText(params.notes, 300) : null;
+    saveStore(list);
+  }
+  if (isDatabaseAvailable()) {
+    try {
+      await ensurePgTable();
+      const res = await query(
+        `UPDATE public.system_error_logs
+         SET status = 'resolved', resolved_at = NOW(), resolved_by = $2, resolution_notes = $3
+         WHERE id = $1 OR reference_id = $1
+         RETURNING *`,
+        [params.id, params.adminEmail, params.notes ? scrubSensitiveText(params.notes, 300) : null]
+      );
+      if (res.rows[0] && found) return found;
+    } catch {
+    }
+  }
+  return found || null;
+}
+async function reopenSystemError(params) {
+  const list = loadStore();
+  const found = list.find((r2) => r2.id === params.id || r2.referenceId === params.id);
+  if (found) {
+    found.status = "reopened";
+    found.resolvedAt = null;
+    found.resolvedBy = null;
+    saveStore(list);
+  }
+  if (isDatabaseAvailable()) {
+    try {
+      await ensurePgTable();
+      await query(
+        `UPDATE public.system_error_logs
+         SET status = 'reopened', resolved_at = NULL, resolved_by = NULL
+         WHERE id = $1 OR reference_id = $1`,
+        [params.id]
+      );
+    } catch {
+    }
+  }
+  return found || null;
+}
+async function getErrorMonitorSummary() {
+  const all = await listSystemErrors({ limit: 250 });
+  const now = Date.now();
+  const oneDayAgo = now - 24 * 60 * 60 * 1e3;
+  let openCount = 0;
+  let criticalOpenCount = 0;
+  let highOpenCount = 0;
+  let mediumOpenCount = 0;
+  let lowOpenCount = 0;
+  let resolvedCount = 0;
+  let errorsLast24h = 0;
+  for (const r2 of all) {
+    if (new Date(r2.lastOccurredAt).getTime() >= oneDayAgo) {
+      errorsLast24h += r2.occurrenceCount;
+    }
+    if (r2.status === "resolved") {
+      resolvedCount += 1;
+    } else {
+      openCount += 1;
+      if (r2.severity === "critical") criticalOpenCount += 1;
+      else if (r2.severity === "high") highOpenCount += 1;
+      else if (r2.severity === "medium") mediumOpenCount += 1;
+      else lowOpenCount += 1;
+    }
+  }
+  return {
+    totalTrackedIssues: all.length,
+    openCount,
+    criticalOpenCount,
+    highOpenCount,
+    mediumOpenCount,
+    lowOpenCount,
+    resolvedCount,
+    errorsLast24h,
+    queuedAlertEmails: pendingAlertEmailQueue.length,
+    lastErrorAt: all[0]?.lastOccurredAt || null
+  };
+}
+function installGlobalProcessErrorHandlers() {
+  const g5 = globalThis;
+  if (g5.__myMoneyErrorHandlersInstalled || process.env.NODE_ENV === "test") return;
+  g5.__myMoneyErrorHandlersInstalled = true;
+  process.on("unhandledRejection", (reason) => {
+    const msg = reason instanceof Error ? reason.message : String(reason || "Unhandled promise rejection");
+    const stack = reason instanceof Error ? reason.stack : void 0;
+    void captureSystemError({
+      severity: "high",
+      source: "backend",
+      category: "process_uncaught",
+      title: "Unhandled Promise Rejection",
+      message: msg,
+      stack
+    }).catch(() => {
+    });
+  });
+  process.on("uncaughtExceptionMonitor", (err, origin) => {
+    void captureSystemError({
+      severity: "critical",
+      source: "backend",
+      category: "process_uncaught",
+      title: `Uncaught Exception (${origin})`,
+      message: err?.message || "Uncaught process exception",
+      stack: err?.stack
+    }).catch(() => {
+    });
+  });
+}
+var PRIMARY_ERROR_FILE, TMP_ERROR_FILE, MAX_RECORDS, ALERT_COOLDOWN_MS, GLOBAL_EMAIL_WINDOW_MS, MAX_EMAILS_PER_WINDOW, memoryErrors, pgSchemaInitialized, signatureAlertCooldownMap, sentEmailTimestamps, pendingAlertEmailQueue, SENSITIVE_KEY_PATTERN, clientIpRateMap;
+var init_errorMonitor = __esm({
+  "server/errorMonitor.ts"() {
+    init_db();
+    init_config();
+    init_adminSettingsStore();
+    PRIMARY_ERROR_FILE = path9.resolve(process.cwd(), ".data", "system-error-logs.json");
+    TMP_ERROR_FILE = path9.resolve(os7.tmpdir(), "mymoney-system-error-logs.json");
+    MAX_RECORDS = 300;
+    ALERT_COOLDOWN_MS = 10 * 60 * 1e3;
+    GLOBAL_EMAIL_WINDOW_MS = 15 * 60 * 1e3;
+    MAX_EMAILS_PER_WINDOW = 10;
+    memoryErrors = null;
+    pgSchemaInitialized = false;
+    signatureAlertCooldownMap = /* @__PURE__ */ new Map();
+    sentEmailTimestamps = [];
+    pendingAlertEmailQueue = [];
+    SENSITIVE_KEY_PATTERN = /password|pass|secret|token|authorization|cookie|apikey|api_key|smtp|private_key|auth|cvv|pin|otp|amount|balance|upi/i;
+    clientIpRateMap = /* @__PURE__ */ new Map();
+  }
+});
+
+// server/healthMonitor.ts
+function getSupabaseRestConfig2() {
+  const url = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || DEFAULT_SUPABASE_URL2).replace(/\/+$/, "");
+  const key = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_ANON_KEY || DEFAULT_SUPABASE_KEY2;
+  return { url, key };
+}
+function formatDurationHuman(ms) {
+  if (!ms || ms <= 0) return "< 1s";
+  const totalSec = Math.round(ms / 1e3);
+  const h2 = Math.floor(totalSec / 3600);
+  const m2 = Math.floor(totalSec % 3600 / 60);
+  const s2 = totalSec % 60;
+  if (h2 > 0) return `${h2}h ${m2}m ${s2}s`;
+  if (m2 > 0) return `${m2}m ${s2}s`;
+  return `${s2}s`;
+}
+function escapeHtml5(val) {
+  return String(val ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+function classifyErrorCategory(serviceKey, errorDetails) {
+  const msg = String(errorDetails || "").toLowerCase();
+  if (msg.includes("timeout") || msg.includes("abort")) return "Timeout / Latency Saturation";
+  if (msg.includes("502") || msg.includes("503") || msg.includes("504") || msg.includes("520")) return "Upstream Gateway / Infrastructure Error";
+  if (msg.includes("too many clients") || msg.includes("connection")) return "Connection Pool Saturation";
+  if (msg.includes("pgrst") || msg.includes("schema cache")) return "PostgREST Schema Cache / API Error";
+  if (msg.includes("smtp") || serviceKey === "email_service") return "SMTP / Email Delivery Failure";
+  if (serviceKey.startsWith("firebase_")) return "Secondary Firebase Service Error";
+  return "Service Health Degradation";
+}
+function getRecommendedAction(serviceKey, transition) {
+  if (transition === "recovery") {
+    return "Verify pending outbox count reaches 0 in Admin \u2192 System Management \u2192 Database & Service Health. No manual rollback required unless conflicts are listed.";
+  }
+  switch (serviceKey) {
+    case "supabase_postgrest":
+      return "Check Supabase Dashboard \u2192 Project Health \u2192 PostgREST logs, Nano RAM/connection pressure, and reload schema cache (NOTIFY pgrst, 'reload schema') if needed. Automatic failover is monitoring.";
+    case "supabase_db":
+      return "Inspect Supabase PostgreSQL connections (ensure Supavisor port 6543 pooler is used) and Nano compute RAM. Writes will route safely or pause to protect financial integrity.";
+    case "firebase_db":
+      return "Verify Firebase Service Account credentials and Firestore quota/rules. Primary Supabase continues serving traffic while outbox queues pending syncs.";
+    case "email_service":
+      return "Verify SMTP credentials in Admin \u2192 Settings \u2192 SMTP Configuration. Alerts remain persisted in the Admin Notification Center and durable retry queue.";
+    default:
+      return "Open Admin \u2192 System Management \u2192 Database & Service Health to inspect live probe errors and history.";
+  }
+}
+async function probeHttp(url, headers, timeoutMs = 4500) {
+  const t0 = Date.now();
+  try {
+    const res = await fetch(url, { headers, signal: AbortSignal.timeout(timeoutMs) });
+    const text = await res.text().catch(() => "");
+    return {
+      ok: res.ok,
+      status: res.status,
+      ms: Date.now() - t0,
+      bodySnippet: text.slice(0, 160)
+    };
+  } catch (err) {
+    return { ok: false, status: 0, ms: Date.now() - t0, error: err?.message || "Timeout / Network error" };
+  }
+}
+async function updateServiceStatus(key, nextStatus, responseTimeMs, errorDetails) {
+  const rec = serviceMap.get(key);
+  if (!rec) return;
+  const prevStatus = rec.status;
+  const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+  rec.lastCheckedAt = nowIso;
+  rec.responseTimeMs = responseTimeMs;
+  rec.errorDetails = errorDetails;
+  if (nextStatus === "unhealthy") {
+    rec.consecutiveFailures += 1;
+    rec.lastFailureAt = nowIso;
+    if (!failureStartedAtMap.has(key)) {
+      failureStartedAtMap.set(key, now);
+    }
+    if (prevStatus !== "unhealthy") {
+      await dispatchServiceAlert({
+        serviceKey: key,
+        serviceLabel: rec.label,
+        transition: "failure",
+        errorDetails: errorDetails || "Service probe failed",
+        severity: key === "supabase_db" || key === "supabase_postgrest" || key === "firebase_db" ? "critical" : "high"
+      }).catch(() => {
+      });
+    } else {
+      const startedAt = failureStartedAtMap.get(key) || now;
+      const lastEsc = lastEscalatedAtMap.get(key) || startedAt;
+      if (now - lastEsc >= ESCALATION_INTERVAL_MS) {
+        lastEscalatedAtMap.set(key, now);
+        await dispatchServiceAlert({
+          serviceKey: key,
+          serviceLabel: `${rec.label} (Prolonged Outage Escalation)`,
+          transition: "escalation",
+          errorDetails: errorDetails || "Continuous service failure",
+          severity: "critical",
+          downtimeMs: now - startedAt,
+          bypassCooldown: true
+        }).catch(() => {
+        });
+      }
+    }
+  } else if (nextStatus === "healthy") {
+    if (prevStatus === "unhealthy") {
+      rec.lastRecoveryAt = nowIso;
+      const startedAt = failureStartedAtMap.get(key);
+      const downtimeMs = startedAt ? Math.max(0, now - startedAt) : null;
+      failureStartedAtMap.delete(key);
+      lastEscalatedAtMap.delete(key);
+      await dispatchServiceAlert({
+        serviceKey: key,
+        serviceLabel: rec.label,
+        transition: "recovery",
+        errorDetails: null,
+        severity: "high",
+        downtimeMs
+      }).catch(() => {
+      });
+    }
+    rec.consecutiveFailures = 0;
+  }
+  rec.status = nextStatus;
+  if (isDatabaseAvailable()) {
+    await query(
+      `INSERT INTO public.service_health_logs (service_name, status, response_time_ms, error_message)
+       VALUES ($1, $2, $3, $4)`,
+      [key, nextStatus, responseTimeMs, errorDetails]
+    ).catch(() => {
+    });
+  }
+}
+function buildAlertEmailHtml(params) {
+  const istTime = new Date(params.timestampIso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) + " IST";
+  const headerBg = params.transition === "recovery" ? "#065f46" : params.severity === "critical" ? "#991b1b" : "#b45309";
+  const badgeText = params.transition === "recovery" ? "RECOVERED" : params.transition === "escalation" ? "ESCALATED OUTAGE" : params.severity.toUpperCase() + " FAILURE";
+  return `
+<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden;">
+  <div style="background:${headerBg};padding:20px 24px;color:#ffffff;">
+    <div style="font-size:11px;font-weight:700;letter-spacing:1px;opacity:0.9;">${escapeHtml5(APP_CONFIG.appName)} \xB7 ${badgeText}</div>
+    <h2 style="margin:6px 0 0;font-size:18px;">${escapeHtml5(params.subject)}</h2>
+  </div>
+  <div style="padding:22px 24px;color:#0f172a;font-size:13px;line-height:1.6;">
+    <table style="width:100%;border-collapse:collapse;margin-bottom:16px;">
+      <tr><td style="padding:6px 0;color:#64748b;width:180px;"><strong>Project</strong></td><td>${escapeHtml5(APP_CONFIG.appName)} (${escapeHtml5(APP_CONFIG.companyName)})</td></tr>
+      <tr><td style="padding:6px 0;color:#64748b;"><strong>Service / Component</strong></td><td>${escapeHtml5(params.serviceLabel)} (<code>${escapeHtml5(params.serviceKey)}</code>)</td></tr>
+      <tr><td style="padding:6px 0;color:#64748b;"><strong>Event Time</strong></td><td>${escapeHtml5(istTime)} (${escapeHtml5(params.timestampIso)})</td></tr>
+      <tr><td style="padding:6px 0;color:#64748b;"><strong>Error Category</strong></td><td>${escapeHtml5(params.errorCategory)}</td></tr>
+      <tr><td style="padding:6px 0;color:#64748b;"><strong>Severity</strong></td><td style="text-transform:uppercase;font-weight:700;">${escapeHtml5(params.severity)}</td></tr>
+      <tr><td style="padding:6px 0;color:#64748b;"><strong>Automatic Failover</strong></td><td>${params.failoverOccurred ? "Active (" + escapeHtml5(params.activeProvider) + ")" : "Not Activated (Primary Active)"}</td></tr>
+      <tr><td style="padding:6px 0;color:#64748b;"><strong>Active Database</strong></td><td><strong>${escapeHtml5(params.activeProvider)}</strong> (Fencing Epoch #${params.providerEpoch})</td></tr>
+      <tr><td style="padding:6px 0;color:#64748b;"><strong>Sync Outbox Status</strong></td><td>Pending: ${params.pendingSync} \xB7 Failed: ${params.failedSync}</td></tr>
+      ${params.downtimeMs !== null ? `<tr><td style="padding:6px 0;color:#64748b;"><strong>Downtime Duration</strong></td><td><strong>${escapeHtml5(formatDurationHuman(params.downtimeMs))}</strong></td></tr>` : ""}
+    </table>
+    ${params.errorDetails ? `<div style="background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:12px 14px;margin-bottom:14px;color:#991b1b;"><strong>Diagnostic Details:</strong> ${escapeHtml5(params.errorDetails)}</div>` : ""}
+    <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px 14px;">
+      <strong>Recommended Action:</strong><br/>${escapeHtml5(params.recommendedAction)}
+    </div>
+  </div>
+</div>`;
+}
+async function dispatchServiceAlert(params) {
+  const dedupKey = `${params.serviceKey}:${params.transition}`;
+  const lastSent = alertCooldownMap.get(dedupKey) || 0;
+  if (!params.bypassCooldown && Date.now() - lastSent < ALERT_COOLDOWN_MS2) {
+    return { skipped: true, reason: "deduplicated_cooldown" };
+  }
+  alertCooldownMap.set(dedupKey, Date.now());
+  const failover = getFailoverState();
+  const outbox = getOutboxSummary();
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const severity = params.severity || (params.transition === "recovery" ? "high" : "critical");
+  const errorCategory = params.transition === "recovery" ? "Service Recovery" : classifyErrorCategory(params.serviceKey, params.errorDetails);
+  const recommendedAction = params.recommendedAction || getRecommendedAction(params.serviceKey, params.transition);
+  const subject = params.transition === "recovery" ? `${APP_CONFIG.appName} \u2014 ${params.serviceLabel} Recovered` : params.transition === "escalation" ? `${APP_CONFIG.appName} \u2014 [ESCALATED] ${params.serviceLabel}` : `${APP_CONFIG.appName} \u2014 ${params.serviceLabel} Failure`;
+  const message = params.transition === "recovery" ? `${params.serviceLabel} has recovered after ${formatDurationHuman(params.downtimeMs)}. Active database: ${failover.activeProvider} (Epoch ${failover.providerEpoch}). Pending sync: ${outbox.pending}, Failed sync: ${outbox.failed}.` : `${params.serviceLabel} is unhealthy (${params.errorDetails || "probe timeout"}). Category: ${errorCategory}. Active database: ${failover.activeProvider} (Epoch ${failover.providerEpoch}). Pending sync: ${outbox.pending}. ${recommendedAction}`;
+  const alertId = `alt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const record = {
+    id: alertId,
+    serviceKey: params.serviceKey,
+    serviceLabel: params.serviceLabel,
+    transition: params.transition,
+    severity,
+    subject,
+    message,
+    emailStatus: "skipped",
+    emailError: null,
+    inAppStatus: "failed",
+    pushTriggered: false,
+    downtimeMs: params.downtimeMs ?? null,
+    attempts: 1,
+    createdAt: nowIso
+  };
+  try {
+    const { recordAdminNotification: recordAdminNotification2 } = await Promise.resolve().then(() => (init_notificationService(), notificationService_exports));
+    const ok = await recordAdminNotification2({
+      eventType: "critical_alert",
+      title: subject,
+      message,
+      metadata: {
+        alertId,
+        serviceKey: params.serviceKey,
+        transition: params.transition,
+        severity,
+        errorCategory,
+        activeProvider: failover.activeProvider,
+        epoch: failover.providerEpoch,
+        pendingSync: outbox.pending,
+        failedSync: outbox.failed,
+        downtimeMs: params.downtimeMs ?? null,
+        deepLink: "database"
+      }
+    });
+    record.inAppStatus = ok ? "sent" : "failed";
+    record.pushTriggered = Boolean(ok);
+  } catch {
+    record.inAppStatus = "failed";
+  }
+  const recipient = await getEffectiveSupportAlertEmail().catch(() => APP_CONFIG.supportEmail);
+  const html = buildAlertEmailHtml({
+    subject,
+    serviceLabel: params.serviceLabel,
+    serviceKey: params.serviceKey,
+    transition: params.transition,
+    severity,
+    errorCategory,
+    errorDetails: params.errorDetails,
+    activeProvider: failover.activeProvider,
+    providerEpoch: failover.providerEpoch,
+    failoverOccurred: failover.activeProvider !== "supabase",
+    pendingSync: outbox.pending,
+    failedSync: outbox.failed,
+    downtimeMs: params.downtimeMs ?? null,
+    recommendedAction,
+    timestampIso: nowIso
+  });
+  try {
+    const { sendEmailDetailed: sendEmailDetailed2 } = await Promise.resolve().then(() => (init_email(), email_exports));
+    const emailRes = await sendEmailDetailed2({
+      to: recipient,
+      subject,
+      html,
+      text: message,
+      emailType: `service_${params.transition}_alert`
+    });
+    if (emailRes.success) {
+      record.emailStatus = "sent";
+    } else {
+      record.emailStatus = "queued";
+      record.emailError = emailRes.error || "SMTP unavailable";
+      if (pendingEmailAlertQueue.length < 50) {
+        pendingEmailAlertQueue.push({
+          recordId: alertId,
+          to: recipient,
+          subject,
+          html,
+          text: message,
+          attempts: 1,
+          nextRetryAt: Date.now() + 6e4
+        });
+      }
+    }
+  } catch (err) {
+    record.emailStatus = "queued";
+    record.emailError = err?.message || "Email dispatch error";
+  }
+  alertDeliveryLog.unshift(record);
+  if (alertDeliveryLog.length > 60) alertDeliveryLog.length = 60;
+  return { skipped: false, record };
+}
+async function drainPendingEmailAlertQueue() {
+  const now = Date.now();
+  let attempted = 0;
+  let delivered = 0;
+  for (let i2 = pendingEmailAlertQueue.length - 1; i2 >= 0; i2--) {
+    const item = pendingEmailAlertQueue[i2];
+    if (item.nextRetryAt > now) continue;
+    attempted += 1;
+    item.attempts += 1;
+    try {
+      const { sendEmailDetailed: sendEmailDetailed2 } = await Promise.resolve().then(() => (init_email(), email_exports));
+      const res = await sendEmailDetailed2({
+        to: item.to,
+        subject: item.subject,
+        html: item.html,
+        text: item.text,
+        emailType: "service_alert_retry"
+      });
+      const logEntry = alertDeliveryLog.find((a) => a.id === item.recordId);
+      if (res.success) {
+        delivered += 1;
+        if (logEntry) {
+          logEntry.emailStatus = "sent";
+          logEntry.emailError = null;
+          logEntry.attempts = item.attempts;
+        }
+        pendingEmailAlertQueue.splice(i2, 1);
+      } else {
+        if (logEntry) {
+          logEntry.emailError = res.error || "Retry failed";
+          logEntry.attempts = item.attempts;
+        }
+        if (item.attempts >= 5) {
+          if (logEntry) logEntry.emailStatus = "failed";
+          pendingEmailAlertQueue.splice(i2, 1);
+        } else {
+          item.nextRetryAt = Date.now() + Math.min(9e5, 6e4 * Math.pow(2, item.attempts));
+        }
+      }
+    } catch {
+      item.nextRetryAt = Date.now() + 12e4;
+    }
+  }
+  return { attempted, delivered, remaining: pendingEmailAlertQueue.length };
+}
+async function probeSmtpHealth() {
+  const t0 = Date.now();
+  try {
+    const cfg = await getEffectiveSmtpConfig();
+    if (!cfg.enabled) {
+      return { status: "degraded", ms: Date.now() - t0, error: "SMTP disabled in Admin Settings" };
+    }
+    if (!cfg.configured) {
+      return { status: "unknown", ms: Date.now() - t0, error: "SMTP credentials not configured (SMTP_PASS or Admin SMTP settings)" };
+    }
+    const transporter = nodemailer_default.createTransport({
+      host: cfg.host,
+      port: cfg.port,
+      secure: cfg.secure,
+      auth: { user: cfg.user, pass: cfg.pass },
+      connectionTimeout: 4e3,
+      greetingTimeout: 4e3
+    });
+    await Promise.race([
+      transporter.verify(),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("SMTP verify timeout")), 4500))
+    ]);
+    return { status: "healthy", ms: Date.now() - t0, error: null };
+  } catch (err) {
+    return { status: "unhealthy", ms: Date.now() - t0, error: err?.message || "SMTP verification failed" };
+  }
+}
+async function runIndependentHealthCheck(overrides) {
+  const { url, key } = getSupabaseRestConfig2();
+  if (overrides?.simulateSupabaseDbDown) {
+    await updateServiceStatus("supabase_db", "unhealthy", 0, "Simulated database outage");
+  } else if (isDatabaseConfigured) {
+    const dbProbe = await probeDatabaseRecovery();
+    await updateServiceStatus(
+      "supabase_db",
+      dbProbe.ok ? "healthy" : "unhealthy",
+      dbProbe.latencyMs,
+      dbProbe.ok ? null : dbProbe.error || "PostgreSQL probe failed"
+    );
+  } else {
+    await updateServiceStatus(
+      "supabase_db",
+      "unknown",
+      null,
+      "DATABASE_URL not configured in server env (PostgreSQL pool inactive; REST mode active)"
+    );
+  }
+  if (overrides?.simulateSupabasePostgrestDown) {
+    await updateServiceStatus("supabase_postgrest", "unhealthy", 5e3, "Simulated PostgREST outage / timeout");
+  } else if (url && key) {
+    const [restP, authP, storP, rtP, fnP] = await Promise.all([
+      probeHttp(`${url}/rest/v1/app_settings?select=key&limit=1`, { apikey: key, Authorization: `Bearer ${key}` }),
+      probeHttp(`${url}/auth/v1/health`, { apikey: key }),
+      probeHttp(`${url}/storage/v1/bucket`, { apikey: key, Authorization: `Bearer ${key}` }),
+      probeHttp(`${url}/realtime/v1/`, { apikey: key }),
+      probeHttp(`${url}/functions/v1/`, { apikey: key })
+    ]);
+    const restStatus = restP.ok ? restP.ms > 2500 ? "degraded" : "healthy" : "unhealthy";
+    const restErr = restP.ok ? restP.ms > 2500 ? `High latency (${restP.ms}ms) \u2014 inspect Nano RAM & connection count` : null : restP.error || `PostgREST HTTP ${restP.status}${restP.bodySnippet ? `: ${restP.bodySnippet.slice(0, 80)}` : ""}`;
+    const rtHealthy = rtP.status > 0 && rtP.status < 500;
+    const fnHealthy = fnP.status > 0 && fnP.status < 500;
+    await Promise.all([
+      updateServiceStatus("supabase_postgrest", restStatus, restP.ms, restErr),
+      updateServiceStatus(
+        "supabase_auth",
+        authP.ok ? "healthy" : "unhealthy",
+        authP.ms,
+        authP.ok ? null : authP.error || `HTTP ${authP.status}`
+      ),
+      updateServiceStatus(
+        "supabase_storage",
+        storP.ok ? "healthy" : storP.status >= 500 || storP.status === 0 ? "unhealthy" : "degraded",
+        storP.ms,
+        storP.ok ? null : storP.error || `HTTP ${storP.status}`
+      ),
+      updateServiceStatus(
+        "supabase_realtime",
+        rtHealthy ? "healthy" : "unhealthy",
+        rtP.ms,
+        rtHealthy ? null : rtP.error || `HTTP ${rtP.status}`
+      ),
+      updateServiceStatus(
+        "supabase_edge_functions",
+        fnHealthy ? "healthy" : "unhealthy",
+        fnP.ms,
+        fnHealthy ? null : fnP.error || `HTTP ${fnP.status}`
+      )
+    ]);
+  } else {
+    for (const k of ["supabase_postgrest", "supabase_auth", "supabase_storage", "supabase_realtime", "supabase_edge_functions"]) {
+      await updateServiceStatus(k, "unknown", null, "SUPABASE_URL or API key not configured");
+    }
+  }
+  if (overrides?.simulateFirebaseDown) {
+    await updateServiceStatus("firebase_db", "unhealthy", 0, "Simulated Firebase Firestore outage");
+  } else {
+    const [fbDb, fbAuth, fbStorage] = await Promise.all([
+      checkFirebaseHealth(),
+      checkFirebaseAuthHealth(),
+      checkFirebaseStorageHealth()
+    ]);
+    await Promise.all([
+      updateServiceStatus("firebase_db", fbDb.status, fbDb.responseTimeMs, fbDb.status === "healthy" ? null : fbDb.message),
+      updateServiceStatus("firebase_auth", fbAuth.status, fbAuth.responseTimeMs, fbAuth.status === "healthy" ? null : fbAuth.message),
+      updateServiceStatus("firebase_storage", fbStorage.status, fbStorage.responseTimeMs, fbStorage.status === "healthy" ? null : fbStorage.message),
+      updateServiceStatus(
+        "firebase_push",
+        APP_CONFIG.vapid.publicKey && APP_CONFIG.vapid.isPersistent ? "healthy" : APP_CONFIG.vapid.publicKey ? "degraded" : "unhealthy",
+        0,
+        APP_CONFIG.vapid.isPersistent ? null : "VAPID keys are ephemeral; set VAPID_PUBLIC_KEY & VAPID_PRIVATE_KEY in env for persistent push across restarts."
+      )
+    ]);
+  }
+  const outbox = getOutboxSummary();
+  const smtpProbe = await probeSmtpHealth();
+  await Promise.all([
+    updateServiceStatus("app_api", "healthy", 1, null),
+    updateServiceStatus(
+      "sync_engine",
+      outbox.failed >= 5 ? "unhealthy" : outbox.failed > 0 ? "degraded" : "healthy",
+      1,
+      outbox.failed > 0 ? `${outbox.failed} failed sync event(s), ${outbox.pending} pending` : null
+    ),
+    updateServiceStatus("email_service", smtpProbe.status, smtpProbe.ms, smtpProbe.error),
+    updateServiceStatus("cache_layer", "healthy", 0, null)
+  ]);
+  const dbRec = serviceMap.get("supabase_db");
+  const restRec = serviceMap.get("supabase_postgrest");
+  const fbRec = serviceMap.get("firebase_db");
+  const supabaseDbHealthy = dbRec.status === "healthy" || !isDatabaseConfigured && !overrides?.simulateSupabaseDbDown && restRec.status !== "unhealthy";
+  const supabasePostgrestHealthy = restRec.status === "healthy" || restRec.status === "degraded";
+  const firebaseHealthy = fbRec.status === "healthy" || !isFirebaseDbConfigured() && fbRec.status !== "unhealthy";
+  const transition = await evaluateFailoverTransition({
+    supabaseDbHealthy,
+    supabasePostgrestHealthy,
+    firebaseHealthy
+  });
+  if (transition.state.activeProvider === "supabase") {
+    void processOutboxQueue(25, { allowPrimaryReconcile: true }).catch(() => {
+    });
+  }
+  if (smtpProbe.status === "healthy" && pendingEmailAlertQueue.length > 0) {
+    void drainPendingEmailAlertQueue().catch(() => {
+    });
+  }
+  if (smtpProbe.status === "healthy") {
+    void Promise.resolve().then(() => (init_errorMonitor(), errorMonitor_exports)).then((m2) => m2.drainErrorAlertRetryQueue()).catch(() => {
+    });
+  }
+  const unhealthy = Array.from(serviceMap.values()).filter((s2) => s2.status === "unhealthy").map((s2) => s2.key);
+  const degraded = Array.from(serviceMap.values()).filter((s2) => s2.status === "degraded").map((s2) => s2.key);
+  recentHealthHistory.unshift({
+    timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+    activeProvider: transition.state.activeProvider,
+    unhealthyServices: unhealthy,
+    degradedServices: degraded
+  });
+  if (recentHealthHistory.length > 50) recentHealthHistory.length = 50;
+  return {
+    services: Array.from(serviceMap.values()),
+    failoverState: transition.state,
+    transitioned: transition.transitioned
+  };
+}
+function ensurePeriodicHealthMonitorStarted() {
+  if (process.env.VERCEL || process.env.NODE_ENV === "test") return;
+  const g5 = globalThis;
+  if (g5.__myMoneyHealthMonitorTimer) return;
+  const INTERVAL_MS = 5 * 60 * 1e3;
+  g5.__myMoneyHealthMonitorTimer = setInterval(() => {
+    periodicRunCount += 1;
+    lastPeriodicRunAt = (/* @__PURE__ */ new Date()).toISOString();
+    void runIndependentHealthCheck().catch(() => {
+    });
+  }, INTERVAL_MS);
+  if (typeof g5.__myMoneyHealthMonitorTimer.unref === "function") {
+    g5.__myMoneyHealthMonitorTimer.unref();
+  }
+}
+function getFullHealthMatrix() {
+  return {
+    services: Array.from(serviceMap.values()),
+    failoverState: getFailoverState(),
+    failoverHistory: getFailoverHistory(),
+    reconciliationHistory: getReconciliationHistory(),
+    outbox: getOutboxSummary(),
+    backups: getBackupSnapshots(),
+    alerts: {
+      recent: alertDeliveryLog.slice(0, 25),
+      queuedEmailCount: pendingEmailAlertQueue.length
+    },
+    diagnostics: {
+      pgPool: getDbPoolDiagnostics(),
+      postgrest: getPostgrestClientMetrics(),
+      monitor: {
+        periodicRunCount,
+        lastPeriodicRunAt,
+        intervalSeconds: 300
+      }
+    },
+    healthHistory: recentHealthHistory.slice(0, 25),
+    concurrency: getConcurrencyMetrics(),
+    cache: appCache.getStats()
+  };
+}
+var DEFAULT_SUPABASE_URL2, DEFAULT_SUPABASE_KEY2, serviceMap, alertCooldownMap, failureStartedAtMap, lastEscalatedAtMap, ALERT_COOLDOWN_MS2, ESCALATION_INTERVAL_MS, alertDeliveryLog, pendingEmailAlertQueue, recentHealthHistory, lastPeriodicRunAt, periodicRunCount, SERVICE_DEFS;
+var init_healthMonitor = __esm({
+  "server/healthMonitor.ts"() {
+    init_nodemailer();
+    init_db();
+    init_config();
+    init_adminSettingsStore();
+    init_supabaseRestFallback();
+    init_firebaseDb();
+    init_dbFailover();
+    init_cache();
+    DEFAULT_SUPABASE_URL2 = "https://frgrfajnrzqwnevhlrio.supabase.co";
+    DEFAULT_SUPABASE_KEY2 = "sb_publishable_RHVRSE_Z4R1Qit3djpOfCA_L93zsRjg";
+    serviceMap = /* @__PURE__ */ new Map();
+    alertCooldownMap = /* @__PURE__ */ new Map();
+    failureStartedAtMap = /* @__PURE__ */ new Map();
+    lastEscalatedAtMap = /* @__PURE__ */ new Map();
+    ALERT_COOLDOWN_MS2 = 15 * 60 * 1e3;
+    ESCALATION_INTERVAL_MS = 60 * 60 * 1e3;
+    alertDeliveryLog = [];
+    pendingEmailAlertQueue = [];
+    recentHealthHistory = [];
+    lastPeriodicRunAt = null;
+    periodicRunCount = 0;
+    SERVICE_DEFS = [
+      { key: "supabase_db", label: "Supabase Database", group: "supabase" },
+      { key: "supabase_postgrest", label: "Supabase PostgREST", group: "supabase" },
+      { key: "supabase_auth", label: "Supabase Auth", group: "supabase" },
+      { key: "supabase_realtime", label: "Supabase Realtime", group: "supabase" },
+      { key: "supabase_storage", label: "Supabase Storage", group: "supabase" },
+      { key: "supabase_edge_functions", label: "Supabase Edge Functions", group: "supabase" },
+      { key: "firebase_db", label: "Firebase Database (Firestore)", group: "firebase" },
+      { key: "firebase_auth", label: "Firebase Auth", group: "firebase" },
+      { key: "firebase_storage", label: "Firebase Storage", group: "firebase" },
+      { key: "firebase_push", label: "Push Notifications", group: "firebase" },
+      { key: "app_api", label: "Application API", group: "application" },
+      { key: "sync_engine", label: "Synchronization Outbox", group: "application" },
+      { key: "email_service", label: "Email Service (SMTP)", group: "application" },
+      { key: "cache_layer", label: "Cache", group: "application" }
+    ];
+    for (const def of SERVICE_DEFS) {
+      serviceMap.set(def.key, {
+        ...def,
+        status: "unknown",
+        responseTimeMs: null,
+        lastCheckedAt: null,
+        lastFailureAt: null,
+        lastRecoveryAt: null,
+        consecutiveFailures: 0,
+        errorDetails: null
+      });
+    }
+    registerFailoverAlertHook(dispatchServiceAlert);
+  }
+});
+
 // server/storageService.ts
 import fs11 from "fs";
 import path10 from "path";
-import crypto18 from "crypto";
+import crypto19 from "crypto";
 function getSigningSecret() {
   const configured = process.env.DEVICE_COOKIE_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || "";
   if (configured) return configured;
   const g5 = globalThis;
   if (!g5.__mmLocalStorageSignSecret) {
-    g5.__mmLocalStorageSignSecret = crypto18.randomBytes(32).toString("hex");
+    g5.__mmLocalStorageSignSecret = crypto19.randomBytes(32).toString("hex");
   }
   return g5.__mmLocalStorageSignSecret;
 }
@@ -38014,7 +37647,7 @@ function getSupabaseStorageConfig() {
   return { url, serviceKey, enabled: Boolean(url && serviceKey) };
 }
 function hashOwnerId(userId) {
-  return crypto18.createHash("sha256").update(String(userId || "anon")).digest("hex").slice(0, 24);
+  return crypto19.createHash("sha256").update(String(userId || "anon")).digest("hex").slice(0, 24);
 }
 function resolveLocalBucketPath(bucket, objectKey) {
   const safeKey = String(objectKey || "").replace(/\\/g, "/").replace(/^\/+/, "");
@@ -38172,7 +37805,7 @@ async function createSignedPrivateUrl(params) {
     }
   }
   const payload = `${params.bucket}|${params.objectKey}|${params.ownerUserId}|${params.mimeType}|${expiresAtEpoch}`;
-  const sig = crypto18.createHmac("sha256", getSigningSecret()).update(payload).digest("hex");
+  const sig = crypto19.createHmac("sha256", getSigningSecret()).update(payload).digest("hex");
   const qs = new URLSearchParams({
     bucket: params.bucket,
     key: params.objectKey,
@@ -38192,12 +37825,12 @@ function verifySignedPrivateParams(params) {
     return false;
   }
   const payload = `${params.bucket}|${params.objectKey}|${params.ownerUserId}|${params.mimeType}|${expNum}`;
-  const expected = crypto18.createHmac("sha256", getSigningSecret()).update(payload).digest("hex");
+  const expected = crypto19.createHmac("sha256", getSigningSecret()).update(payload).digest("hex");
   try {
     const a = Buffer.from(params.sig, "hex");
     const b = Buffer.from(expected, "hex");
     if (a.length !== b.length) return false;
-    return crypto18.timingSafeEqual(a, b);
+    return crypto19.timingSafeEqual(a, b);
   } catch {
     return false;
   }
@@ -38246,7 +37879,7 @@ var init_storageService = __esm({
 // server/uploadSecurity.ts
 import fs12 from "fs";
 import path11 from "path";
-import crypto19 from "crypto";
+import crypto20 from "crypto";
 import { execFile } from "child_process";
 import { promisify } from "util";
 async function detectClamAvBinary() {
@@ -38416,7 +38049,7 @@ async function runClamAvScanBuffer(bytes) {
   }
   const tmpDir = path11.resolve(process.cwd(), ".data", "storage", "tmp-scan");
   fs12.mkdirSync(tmpDir, { recursive: true });
-  const tmpFile = path11.join(tmpDir, `scan_${crypto19.randomUUID()}.bin`);
+  const tmpFile = path11.join(tmpDir, `scan_${crypto20.randomUUID()}.bin`);
   try {
     fs12.writeFileSync(tmpFile, bytes);
     const args = bin.endsWith("clamdscan") ? ["--no-summary", tmpFile] : ["--no-summary", "--infected", tmpFile];
@@ -38502,7 +38135,7 @@ async function processSecureUpload(input) {
   }
   activeByUser.set(input.userId, currentUserActive + 1);
   updateActiveUploadsDelta(1);
-  const quarantineId = `q_${Date.now()}_${crypto19.randomBytes(5).toString("hex")}`;
+  const quarantineId = `q_${Date.now()}_${crypto20.randomBytes(5).toString("hex")}`;
   const rawName = String(input.filename || "upload.png").slice(0, 160);
   try {
     const fnCheck = sanitizeUploadFilename(rawName);
@@ -38517,7 +38150,7 @@ async function processSecureUpload(input) {
         quarantineId
       });
       appendUploadScanLog({
-        id: `log_${Date.now()}_${crypto19.randomBytes(3).toString("hex")}`,
+        id: `log_${Date.now()}_${crypto20.randomBytes(3).toString("hex")}`,
         quarantineId,
         userId: input.userId,
         purpose: input.purpose,
@@ -38570,7 +38203,7 @@ async function processSecureUpload(input) {
         };
       }
       const svgBuf = Buffer.from(svgCheck.sanitizedSvg, "utf8");
-      const sha2562 = crypto19.createHash("sha256").update(svgBuf).digest("hex");
+      const sha2562 = crypto20.createHash("sha256").update(svgBuf).digest("hex");
       const clamRes2 = await runClamAvScanBuffer(svgBuf);
       if (clamRes2.available && !clamRes2.clean) {
         await notifyAdminSecurityUploadThreat({
@@ -38601,7 +38234,7 @@ async function processSecureUpload(input) {
       });
       recordUploadMetric("success");
       appendUploadScanLog({
-        id: `log_${Date.now()}_${crypto19.randomBytes(3).toString("hex")}`,
+        id: `log_${Date.now()}_${crypto20.randomBytes(3).toString("hex")}`,
         quarantineId,
         userId: input.userId,
         purpose: input.purpose,
@@ -38647,7 +38280,7 @@ async function processSecureUpload(input) {
       };
     }
     const maxBytes = getLimitForPurpose(input.purpose);
-    const sha256 = crypto19.createHash("sha256").update(rawBytes).digest("hex");
+    const sha256 = crypto20.createHash("sha256").update(rawBytes).digest("hex");
     const qIndex = loadQuarantineIndex();
     const userUsedBytes = Object.values(qIndex).filter((r2) => r2.userId === input.userId && r2.status !== "deleted" && r2.status !== "rejected_malicious").reduce((sum, r2) => sum + (r2.byteSize || 0), 0);
     const quotaLimit = input.purpose === "admin_logo" || input.purpose === "admin_branding_variant" ? MAX_GLOBAL_BRANDING_BYTES : MAX_STORAGE_QUOTA_PER_USER_BYTES;
@@ -38703,7 +38336,7 @@ async function processSecureUpload(input) {
       saveQuarantineIndex(qIndex);
       persistQuarantineRecordDb(rejectedRec);
       appendUploadScanLog({
-        id: `log_${Date.now()}_${crypto19.randomBytes(3).toString("hex")}`,
+        id: `log_${Date.now()}_${crypto20.randomBytes(3).toString("hex")}`,
         quarantineId,
         userId: input.userId,
         purpose: input.purpose,
@@ -38767,7 +38400,7 @@ async function processSecureUpload(input) {
       saveQuarantineIndex(qIndex);
       persistQuarantineRecordDb(rec);
       appendUploadScanLog({
-        id: `log_${Date.now()}_${crypto19.randomBytes(3).toString("hex")}`,
+        id: `log_${Date.now()}_${crypto20.randomBytes(3).toString("hex")}`,
         quarantineId,
         userId: input.userId,
         purpose: input.purpose,
@@ -38826,7 +38459,7 @@ async function processSecureUpload(input) {
       saveQuarantineIndex(qIndex);
       persistQuarantineRecordDb(pendingRec);
       appendUploadScanLog({
-        id: `log_${Date.now()}_${crypto19.randomBytes(3).toString("hex")}`,
+        id: `log_${Date.now()}_${crypto20.randomBytes(3).toString("hex")}`,
         quarantineId,
         userId: input.userId,
         purpose: input.purpose,
@@ -38893,7 +38526,7 @@ async function processSecureUpload(input) {
     saveQuarantineIndex(qIndex);
     persistQuarantineRecordDb(approvedRec);
     appendUploadScanLog({
-      id: `log_${Date.now()}_${crypto19.randomBytes(3).toString("hex")}`,
+      id: `log_${Date.now()}_${crypto20.randomBytes(3).toString("hex")}`,
       quarantineId,
       userId: input.userId,
       purpose: input.purpose,
@@ -39025,9 +38658,9 @@ var init_uploadSecurity = __esm({
 });
 
 // server/siteControlCenter.ts
-import crypto20 from "crypto";
+import crypto21 from "crypto";
 import fs13 from "fs";
-import os7 from "os";
+import os8 from "os";
 import path12 from "path";
 function resolveWritableDir() {
   try {
@@ -39467,11 +39100,11 @@ function normalizeSiteControlCenterConfig(raw) {
     defaultTheme: ["light", "dark", "system"].includes(webRaw.defaultTheme) ? webRaw.defaultTheme : def.branding.website.defaultTheme
   };
   const templatesRaw = Array.isArray(r2.notifications?.templates) ? r2.notifications.templates : def.notifications.templates;
-  const normalizeBoolMap = (incoming2, base2) => {
+  const normalizeBoolMap = (incoming, base2) => {
     const out = { ...base2 };
-    if (incoming2 && typeof incoming2 === "object") {
+    if (incoming && typeof incoming === "object") {
       for (const key of Object.keys(base2)) {
-        if (typeof incoming2[key] === "boolean") out[key] = incoming2[key];
+        if (typeof incoming[key] === "boolean") out[key] = incoming[key];
       }
     }
     return out;
@@ -39905,7 +39538,7 @@ async function publishControlCenterChanges(options, actor) {
   nextPublished.appPopup = { ...nextPublished.appPopup, ...savedPopup };
   const summary = String(options.summary || "Published control center updates").trim().slice(0, 180);
   const versionEntry = {
-    id: crypto20.randomUUID(),
+    id: crypto21.randomUUID(),
     version: nextVersion,
     status: "published",
     summary,
@@ -39977,7 +39610,7 @@ function loadAssetsStore() {
   return g4.__mmBrandingAssetsCache;
 }
 async function persistOptimizedBrandingAssetRecord(params) {
-  const assetId = `${params.scope}_${params.slot}_${Date.now()}_${crypto20.randomBytes(4).toString("hex")}`;
+  const assetId = `${params.scope}_${params.slot}_${Date.now()}_${crypto21.randomBytes(4).toString("hex")}`;
   const asset = {
     id: assetId,
     scope: params.scope,
@@ -40045,7 +39678,7 @@ async function saveSanitizedBrandingAsset(params) {
   let displayWidth = originalScan.width ?? params.width;
   let displayHeight = originalScan.height ?? params.height;
   let displayByteSize = originalScan.byteSize || Buffer.byteLength(displayContent, "utf8");
-  let displaySha = originalScan.sha256 || crypto20.createHash("sha256").update(displayContent).digest("hex");
+  let displaySha = originalScan.sha256 || crypto21.createHash("sha256").update(displayContent).digest("hex");
   let displayBucket = "branding-originals";
   let displayObjectKey = originalScan.objectKey;
   if (params.optimizedDataUrl && params.optimizedDataUrl.trim() && originalScan.mimeType !== "image/svg+xml") {
@@ -40241,7 +39874,7 @@ async function subscribeSiteConfigSse(req, res, sinceVersion) {
 data: ${JSON.stringify(payload)}
 
 `);
-  const clientId = crypto20.randomUUID();
+  const clientId = crypto21.randomUUID();
   const heartbeat = setInterval(() => {
     try {
       res.write(`: heartbeat ${Date.now()}
@@ -40540,7 +40173,7 @@ async function createStaffTask(input) {
   const now = (/* @__PURE__ */ new Date()).toISOString();
   const priority = ["low", "medium", "high", "urgent"].includes(String(input.priority)) ? input.priority : "medium";
   const task = {
-    id: crypto20.randomUUID(),
+    id: crypto21.randomUUID(),
     title: String(input.title || "").trim().slice(0, 140),
     description: String(input.description || "").trim().slice(0, 1e3),
     category: String(input.category || "operations").trim().slice(0, 50),
@@ -40659,7 +40292,7 @@ var init_siteControlCenter = __esm({
     init_uploadSecurity();
     init_storageService();
     PRIMARY_DATA_DIR3 = path12.resolve(process.cwd(), ".data", "runtime-store");
-    TMP_DATA_DIR3 = path12.resolve(os7.tmpdir(), "mymoney-runtime-store");
+    TMP_DATA_DIR3 = path12.resolve(os8.tmpdir(), "mymoney-runtime-store");
     CONTROL_CENTER_SETTING_KEY = "site_control_center_published";
     CONTROL_CENTER_DRAFT_KEY = "site_control_center_draft";
     CONTROL_CENTER_FILE = "site-control-center.json";
@@ -40718,9 +40351,9 @@ __export(notificationService_exports, {
   updateUserNotificationPreferences: () => updateUserNotificationPreferences
 });
 import fs14 from "fs";
-import os8 from "os";
+import os9 from "os";
 import path13 from "path";
-import crypto21 from "crypto";
+import crypto22 from "crypto";
 function resolveWritablePushDir() {
   try {
     if (!fs14.existsSync(PRIMARY_PUSH_FALLBACK_DIR)) {
@@ -40740,7 +40373,7 @@ function resolveWritablePushDir() {
   }
 }
 function safeUserPushFile(baseDir, userId) {
-  const safeId = crypto21.createHash("sha256").update(String(userId || "unknown")).digest("hex");
+  const safeId = crypto22.createHash("sha256").update(String(userId || "unknown")).digest("hex");
   const resolved = path13.resolve(baseDir, `${safeId}.json`);
   if (!resolved.startsWith(baseDir + path13.sep)) {
     throw new Error("Invalid storage path");
@@ -40801,7 +40434,7 @@ function writeLocalStore(userId, store) {
   }
 }
 function hashEndpoint(endpoint) {
-  return crypto21.createHash("sha256").update(endpoint).digest("hex").slice(0, 24);
+  return crypto22.createHash("sha256").update(endpoint).digest("hex").slice(0, 24);
 }
 function formatEndpointPreview(endpoint) {
   try {
@@ -41163,7 +40796,7 @@ async function registerPushSubscription(params) {
   const local = readLocalStore(params.userId);
   const existingIdx = local.subscriptions.findIndex((s2) => s2.endpoint === endpoint);
   const record = {
-    id: sbRow?.id || (existingIdx >= 0 ? local.subscriptions[existingIdx].id : crypto21.randomUUID()),
+    id: sbRow?.id || (existingIdx >= 0 ? local.subscriptions[existingIdx].id : crypto22.randomUUID()),
     user_id: params.userId,
     endpoint,
     p256dh,
@@ -41403,7 +41036,7 @@ function recordLocalDedupeKey(userId, dedupeKey) {
 function appendLocalDeliveryLog(userId, log) {
   const local = readLocalStore(userId);
   local.deliveryLogs.unshift({
-    id: crypto21.randomUUID(),
+    id: crypto22.randomUUID(),
     ...log,
     created_at: (/* @__PURE__ */ new Date()).toISOString()
   });
@@ -41654,12 +41287,29 @@ async function createNotification(params) {
           const safeError = statusCode ? `Web Push HTTP ${statusCode}` : "Web Push delivery error";
           if (statusCode === 404 || statusCode === 410) {
             await removePushSubscriptionById(userId, sub.id);
-          } else if (isDatabaseAvailable()) {
-            await query(
-              `UPDATE public.push_subscriptions SET failure_count = COALESCE(failure_count, 0) + 1 WHERE id = $1`,
-              [sub.id]
-            ).catch(() => {
-            });
+          } else {
+            if (isDatabaseAvailable()) {
+              await query(
+                `UPDATE public.push_subscriptions SET failure_count = COALESCE(failure_count, 0) + 1 WHERE id = $1`,
+                [sub.id]
+              ).catch(() => {
+              });
+            }
+            if (statusCode === 0 || statusCode >= 500) {
+              Promise.resolve().then(() => (init_errorMonitor(), errorMonitor_exports)).then(
+                ({ captureSystemError: captureSystemError2 }) => captureSystemError2({
+                  severity: "medium",
+                  source: "backend",
+                  category: "push_notification",
+                  title: "Web Push Delivery Failure",
+                  message: `${safeError} while delivering push notification`,
+                  httpStatus: statusCode || null,
+                  userId,
+                  metadata: { category, notificationId }
+                })
+              ).catch(() => {
+              });
+            }
           }
           if (isDatabaseAvailable()) {
             await query(
@@ -41821,7 +41471,7 @@ async function notifyTransactionCreated(userId, tx) {
     deepLink,
     dedupeKey: `tx:${tx.id}`,
     tag: `tx-${tx.id}`,
-    channels: ["in_app", "push", "email"],
+    channels: ["in_app", "push"],
     metadata: { type: tx.type, section: tx.section }
   });
 }
@@ -41853,7 +41503,7 @@ async function notifyFinancialAlert(params) {
     deepLink: params.deepLink || defaultDeepLinks[params.category] || "/smart-alerts",
     dedupeKey: params.dedupeKey,
     tag: `alert-${params.dedupeKey.slice(0, 70)}`,
-    channels: ["in_app", "push", "email"]
+    channels: params.category === "security" || params.category === "udhar" ? ["in_app", "push", "email"] : ["in_app", "push"]
   });
 }
 async function notifySecurityAlert(params) {
@@ -41873,7 +41523,7 @@ async function notifyUdharCreated(params) {
   const formattedAmount = `\u20B9${Number(params.amount).toLocaleString("en-IN")}`;
   const isGiven = params.direction === "given" || params.direction === "gave";
   const initiatorDisplayName = params.initiatorName || "Friend";
-  const initChannels = params.skipEmail ? ["in_app", "push"] : ["in_app", "push", "email"];
+  const initChannels = ["in_app", "push"];
   await createNotification({
     userId: params.initiatorUserId,
     title: isGiven ? `Udhar Given: ${formattedAmount}` : `Udhar Taken: ${formattedAmount}`,
@@ -41992,7 +41642,7 @@ async function notifyUdharRepayment(params) {
       relatedEntityId: params.repaymentId,
       deepLink: "people",
       dedupeKey: `udhar-repay-init:${params.repaymentId}`,
-      channels: ["in_app", "push", "email"]
+      channels: ["in_app", "push"]
     });
     await query(
       `UPDATE public.user_notifications
@@ -42012,7 +41662,7 @@ async function notifyUdharRepayment(params) {
         relatedEntityId: params.repaymentId,
         deepLink: "people",
         dedupeKey: `udhar-repay-recip:${params.repaymentId}`,
-        channels: ["in_app", "push", "email"]
+        channels: ["in_app", "push"]
       });
     }
   } else {
@@ -42028,7 +41678,7 @@ async function notifyUdharRepayment(params) {
       relatedEntityId: params.repaymentId,
       deepLink: "people",
       dedupeKey: `udhar-repay-init:${params.repaymentId}`,
-      channels: ["in_app", "push", "email"]
+      channels: ["in_app", "push"]
     });
     if (params.recipientUserId) {
       await createNotification({
@@ -42041,7 +41691,7 @@ async function notifyUdharRepayment(params) {
         relatedEntityId: params.repaymentId,
         deepLink: "people",
         dedupeKey: `udhar-repay-recip:${params.repaymentId}`,
-        channels: ["in_app", "push", "email"]
+        channels: ["in_app", "push"]
       });
     }
   }
@@ -42429,7 +42079,7 @@ async function recordDeviceInstallation(params) {
     userId,
     deviceType = "desktop",
     browser = "Chrome",
-    os: os9 = "Unknown OS",
+    os: os10 = "Unknown OS",
     userAgent = "",
     isInstalled = false,
     installationStatus = isInstalled ? "installed_pwa" : "browser",
@@ -42451,7 +42101,7 @@ async function recordDeviceInstallation(params) {
       const existing = await query(
         `SELECT id, is_installed, installed_at FROM public.installed_devices
          WHERE user_id = $1 AND browser = $2 AND os = $3 AND device_type = $4`,
-        [userId, browser, os9, deviceType]
+        [userId, browser, os10, deviceType]
       );
       if (existing.rows.length > 0) {
         const prev2 = existing.rows[0];
@@ -42489,9 +42139,9 @@ async function recordDeviceInstallation(params) {
             recordAdminNotification({
               eventType: "pwa_install",
               title: `${scopeLabel} Installed`,
-              message: `User installed ${scopeLabel} on ${browser} (${os9}, ${deviceType}).`,
+              message: `User installed ${scopeLabel} on ${browser} (${os10}, ${deviceType}).`,
               userId,
-              metadata: { deviceType, browser, os: os9, portalScope: normalizedScope, installedAt }
+              metadata: { deviceType, browser, os: os10, portalScope: normalizedScope, installedAt }
             }).catch(() => {
             });
           }
@@ -42510,7 +42160,7 @@ async function recordDeviceInstallation(params) {
             userId,
             deviceType,
             browser,
-            os9,
+            os10,
             userAgent,
             installationStatus,
             isInstalled,
@@ -42526,9 +42176,9 @@ async function recordDeviceInstallation(params) {
             recordAdminNotification({
               eventType: "pwa_install",
               title: `${scopeLabel} Installed`,
-              message: `User installed ${scopeLabel} on ${browser} (${os9}, ${deviceType}).`,
+              message: `User installed ${scopeLabel} on ${browser} (${os10}, ${deviceType}).`,
               userId,
-              metadata: { deviceType, browser, os: os9, portalScope: normalizedScope, installedAt }
+              metadata: { deviceType, browser, os: os10, portalScope: normalizedScope, installedAt }
             }).catch(() => {
             });
           }
@@ -42538,7 +42188,7 @@ async function recordDeviceInstallation(params) {
     } catch {
     }
   }
-  const key = `${userId}:${normalizedScope}:${browser}:${os9}:${deviceType}`;
+  const key = `${userId}:${normalizedScope}:${browser}:${os10}:${deviceType}`;
   const prev = localInstalledDevices.get(key);
   if (!prev?.is_installed && isInstalled) {
     isNewInstall = true;
@@ -42549,7 +42199,7 @@ async function recordDeviceInstallation(params) {
     portal_scope: normalizedScope,
     device_type: deviceType,
     browser,
-    os: os9,
+    os: os10,
     user_agent: userAgent,
     installation_status: installationStatus,
     is_installed: isInstalled,
@@ -42564,9 +42214,9 @@ async function recordDeviceInstallation(params) {
     recordAdminNotification({
       eventType: "pwa_install",
       title: `${scopeLabel} Installed`,
-      message: `User installed ${scopeLabel} on ${browser} (${os9}, ${deviceType}).`,
+      message: `User installed ${scopeLabel} on ${browser} (${os10}, ${deviceType}).`,
       userId,
-      metadata: { deviceType, browser, os: os9, portalScope: normalizedScope, installedAt }
+      metadata: { deviceType, browser, os: os10, portalScope: normalizedScope, installedAt }
     }).catch(() => {
     });
   }
@@ -42847,7 +42497,7 @@ async function recordStaffNotification(params) {
   const staffAppName = siteCfg?.notifications?.staffAppName || "My Money Manager Staff";
   const staffIconUrl = siteCfg?.notifications?.staffIconUrl || "/staff-icon-192.png";
   const record = {
-    id: `snot_${Date.now()}_${crypto21.randomBytes(3).toString("hex")}`,
+    id: `snot_${Date.now()}_${crypto22.randomBytes(3).toString("hex")}`,
     staff_user_id: params.staffUserId || null,
     event_type: params.eventType,
     title: params.title,
@@ -42965,7 +42615,7 @@ var init_notificationService = __esm({
       privacy_hide_amounts: true
     };
     PRIMARY_PUSH_FALLBACK_DIR = path13.resolve(process.cwd(), ".data", "push-notifications");
-    TMP_PUSH_FALLBACK_DIR = path13.resolve(os8.tmpdir(), "mymoney-push-notifications");
+    TMP_PUSH_FALLBACK_DIR = path13.resolve(os9.tmpdir(), "mymoney-push-notifications");
     memoryPushStore = /* @__PURE__ */ new Map();
     localCampaigns = /* @__PURE__ */ new Map();
     localInstalledDevices = /* @__PURE__ */ new Map();
@@ -42987,574 +42637,2149 @@ var init_notificationService = __esm({
   }
 });
 
-// server/healthMonitor.ts
-function getSupabaseRestConfig2() {
-  const url = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || DEFAULT_SUPABASE_URL2).replace(/\/+$/, "");
-  const key = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_ANON_KEY || DEFAULT_SUPABASE_KEY2;
-  return { url, key };
-}
-function formatDurationHuman(ms) {
-  if (!ms || ms <= 0) return "< 1s";
-  const totalSec = Math.round(ms / 1e3);
-  const h2 = Math.floor(totalSec / 3600);
-  const m2 = Math.floor(totalSec % 3600 / 60);
-  const s2 = totalSec % 60;
-  if (h2 > 0) return `${h2}h ${m2}m ${s2}s`;
-  if (m2 > 0) return `${m2}m ${s2}s`;
-  return `${s2}s`;
-}
-function escapeHtml4(val) {
-  return String(val ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-}
-function classifyErrorCategory(serviceKey, errorDetails) {
-  const msg = String(errorDetails || "").toLowerCase();
-  if (msg.includes("timeout") || msg.includes("abort")) return "Timeout / Latency Saturation";
-  if (msg.includes("502") || msg.includes("503") || msg.includes("504") || msg.includes("520")) return "Upstream Gateway / Infrastructure Error";
-  if (msg.includes("too many clients") || msg.includes("connection")) return "Connection Pool Saturation";
-  if (msg.includes("pgrst") || msg.includes("schema cache")) return "PostgREST Schema Cache / API Error";
-  if (msg.includes("smtp") || serviceKey === "email_service") return "SMTP / Email Delivery Failure";
-  if (serviceKey.startsWith("firebase_")) return "Secondary Firebase Service Error";
-  return "Service Health Degradation";
-}
-function getRecommendedAction(serviceKey, transition) {
-  if (transition === "recovery") {
-    return "Verify pending outbox count reaches 0 in Admin \u2192 System Management \u2192 Database & Service Health. No manual rollback required unless conflicts are listed.";
-  }
-  switch (serviceKey) {
-    case "supabase_postgrest":
-      return "Check Supabase Dashboard \u2192 Project Health \u2192 PostgREST logs, Nano RAM/connection pressure, and reload schema cache (NOTIFY pgrst, 'reload schema') if needed. Automatic failover is monitoring.";
-    case "supabase_db":
-      return "Inspect Supabase PostgreSQL connections (ensure Supavisor port 6543 pooler is used) and Nano compute RAM. Writes will route safely or pause to protect financial integrity.";
-    case "firebase_db":
-      return "Verify Firebase Service Account credentials and Firestore quota/rules. Primary Supabase continues serving traffic while outbox queues pending syncs.";
-    case "email_service":
-      return "Verify SMTP credentials in Admin \u2192 Settings \u2192 SMTP Configuration. Alerts remain persisted in the Admin Notification Center and durable retry queue.";
-    default:
-      return "Open Admin \u2192 System Management \u2192 Database & Service Health to inspect live probe errors and history.";
-  }
-}
-async function probeHttp(url, headers, timeoutMs = 4500) {
-  const t0 = Date.now();
-  try {
-    const res = await fetch(url, { headers, signal: AbortSignal.timeout(timeoutMs) });
-    const text = await res.text().catch(() => "");
-    return {
-      ok: res.ok,
-      status: res.status,
-      ms: Date.now() - t0,
-      bodySnippet: text.slice(0, 160)
-    };
-  } catch (err) {
-    return { ok: false, status: 0, ms: Date.now() - t0, error: err?.message || "Timeout / Network error" };
-  }
-}
-async function updateServiceStatus(key, nextStatus, responseTimeMs, errorDetails) {
-  const rec = serviceMap.get(key);
-  if (!rec) return;
-  const prevStatus = rec.status;
-  const now = Date.now();
-  const nowIso = new Date(now).toISOString();
-  rec.lastCheckedAt = nowIso;
-  rec.responseTimeMs = responseTimeMs;
-  rec.errorDetails = errorDetails;
-  if (nextStatus === "unhealthy") {
-    rec.consecutiveFailures += 1;
-    rec.lastFailureAt = nowIso;
-    if (!failureStartedAtMap.has(key)) {
-      failureStartedAtMap.set(key, now);
+// server/email.ts
+var email_exports = {};
+__export(email_exports, {
+  getWelcomeEmailDeliveryStatus: () => getWelcomeEmailDeliveryStatus,
+  sendAccountDeletionCancelledEmail: () => sendAccountDeletionCancelledEmail,
+  sendAccountDeletionCompletedEmail: () => sendAccountDeletionCompletedEmail,
+  sendAccountDeletionRequestedEmail: () => sendAccountDeletionRequestedEmail,
+  sendAccountStatusEmail: () => sendAccountStatusEmail,
+  sendAdminReplyToTicketEmail: () => sendAdminReplyToTicketEmail,
+  sendAdminTestEmail: () => sendAdminTestEmail,
+  sendComplaintConfirmationEmail: () => sendComplaintConfirmationEmail,
+  sendComplaintSubmissionEmails: () => sendComplaintSubmissionEmails,
+  sendContactInvitationEmail: () => sendContactInvitationEmail,
+  sendEmail: () => sendEmail,
+  sendEmailDetailed: () => sendEmailDetailed,
+  sendFeedbackConfirmationEmail: () => sendFeedbackConfirmationEmail,
+  sendFeedbackSubmissionEmails: () => sendFeedbackSubmissionEmails,
+  sendPasswordChangedEmail: () => sendPasswordChangedEmail,
+  sendPasswordResetEmail: () => sendPasswordResetEmail,
+  sendSupportTicketConfirmationEmail: () => sendSupportTicketConfirmationEmail,
+  sendSupportTicketSubmissionEmails: () => sendSupportTicketSubmissionEmails,
+  sendUdharAcceptedEmails: () => sendUdharAcceptedEmails,
+  sendUdharCreatedEmails: () => sendUdharCreatedEmails,
+  sendUdharRejectedEmails: () => sendUdharRejectedEmails,
+  sendUdharSettledEmails: () => sendUdharSettledEmails,
+  sendUdharUpdatedEmails: () => sendUdharUpdatedEmails,
+  sendWelcomeEmail: () => sendWelcomeEmail
+});
+import fs15 from "fs";
+import path14 from "path";
+async function getEmailTransporterAndConfig() {
+  const cfg = await getEffectiveSmtpConfig();
+  const transporter = nodemailer_default.createTransport({
+    host: cfg.host,
+    port: cfg.port,
+    secure: cfg.secure,
+    auth: {
+      user: cfg.user,
+      pass: cfg.pass
     }
-    if (prevStatus !== "unhealthy") {
-      await dispatchServiceAlert({
-        serviceKey: key,
-        serviceLabel: rec.label,
-        transition: "failure",
-        errorDetails: errorDetails || "Service probe failed",
-        severity: key === "supabase_db" || key === "supabase_postgrest" || key === "firebase_db" ? "critical" : "high"
-      }).catch(() => {
-      });
-    } else {
-      const startedAt = failureStartedAtMap.get(key) || now;
-      const lastEsc = lastEscalatedAtMap.get(key) || startedAt;
-      if (now - lastEsc >= ESCALATION_INTERVAL_MS) {
-        lastEscalatedAtMap.set(key, now);
-        await dispatchServiceAlert({
-          serviceKey: key,
-          serviceLabel: `${rec.label} (Prolonged Outage Escalation)`,
-          transition: "escalation",
-          errorDetails: errorDetails || "Continuous service failure",
-          severity: "critical",
-          downtimeMs: now - startedAt,
-          bypassCooldown: true
-        }).catch(() => {
-        });
-      }
-    }
-  } else if (nextStatus === "healthy") {
-    if (prevStatus === "unhealthy") {
-      rec.lastRecoveryAt = nowIso;
-      const startedAt = failureStartedAtMap.get(key);
-      const downtimeMs = startedAt ? Math.max(0, now - startedAt) : null;
-      failureStartedAtMap.delete(key);
-      lastEscalatedAtMap.delete(key);
-      await dispatchServiceAlert({
-        serviceKey: key,
-        serviceLabel: rec.label,
-        transition: "recovery",
-        errorDetails: null,
-        severity: "high",
-        downtimeMs
-      }).catch(() => {
-      });
-    }
-    rec.consecutiveFailures = 0;
-  }
-  rec.status = nextStatus;
-  if (isDatabaseAvailable()) {
-    await query(
-      `INSERT INTO public.service_health_logs (service_name, status, response_time_ms, error_message)
-       VALUES ($1, $2, $3, $4)`,
-      [key, nextStatus, responseTimeMs, errorDetails]
-    ).catch(() => {
-    });
-  }
-}
-function buildAlertEmailHtml(params) {
-  const istTime = new Date(params.timestampIso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) + " IST";
-  const headerBg = params.transition === "recovery" ? "#065f46" : params.severity === "critical" ? "#991b1b" : "#b45309";
-  const badgeText = params.transition === "recovery" ? "RECOVERED" : params.transition === "escalation" ? "ESCALATED OUTAGE" : params.severity.toUpperCase() + " FAILURE";
-  return `
-<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden;">
-  <div style="background:${headerBg};padding:20px 24px;color:#ffffff;">
-    <div style="font-size:11px;font-weight:700;letter-spacing:1px;opacity:0.9;">${escapeHtml4(APP_CONFIG.appName)} \xB7 ${badgeText}</div>
-    <h2 style="margin:6px 0 0;font-size:18px;">${escapeHtml4(params.subject)}</h2>
-  </div>
-  <div style="padding:22px 24px;color:#0f172a;font-size:13px;line-height:1.6;">
-    <table style="width:100%;border-collapse:collapse;margin-bottom:16px;">
-      <tr><td style="padding:6px 0;color:#64748b;width:180px;"><strong>Project</strong></td><td>${escapeHtml4(APP_CONFIG.appName)} (${escapeHtml4(APP_CONFIG.companyName)})</td></tr>
-      <tr><td style="padding:6px 0;color:#64748b;"><strong>Service / Component</strong></td><td>${escapeHtml4(params.serviceLabel)} (<code>${escapeHtml4(params.serviceKey)}</code>)</td></tr>
-      <tr><td style="padding:6px 0;color:#64748b;"><strong>Event Time</strong></td><td>${escapeHtml4(istTime)} (${escapeHtml4(params.timestampIso)})</td></tr>
-      <tr><td style="padding:6px 0;color:#64748b;"><strong>Error Category</strong></td><td>${escapeHtml4(params.errorCategory)}</td></tr>
-      <tr><td style="padding:6px 0;color:#64748b;"><strong>Severity</strong></td><td style="text-transform:uppercase;font-weight:700;">${escapeHtml4(params.severity)}</td></tr>
-      <tr><td style="padding:6px 0;color:#64748b;"><strong>Automatic Failover</strong></td><td>${params.failoverOccurred ? "Active (" + escapeHtml4(params.activeProvider) + ")" : "Not Activated (Primary Active)"}</td></tr>
-      <tr><td style="padding:6px 0;color:#64748b;"><strong>Active Database</strong></td><td><strong>${escapeHtml4(params.activeProvider)}</strong> (Fencing Epoch #${params.providerEpoch})</td></tr>
-      <tr><td style="padding:6px 0;color:#64748b;"><strong>Sync Outbox Status</strong></td><td>Pending: ${params.pendingSync} \xB7 Failed: ${params.failedSync}</td></tr>
-      ${params.downtimeMs !== null ? `<tr><td style="padding:6px 0;color:#64748b;"><strong>Downtime Duration</strong></td><td><strong>${escapeHtml4(formatDurationHuman(params.downtimeMs))}</strong></td></tr>` : ""}
-    </table>
-    ${params.errorDetails ? `<div style="background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:12px 14px;margin-bottom:14px;color:#991b1b;"><strong>Diagnostic Details:</strong> ${escapeHtml4(params.errorDetails)}</div>` : ""}
-    <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px 14px;">
-      <strong>Recommended Action:</strong><br/>${escapeHtml4(params.recommendedAction)}
-    </div>
-  </div>
-</div>`;
-}
-async function dispatchServiceAlert(params) {
-  const dedupKey = `${params.serviceKey}:${params.transition}`;
-  const lastSent = alertCooldownMap.get(dedupKey) || 0;
-  if (!params.bypassCooldown && Date.now() - lastSent < ALERT_COOLDOWN_MS) {
-    return { skipped: true, reason: "deduplicated_cooldown" };
-  }
-  alertCooldownMap.set(dedupKey, Date.now());
-  const failover = getFailoverState();
-  const outbox = getOutboxSummary();
-  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-  const severity = params.severity || (params.transition === "recovery" ? "high" : "critical");
-  const errorCategory = params.transition === "recovery" ? "Service Recovery" : classifyErrorCategory(params.serviceKey, params.errorDetails);
-  const recommendedAction = params.recommendedAction || getRecommendedAction(params.serviceKey, params.transition);
-  const subject = params.transition === "recovery" ? `${APP_CONFIG.appName} \u2014 ${params.serviceLabel} Recovered` : params.transition === "escalation" ? `${APP_CONFIG.appName} \u2014 [ESCALATED] ${params.serviceLabel}` : `${APP_CONFIG.appName} \u2014 ${params.serviceLabel} Failure`;
-  const message = params.transition === "recovery" ? `${params.serviceLabel} has recovered after ${formatDurationHuman(params.downtimeMs)}. Active database: ${failover.activeProvider} (Epoch ${failover.providerEpoch}). Pending sync: ${outbox.pending}, Failed sync: ${outbox.failed}.` : `${params.serviceLabel} is unhealthy (${params.errorDetails || "probe timeout"}). Category: ${errorCategory}. Active database: ${failover.activeProvider} (Epoch ${failover.providerEpoch}). Pending sync: ${outbox.pending}. ${recommendedAction}`;
-  const alertId = `alt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-  const record = {
-    id: alertId,
-    serviceKey: params.serviceKey,
-    serviceLabel: params.serviceLabel,
-    transition: params.transition,
-    severity,
-    subject,
-    message,
-    emailStatus: "skipped",
-    emailError: null,
-    inAppStatus: "failed",
-    pushTriggered: false,
-    downtimeMs: params.downtimeMs ?? null,
-    attempts: 1,
-    createdAt: nowIso
-  };
-  try {
-    const { recordAdminNotification: recordAdminNotification2 } = await Promise.resolve().then(() => (init_notificationService(), notificationService_exports));
-    const ok = await recordAdminNotification2({
-      eventType: "critical_alert",
-      title: subject,
-      message,
-      metadata: {
-        alertId,
-        serviceKey: params.serviceKey,
-        transition: params.transition,
-        severity,
-        errorCategory,
-        activeProvider: failover.activeProvider,
-        epoch: failover.providerEpoch,
-        pendingSync: outbox.pending,
-        failedSync: outbox.failed,
-        downtimeMs: params.downtimeMs ?? null,
-        deepLink: "database"
-      }
-    });
-    record.inAppStatus = ok ? "sent" : "failed";
-    record.pushTriggered = Boolean(ok);
-  } catch {
-    record.inAppStatus = "failed";
-  }
-  const recipient = await getEffectiveSupportAlertEmail().catch(() => APP_CONFIG.supportEmail);
-  const html = buildAlertEmailHtml({
-    subject,
-    serviceLabel: params.serviceLabel,
-    serviceKey: params.serviceKey,
-    transition: params.transition,
-    severity,
-    errorCategory,
-    errorDetails: params.errorDetails,
-    activeProvider: failover.activeProvider,
-    providerEpoch: failover.providerEpoch,
-    failoverOccurred: failover.activeProvider !== "supabase",
-    pendingSync: outbox.pending,
-    failedSync: outbox.failed,
-    downtimeMs: params.downtimeMs ?? null,
-    recommendedAction,
-    timestampIso: nowIso
   });
-  try {
-    const { sendEmailDetailed: sendEmailDetailed2 } = await Promise.resolve().then(() => (init_email(), email_exports));
-    const emailRes = await sendEmailDetailed2({
-      to: recipient,
-      subject,
-      html,
-      text: message,
-      emailType: `service_${params.transition}_alert`
-    });
-    if (emailRes.success) {
-      record.emailStatus = "sent";
-    } else {
-      record.emailStatus = "queued";
-      record.emailError = emailRes.error || "SMTP unavailable";
-      if (pendingEmailAlertQueue.length < 50) {
-        pendingEmailAlertQueue.push({
-          recordId: alertId,
-          to: recipient,
-          subject,
-          html,
-          text: message,
-          attempts: 1,
-          nextRetryAt: Date.now() + 6e4
-        });
-      }
-    }
-  } catch (err) {
-    record.emailStatus = "queued";
-    record.emailError = err?.message || "Email dispatch error";
-  }
-  alertDeliveryLog.unshift(record);
-  if (alertDeliveryLog.length > 60) alertDeliveryLog.length = 60;
-  return { skipped: false, record };
+  return { transporter, cfg };
 }
-async function drainPendingEmailAlertQueue() {
-  const now = Date.now();
-  let attempted = 0;
-  let delivered = 0;
-  for (let i2 = pendingEmailAlertQueue.length - 1; i2 >= 0; i2--) {
-    const item = pendingEmailAlertQueue[i2];
-    if (item.nextRetryAt > now) continue;
-    attempted += 1;
-    item.attempts += 1;
+function escapeEmailHtml(value) {
+  return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function sanitizeEmailHref(url) {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return escapeEmailHtml(parsed.toString());
+    }
+  } catch {
+  }
+  return escapeEmailHtml(APP_CONFIG.appBaseUrl);
+}
+async function sanitizeSystemVariables(input, recipientName) {
+  if (!input || !input.includes("{{")) return input;
+  const supportEmail = await getEffectiveSupportAlertEmail().catch(() => APP_CONFIG.supportEmail);
+  const nowStr = (/* @__PURE__ */ new Date()).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) + " IST";
+  const replacements = {
+    app_name: APP_CONFIG.appName || "My Money Manager",
+    company_name: APP_CONFIG.companyName || "HackifyPro",
+    support_email: supportEmail || APP_CONFIG.supportEmail || "hackifypro@gmail.com",
+    support_phone: APP_CONFIG.supportPhone || "+91 74149 35405",
+    login_url: APP_CONFIG.appLoginUrl || APP_CONFIG.appBaseUrl || "/",
+    app_url: APP_CONFIG.appBaseUrl || "/",
+    action_url: APP_CONFIG.appBaseUrl || "/",
+    action_text: "Open My Money Manager",
+    date: nowStr,
+    submitted_at: nowStr,
+    year: String((/* @__PURE__ */ new Date()).getFullYear()),
+    user_name: recipientName || "Valued User"
+  };
+  return input.replace(
+    /\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g,
+    (full, key) => key in replacements ? replacements[key] : full
+  );
+}
+function sanitizeErrorMessage(err) {
+  if (!err) return "Unknown error";
+  const msg = typeof err === "string" ? err : err.message || JSON.stringify(err);
+  return msg.replace(/[a-zA-Z0-9_\-\.]+@[a-zA-Z0-9_\-\.]+\.[a-zA-Z0-9_\-]+:[^\s@]+/g, "[REDACTED_CREDENTIALS]").replace(/pass(word)?\s*=\s*[^\s&]+/gi, "password=[REDACTED]").slice(0, 500);
+}
+async function createDispatchLogRecord(params) {
+  if (isDatabaseAvailable()) {
     try {
-      const { sendEmailDetailed: sendEmailDetailed2 } = await Promise.resolve().then(() => (init_email(), email_exports));
-      const res = await sendEmailDetailed2({
-        to: item.to,
-        subject: item.subject,
-        html: item.html,
-        text: item.text,
-        emailType: "service_alert_retry"
-      });
-      const logEntry = alertDeliveryLog.find((a) => a.id === item.recordId);
-      if (res.success) {
-        delivered += 1;
-        if (logEntry) {
-          logEntry.emailStatus = "sent";
-          logEntry.emailError = null;
-          logEntry.attempts = item.attempts;
-        }
-        pendingEmailAlertQueue.splice(i2, 1);
-      } else {
-        if (logEntry) {
-          logEntry.emailError = res.error || "Retry failed";
-          logEntry.attempts = item.attempts;
-        }
-        if (item.attempts >= 5) {
-          if (logEntry) logEntry.emailStatus = "failed";
-          pendingEmailAlertQueue.splice(i2, 1);
-        } else {
-          item.nextRetryAt = Date.now() + Math.min(9e5, 6e4 * Math.pow(2, item.attempts));
-        }
+      const conflictClause = params.upsertIdempotency ? `ON CONFLICT (idempotency_key) DO UPDATE SET status = EXCLUDED.status, last_error = EXCLUDED.last_error, updated_at = NOW()` : "";
+      const res = await query(
+        `INSERT INTO public.email_dispatch_logs (
+          user_id, email, email_type, idempotency_key, recipient_name, subject, status, attempts, max_attempts,
+          last_error, reference_id, trigger_event, metadata
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8, $9, $10, $11, $12)
+        ${conflictClause}
+        RETURNING id`,
+        [
+          params.userId || null,
+          params.email,
+          params.emailType,
+          params.idempotencyKey,
+          params.recipientName || null,
+          params.subject,
+          params.status || "pending",
+          params.maxAttempts ?? 3,
+          params.lastError || null,
+          params.referenceId || null,
+          params.triggerEvent,
+          JSON.stringify(params.metadata || {})
+        ]
+      );
+      if (res.rows[0]?.id) {
+        return res.rows[0].id;
+      }
+    } catch (dbErr) {
+      console.warn(`[Email Dispatch Log Insert Warn - ${params.emailType}]:`, sanitizeErrorMessage(dbErr));
+    }
+  }
+  const fbRow = await recordEmailLogFallback({
+    user_id: params.userId || null,
+    email: params.email || "(none)",
+    email_type: params.emailType,
+    recipient_name: params.recipientName || "",
+    subject: params.subject,
+    status: params.status || "pending",
+    attempts: 0,
+    last_error: params.lastError || null,
+    trigger_event: params.triggerEvent
+  }).catch(() => null);
+  return fbRow?.id || `fb_${params.emailType}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+}
+async function lookupRegisteredUser(opts) {
+  if (isDatabaseAvailable()) {
+    try {
+      if (opts.userId) {
+        const uRes = await query("SELECT id, full_name, email FROM public.app_users WHERE id = $1", [opts.userId]);
+        if (uRes.rows.length > 0 && uRes.rows[0].email) return uRes.rows[0];
+      } else if (opts.email) {
+        const uRes = await query("SELECT id, full_name, email FROM public.app_users WHERE LOWER(email) = $1", [
+          opts.email.trim().toLowerCase()
+        ]);
+        if (uRes.rows.length > 0 && uRes.rows[0].email) return uRes.rows[0];
       }
     } catch {
-      item.nextRetryAt = Date.now() + 12e4;
     }
   }
-  return { attempted, delivered, remaining: pendingEmailAlertQueue.length };
-}
-async function probeSmtpHealth() {
-  const t0 = Date.now();
   try {
-    const cfg = await getEffectiveSmtpConfig();
-    if (!cfg.enabled) {
-      return { status: "degraded", ms: Date.now() - t0, error: "SMTP disabled in Admin Settings" };
+    const users = await listAllAppUsersFallback();
+    if (opts.userId) {
+      const found = users.find((u) => u.id === opts.userId && u.email);
+      if (found) return { id: found.id, full_name: found.full_name || "User", email: found.email };
+    } else if (opts.email) {
+      const clean = opts.email.trim().toLowerCase();
+      const found = users.find((u) => String(u.email || "").trim().toLowerCase() === clean);
+      if (found) return { id: found.id, full_name: found.full_name || "User", email: found.email };
     }
-    if (!cfg.configured) {
-      return { status: "unknown", ms: Date.now() - t0, error: "SMTP credentials not configured (SMTP_PASS or Admin SMTP settings)" };
-    }
-    const transporter = nodemailer_default.createTransport({
-      host: cfg.host,
-      port: cfg.port,
-      secure: cfg.secure,
-      auth: { user: cfg.user, pass: cfg.pass },
-      connectionTimeout: 4e3,
-      greetingTimeout: 4e3
-    });
-    await Promise.race([
-      transporter.verify(),
-      new Promise((_, reject) => setTimeout(() => reject(new Error("SMTP verify timeout")), 4500))
-    ]);
-    return { status: "healthy", ms: Date.now() - t0, error: null };
-  } catch (err) {
-    return { status: "unhealthy", ms: Date.now() - t0, error: err?.message || "SMTP verification failed" };
+  } catch {
   }
+  return null;
 }
-async function runIndependentHealthCheck(overrides) {
-  const { url, key } = getSupabaseRestConfig2();
-  if (overrides?.simulateSupabaseDbDown) {
-    await updateServiceStatus("supabase_db", "unhealthy", 0, "Simulated database outage");
-  } else if (isDatabaseConfigured) {
-    const dbProbe = await probeDatabaseRecovery();
-    await updateServiceStatus(
-      "supabase_db",
-      dbProbe.ok ? "healthy" : "unhealthy",
-      dbProbe.latencyMs,
-      dbProbe.ok ? null : dbProbe.error || "PostgreSQL probe failed"
-    );
-  } else {
-    await updateServiceStatus(
-      "supabase_db",
-      "unknown",
-      null,
-      "DATABASE_URL not configured in server env (PostgreSQL pool inactive; REST mode active)"
-    );
-  }
-  if (overrides?.simulateSupabasePostgrestDown) {
-    await updateServiceStatus("supabase_postgrest", "unhealthy", 5e3, "Simulated PostgREST outage / timeout");
-  } else if (url && key) {
-    const [restP, authP, storP, rtP, fnP] = await Promise.all([
-      probeHttp(`${url}/rest/v1/app_settings?select=key&limit=1`, { apikey: key, Authorization: `Bearer ${key}` }),
-      probeHttp(`${url}/auth/v1/health`, { apikey: key }),
-      probeHttp(`${url}/storage/v1/bucket`, { apikey: key, Authorization: `Bearer ${key}` }),
-      probeHttp(`${url}/realtime/v1/`, { apikey: key }),
-      probeHttp(`${url}/functions/v1/`, { apikey: key })
-    ]);
-    const restStatus = restP.ok ? restP.ms > 2500 ? "degraded" : "healthy" : "unhealthy";
-    const restErr = restP.ok ? restP.ms > 2500 ? `High latency (${restP.ms}ms) \u2014 inspect Nano RAM & connection count` : null : restP.error || `PostgREST HTTP ${restP.status}${restP.bodySnippet ? `: ${restP.bodySnippet.slice(0, 80)}` : ""}`;
-    const rtHealthy = rtP.status > 0 && rtP.status < 500;
-    const fnHealthy = fnP.status > 0 && fnP.status < 500;
-    await Promise.all([
-      updateServiceStatus("supabase_postgrest", restStatus, restP.ms, restErr),
-      updateServiceStatus(
-        "supabase_auth",
-        authP.ok ? "healthy" : "unhealthy",
-        authP.ms,
-        authP.ok ? null : authP.error || `HTTP ${authP.status}`
-      ),
-      updateServiceStatus(
-        "supabase_storage",
-        storP.ok ? "healthy" : storP.status >= 500 || storP.status === 0 ? "unhealthy" : "degraded",
-        storP.ms,
-        storP.ok ? null : storP.error || `HTTP ${storP.status}`
-      ),
-      updateServiceStatus(
-        "supabase_realtime",
-        rtHealthy ? "healthy" : "unhealthy",
-        rtP.ms,
-        rtHealthy ? null : rtP.error || `HTTP ${rtP.status}`
-      ),
-      updateServiceStatus(
-        "supabase_edge_functions",
-        fnHealthy ? "healthy" : "unhealthy",
-        fnP.ms,
-        fnHealthy ? null : fnP.error || `HTTP ${fnP.status}`
-      )
-    ]);
-  } else {
-    for (const k of ["supabase_postgrest", "supabase_auth", "supabase_storage", "supabase_realtime", "supabase_edge_functions"]) {
-      await updateServiceStatus(k, "unknown", null, "SUPABASE_URL or API key not configured");
-    }
-  }
-  if (overrides?.simulateFirebaseDown) {
-    await updateServiceStatus("firebase_db", "unhealthy", 0, "Simulated Firebase Firestore outage");
-  } else {
-    const [fbDb, fbAuth, fbStorage] = await Promise.all([
-      checkFirebaseHealth(),
-      checkFirebaseAuthHealth(),
-      checkFirebaseStorageHealth()
-    ]);
-    await Promise.all([
-      updateServiceStatus("firebase_db", fbDb.status, fbDb.responseTimeMs, fbDb.status === "healthy" ? null : fbDb.message),
-      updateServiceStatus("firebase_auth", fbAuth.status, fbAuth.responseTimeMs, fbAuth.status === "healthy" ? null : fbAuth.message),
-      updateServiceStatus("firebase_storage", fbStorage.status, fbStorage.responseTimeMs, fbStorage.status === "healthy" ? null : fbStorage.message),
-      updateServiceStatus(
-        "firebase_push",
-        APP_CONFIG.vapid.publicKey && APP_CONFIG.vapid.isPersistent ? "healthy" : APP_CONFIG.vapid.publicKey ? "degraded" : "unhealthy",
-        0,
-        APP_CONFIG.vapid.isPersistent ? null : "VAPID keys are ephemeral; set VAPID_PUBLIC_KEY & VAPID_PRIVATE_KEY in env for persistent push across restarts."
-      )
-    ]);
-  }
-  const outbox = getOutboxSummary();
-  const smtpProbe = await probeSmtpHealth();
-  await Promise.all([
-    updateServiceStatus("app_api", "healthy", 1, null),
-    updateServiceStatus(
-      "sync_engine",
-      outbox.failed >= 5 ? "unhealthy" : outbox.failed > 0 ? "degraded" : "healthy",
-      1,
-      outbox.failed > 0 ? `${outbox.failed} failed sync event(s), ${outbox.pending} pending` : null
-    ),
-    updateServiceStatus("email_service", smtpProbe.status, smtpProbe.ms, smtpProbe.error),
-    updateServiceStatus("cache_layer", "healthy", 0, null)
-  ]);
-  const dbRec = serviceMap.get("supabase_db");
-  const restRec = serviceMap.get("supabase_postgrest");
-  const fbRec = serviceMap.get("firebase_db");
-  const supabaseDbHealthy = dbRec.status === "healthy" || !isDatabaseConfigured && !overrides?.simulateSupabaseDbDown && restRec.status !== "unhealthy";
-  const supabasePostgrestHealthy = restRec.status === "healthy" || restRec.status === "degraded";
-  const firebaseHealthy = fbRec.status === "healthy" || !isFirebaseDbConfigured() && fbRec.status !== "unhealthy";
-  const transition = await evaluateFailoverTransition({
-    supabaseDbHealthy,
-    supabasePostgrestHealthy,
-    firebaseHealthy
-  });
-  if (transition.state.activeProvider === "supabase") {
-    void processOutboxQueue(25, { allowPrimaryReconcile: true }).catch(() => {
-    });
-  }
-  if (smtpProbe.status === "healthy" && pendingEmailAlertQueue.length > 0) {
-    void drainPendingEmailAlertQueue().catch(() => {
-    });
-  }
-  const unhealthy = Array.from(serviceMap.values()).filter((s2) => s2.status === "unhealthy").map((s2) => s2.key);
-  const degraded = Array.from(serviceMap.values()).filter((s2) => s2.status === "degraded").map((s2) => s2.key);
-  recentHealthHistory.unshift({
-    timestamp: (/* @__PURE__ */ new Date()).toISOString(),
-    activeProvider: transition.state.activeProvider,
-    unhealthyServices: unhealthy,
-    degradedServices: degraded
-  });
-  if (recentHealthHistory.length > 50) recentHealthHistory.length = 50;
-  return {
-    services: Array.from(serviceMap.values()),
-    failoverState: transition.state,
-    transitioned: transition.transitioned
-  };
-}
-function ensurePeriodicHealthMonitorStarted() {
-  if (process.env.VERCEL || process.env.NODE_ENV === "test") return;
-  const g5 = globalThis;
-  if (g5.__myMoneyHealthMonitorTimer) return;
-  const INTERVAL_MS = 5 * 60 * 1e3;
-  g5.__myMoneyHealthMonitorTimer = setInterval(() => {
-    periodicRunCount += 1;
-    lastPeriodicRunAt = (/* @__PURE__ */ new Date()).toISOString();
-    void runIndependentHealthCheck().catch(() => {
-    });
-  }, INTERVAL_MS);
-  if (typeof g5.__myMoneyHealthMonitorTimer.unref === "function") {
-    g5.__myMoneyHealthMonitorTimer.unref();
-  }
-}
-function getFullHealthMatrix() {
-  return {
-    services: Array.from(serviceMap.values()),
-    failoverState: getFailoverState(),
-    failoverHistory: getFailoverHistory(),
-    reconciliationHistory: getReconciliationHistory(),
-    outbox: getOutboxSummary(),
-    backups: getBackupSnapshots(),
-    alerts: {
-      recent: alertDeliveryLog.slice(0, 25),
-      queuedEmailCount: pendingEmailAlertQueue.length
-    },
-    diagnostics: {
-      pgPool: getDbPoolDiagnostics(),
-      postgrest: getPostgrestClientMetrics(),
-      monitor: {
-        periodicRunCount,
-        lastPeriodicRunAt,
-        intervalSeconds: 300
+async function hasEmailIdempotencyCompleted(idempotencyKey) {
+  if (!idempotencyKey) return false;
+  if (dispatchedUdharIdempotencyCache.has(idempotencyKey)) return true;
+  if (isDatabaseAvailable()) {
+    try {
+      const res = await query(
+        `SELECT status FROM public.email_dispatch_logs WHERE idempotency_key = $1 LIMIT 1`,
+        [idempotencyKey]
+      );
+      if (res.rows[0]?.status === "sent" || res.rows[0]?.status === "pending") {
+        dispatchedUdharIdempotencyCache.add(idempotencyKey);
+        return true;
       }
-    },
-    healthHistory: recentHealthHistory.slice(0, 25),
-    concurrency: getConcurrencyMetrics(),
-    cache: appCache.getStats()
-  };
+    } catch {
+    }
+  }
+  return false;
 }
-var DEFAULT_SUPABASE_URL2, DEFAULT_SUPABASE_KEY2, serviceMap, alertCooldownMap, failureStartedAtMap, lastEscalatedAtMap, ALERT_COOLDOWN_MS, ESCALATION_INTERVAL_MS, alertDeliveryLog, pendingEmailAlertQueue, recentHealthHistory, lastPeriodicRunAt, periodicRunCount, SERVICE_DEFS;
-var init_healthMonitor = __esm({
-  "server/healthMonitor.ts"() {
-    init_nodemailer();
-    init_db();
-    init_config();
-    init_adminSettingsStore();
-    init_supabaseRestFallback();
-    init_firebaseDb();
-    init_dbFailover();
-    init_cache();
-    DEFAULT_SUPABASE_URL2 = "https://frgrfajnrzqwnevhlrio.supabase.co";
-    DEFAULT_SUPABASE_KEY2 = "sb_publishable_RHVRSE_Z4R1Qit3djpOfCA_L93zsRjg";
-    serviceMap = /* @__PURE__ */ new Map();
-    alertCooldownMap = /* @__PURE__ */ new Map();
-    failureStartedAtMap = /* @__PURE__ */ new Map();
-    lastEscalatedAtMap = /* @__PURE__ */ new Map();
-    ALERT_COOLDOWN_MS = 15 * 60 * 1e3;
-    ESCALATION_INTERVAL_MS = 60 * 60 * 1e3;
-    alertDeliveryLog = [];
-    pendingEmailAlertQueue = [];
-    recentHealthHistory = [];
-    lastPeriodicRunAt = null;
-    periodicRunCount = 0;
-    SERVICE_DEFS = [
-      { key: "supabase_db", label: "Supabase Database", group: "supabase" },
-      { key: "supabase_postgrest", label: "Supabase PostgREST", group: "supabase" },
-      { key: "supabase_auth", label: "Supabase Auth", group: "supabase" },
-      { key: "supabase_realtime", label: "Supabase Realtime", group: "supabase" },
-      { key: "supabase_storage", label: "Supabase Storage", group: "supabase" },
-      { key: "supabase_edge_functions", label: "Supabase Edge Functions", group: "supabase" },
-      { key: "firebase_db", label: "Firebase Database (Firestore)", group: "firebase" },
-      { key: "firebase_auth", label: "Firebase Auth", group: "firebase" },
-      { key: "firebase_storage", label: "Firebase Storage", group: "firebase" },
-      { key: "firebase_push", label: "Push Notifications", group: "firebase" },
-      { key: "app_api", label: "Application API", group: "application" },
-      { key: "sync_engine", label: "Synchronization Outbox", group: "application" },
-      { key: "email_service", label: "Email Service (SMTP)", group: "application" },
-      { key: "cache_layer", label: "Cache", group: "application" }
-    ];
-    for (const def of SERVICE_DEFS) {
-      serviceMap.set(def.key, {
-        ...def,
-        status: "unknown",
-        responseTimeMs: null,
-        lastCheckedAt: null,
-        lastFailureAt: null,
-        lastRecoveryAt: null,
-        consecutiveFailures: 0,
-        errorDetails: null
+async function canUserReceiveUdharEmail(userId) {
+  if (!userId) return false;
+  try {
+    const { getUserNotificationPreferences: getUserNotificationPreferences2 } = await Promise.resolve().then(() => (init_notificationService(), notificationService_exports));
+    const prefs = await getUserNotificationPreferences2(userId);
+    return prefs.email_enabled !== false && prefs.notify_udhar !== false;
+  } catch {
+    return true;
+  }
+}
+async function sendEmailDetailed(opts) {
+  const to = (opts.to || "").trim();
+  if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
+    return { success: false, error: "Invalid recipient email address." };
+  }
+  const { transporter, cfg } = await getEmailTransporterAndConfig();
+  if (!cfg.enabled) {
+    return { success: false, error: "SMTP Email Dispatch is disabled in Admin Settings." };
+  }
+  if (!cfg.configured) {
+    return {
+      success: false,
+      error: "SMTP credentials are not configured. Set SMTP password in Admin Panel \u2192 Settings \u2192 SMTP Email Configuration (or SMTP_PASS env var)."
+    };
+  }
+  const safeSubject = await sanitizeSystemVariables(opts.subject, opts.recipientName);
+  const safeHtml = await sanitizeSystemVariables(opts.html, opts.recipientName);
+  const safeText = await sanitizeSystemVariables(opts.text, opts.recipientName);
+  try {
+    const info = await transporter.sendMail({
+      from: cfg.from,
+      to,
+      subject: safeSubject,
+      html: safeHtml,
+      text: safeText,
+      attachments: opts.attachments
+    });
+    console.log(`[Email Sent] MessageId: ${info.messageId} to ${to} - Subject: "${safeSubject}"`);
+    return { success: true, messageId: info.messageId };
+  } catch (err) {
+    const safeErr = sanitizeErrorMessage(err);
+    console.error(`[Email Failed] To: ${to} - Error:`, safeErr);
+    return { success: false, error: safeErr };
+  }
+}
+async function sendEmail(opts) {
+  const result = await sendEmailDetailed(opts);
+  if (opts.emailType) {
+    const logStatus = result.success ? "sent" : "failed";
+    if (isDatabaseAvailable()) {
+      await query(
+        `INSERT INTO public.email_dispatch_logs (
+          user_id, email, email_type, idempotency_key, recipient_name, subject, status, attempts, max_attempts, last_error, trigger_event, sent_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, 1, 3, $8, $9, ${result.success ? "NOW()" : "NULL"})`,
+        [
+          opts.userId || null,
+          opts.to,
+          opts.emailType,
+          `${opts.emailType}:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`,
+          opts.recipientName || null,
+          opts.subject,
+          logStatus,
+          result.error || null,
+          opts.emailType
+        ]
+      ).catch(() => {
+      });
+    } else {
+      await recordEmailLogFallback({
+        user_id: opts.userId || null,
+        email: opts.to,
+        email_type: opts.emailType,
+        recipient_name: opts.recipientName || "",
+        subject: opts.subject,
+        status: logStatus,
+        attempts: 1,
+        last_error: result.error || null,
+        trigger_event: opts.emailType
+      }).catch(() => {
       });
     }
-    registerFailoverAlertHook(dispatchServiceAlert);
+  }
+  return result.success;
+}
+async function sendAdminTestEmail(opts) {
+  const recipient = (opts.to || "").trim();
+  const emailType = opts.emailType || "admin_test";
+  const recipientName = opts.recipientName || "Valued User";
+  const subject = await sanitizeSystemVariables(
+    (opts.subject || "Test Email from My Money Manager Admin").trim(),
+    recipientName
+  );
+  const sanitizedHtml = await sanitizeSystemVariables(opts.html || "", recipientName);
+  const brandedHtml = ensureBrandedEmailHtml(sanitizedHtml, {
+    title: subject
+  });
+  const sanitizedText = await sanitizeSystemVariables(
+    opts.text || "This is a live transmission from My Money Manager by HackifyPro.",
+    recipientName
+  );
+  if (!recipient || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
+    return { success: false, error: "Please enter a valid recipient email address." };
+  }
+  const recordLog = async (status, lastError) => {
+    if (isDatabaseAvailable()) {
+      try {
+        await query(
+          `INSERT INTO public.email_dispatch_logs (
+            email, email_type, idempotency_key, recipient_name, subject, status, attempts, max_attempts, last_error, trigger_event, sent_at
+          ) VALUES ($1, $2, $3, $4, $5, $6, 1, 3, $7, $8, ${status === "sent" ? "NOW()" : "NULL"})`,
+          [
+            recipient,
+            emailType,
+            `${emailType}:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`,
+            recipientName,
+            subject,
+            status,
+            lastError,
+            emailType
+          ]
+        );
+      } catch {
+      }
+    }
+    await recordEmailLogFallback({
+      email: recipient,
+      email_type: emailType,
+      recipient_name: recipientName,
+      subject,
+      status,
+      attempts: 1,
+      last_error: lastError,
+      trigger_event: emailType
+    }).catch(() => {
+    });
+  };
+  const { transporter, cfg } = await getEmailTransporterAndConfig();
+  if (!cfg.enabled) {
+    const errMsg = "SMTP email dispatch is currently disabled in Admin Settings.";
+    await recordLog("failed", errMsg);
+    return { success: false, error: errMsg };
+  }
+  if (!cfg.configured) {
+    const errMsg = "SMTP password is not configured on the server. Enter your Gmail App Password / SMTP credentials in Admin Panel \u2192 Settings \u2192 SMTP Email Configuration (or set SMTP_USER & SMTP_PASS environment variables).";
+    await recordLog("failed", errMsg);
+    return { success: false, error: errMsg };
+  }
+  try {
+    const info = await transporter.sendMail({
+      from: cfg.from,
+      to: recipient,
+      subject,
+      html: brandedHtml,
+      text: sanitizedText
+    });
+    await recordLog("sent", null);
+    console.log(`[Admin Email Sent] MessageId: ${info.messageId} to ${recipient}`);
+    return { success: true, messageId: info.messageId };
+  } catch (err) {
+    const safeErr = sanitizeErrorMessage(err);
+    await recordLog("failed", safeErr);
+    console.error(`[Admin Email Failed] To: ${recipient} - Error:`, safeErr);
+    return { success: false, error: safeErr };
+  }
+}
+async function sendPasswordResetEmail(email, name2, resetLink) {
+  const subject = "Reset Your My Money Manager Password";
+  const html = `
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset="utf-8">
+      <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; color: #1e293b; padding: 24px; margin: 0; }
+        .card { max-width: 540px; margin: 0 auto; background: #ffffff; border-radius: 16px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); }
+        .header { background: #065f46; padding: 24px; text-align: center; }
+        .header h1 { color: #ffffff; font-size: 20px; margin: 0; font-weight: 800; }
+        .header p { color: #a7f3d0; font-size: 12px; margin: 4px 0 0; font-weight: 600; }
+        .content { padding: 32px 28px; }
+        .btn { display: inline-block; background-color: #047857; color: #ffffff !important; font-weight: 700; font-size: 14px; padding: 12px 28px; text-decoration: none; border-radius: 10px; margin: 20px 0; }
+        .alert { background: #fef2f2; border: 1px solid #fecaca; border-radius: 10px; padding: 12px 16px; font-size: 12px; color: #991b1b; margin-top: 20px; }
+        .footer { background: #f1f5f9; padding: 16px; text-align: center; font-size: 11px; color: #64748b; border-top: 1px solid #e2e8f0; }
+        .url-box { background: #f8fafc; border: 1px dashed #cbd5e1; padding: 10px; border-radius: 8px; font-size: 11px; color: #475569; word-break: break-all; margin-top: 12px; }
+      </style>
+    </head>
+    <body>
+      <div class="card">
+        <div class="header">
+          <h1>${APP_CONFIG.appName}</h1>
+          <p>by ${APP_CONFIG.companyName} \xB7 Security Dispatch</p>
+        </div>
+        <div class="content">
+          <p style="font-size: 15px; font-weight: 600; color: #0f172a;">Hello ${escapeEmailHtml(name2 || "User")},</p>
+          <p style="font-size: 13px; line-height: 1.6; color: #334155;">
+            We received a request to reset the password for your account (<strong>${escapeEmailHtml(email)}</strong>).
+          </p>
+          <p style="font-size: 13px; line-height: 1.6; color: #334155;">
+            Click the secure button below to set your new password. This single-use link is valid for <strong>15 minutes</strong>.
+          </p>
+          <div style="text-align: center;">
+            <a href="${sanitizeEmailHref(resetLink)}" class="btn" target="_blank">Reset Password Now</a>
+          </div>
+          <p style="font-size: 12px; color: #64748b; margin-bottom: 4px;">Or copy and paste this link into your browser:</p>
+          <div class="url-box">${escapeEmailHtml(resetLink)}</div>
+          <div class="alert">
+            <strong>Security Notice:</strong> If you did not request a password reset, please ignore this email. Your current password remains secure.
+          </div>
+        </div>
+        <div class="footer">
+          &copy; ${(/* @__PURE__ */ new Date()).getFullYear()} ${APP_CONFIG.appName} \xB7 Powered by ${APP_CONFIG.companyName}.
+        </div>
+      </div>
+    </body>
+    </html>
+  `;
+  const text = `Hello ${name2 || "User"},
+
+We received a request to reset your password for ${APP_CONFIG.appName} (${email}).
+
+Reset your password using this link (expires in 15 minutes):
+${resetLink}
+
+If you did not request this, please ignore this email.
+
+${APP_CONFIG.appName} Security Team`;
+  const custom = await getRenderedCustomTemplateIfActive("password-reset", {
+    user_name: name2 || "User",
+    user_email: email,
+    reset_link: resetLink
+  });
+  return sendEmail({
+    to: email,
+    subject: custom?.subject || subject,
+    html: custom?.html || html,
+    text: custom?.text || text,
+    emailType: "password_reset",
+    recipientName: name2 || "User"
+  });
+}
+async function sendPasswordChangedEmail(email, name2, ipAddress) {
+  const subject = `[Security Alert] Your Password Was Successfully Changed - ${APP_CONFIG.appName}`;
+  const now = (/* @__PURE__ */ new Date()).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
+  const html = `
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset="utf-8">
+      <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; color: #1e293b; padding: 24px; margin: 0; }
+        .card { max-width: 540px; margin: 0 auto; background: #ffffff; border-radius: 16px; border: 1px solid #e2e8f0; overflow: hidden; }
+        .header { background: #065f46; padding: 24px; text-align: center; }
+        .header h1 { color: #ffffff; font-size: 20px; margin: 0; font-weight: 800; }
+        .content { padding: 32px 28px; }
+        .info-box { background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 10px; padding: 14px 16px; margin: 16px 0; font-size: 13px; color: #166534; }
+        .footer { background: #f1f5f9; padding: 16px; text-align: center; font-size: 11px; color: #64748b; border-top: 1px solid #e2e8f0; }
+      </style>
+    </head>
+    <body>
+      <div class="card">
+        <div class="header">
+          <h1>${APP_CONFIG.appName}</h1>
+        </div>
+        <div class="content">
+          <p style="font-size: 15px; font-weight: 600;">Hello ${escapeEmailHtml(name2 || "User")},</p>
+          <div class="info-box">
+            <strong>\u2713 Password Updated Successfully</strong><br/>
+            Your account password was updated on <strong>${escapeEmailHtml(now)} IST</strong>${ipAddress ? ` from IP <code>${escapeEmailHtml(ipAddress)}</code>` : ""}.
+          </div>
+          <p style="font-size: 13px; line-height: 1.6; color: #334155;">
+            All previous active sessions on other devices have been securely invalidated to protect your account.
+          </p>
+          <p style="font-size: 13px; line-height: 1.6; color: #b91c1c; font-weight: 600;">
+            If you did not make this change, please contact ${APP_CONFIG.companyName} Support immediately at ${APP_CONFIG.supportEmail}.
+          </p>
+        </div>
+        <div class="footer">
+          &copy; ${(/* @__PURE__ */ new Date()).getFullYear()} ${APP_CONFIG.appName} \xB7 Powered by ${APP_CONFIG.companyName}.
+        </div>
+      </div>
+    </body>
+    </html>
+  `;
+  const text = `Hello ${name2 || "User"},
+
+Your account password for ${APP_CONFIG.appName} (${email}) was updated on ${now} IST.
+
+If you did not perform this action, please contact support immediately.
+
+${APP_CONFIG.appName} Security`;
+  const custom = await getRenderedCustomTemplateIfActive("password-changed", {
+    user_name: name2 || "User",
+    user_email: email,
+    date: `${now} IST`,
+    ip_address: ipAddress || "Unknown"
+  });
+  return sendEmail({
+    to: email,
+    subject: custom?.subject || subject,
+    html: custom?.html || html,
+    text: custom?.text || text,
+    emailType: "password_changed",
+    recipientName: name2 || "User"
+  });
+}
+async function executeEmailDispatch(logId, email, subject, html, text, attachments, currentAttempt, maxAttempts = 3, userId) {
+  try {
+    const res = await sendEmailDetailed({
+      to: email,
+      subject,
+      html,
+      text,
+      attachments
+    });
+    if (res.success) {
+      if (isDatabaseAvailable()) {
+        try {
+          await query(
+            `UPDATE public.email_dispatch_logs 
+             SET status = 'sent', attempts = $1, sent_at = NOW(), last_error = NULL, updated_at = NOW() 
+             WHERE id = $2`,
+            [currentAttempt, logId]
+          );
+        } catch (dbErr) {
+          console.warn("[Email Dispatch DB Update Warn]:", dbErr);
+        }
+      }
+      await updateEmailLogFallback(logId, {
+        status: "sent",
+        attempts: currentAttempt,
+        sent_at: (/* @__PURE__ */ new Date()).toISOString(),
+        last_error: null
+      }).catch(() => {
+      });
+      await logSecurityEvent("EMAIL_DELIVERED", {
+        userId,
+        userEmail: email,
+        details: { logId, subject, attempts: currentAttempt }
+      }).catch(() => {
+      });
+      return true;
+    } else {
+      throw new Error(res.error || "SMTP transport failed");
+    }
+  } catch (err) {
+    const safeErr = sanitizeErrorMessage(err);
+    const isFinalAttempt = currentAttempt >= maxAttempts || safeErr.includes("not configured") || safeErr.includes("disabled");
+    const nextStatus = isFinalAttempt ? "failed" : "retrying";
+    if (isDatabaseAvailable()) {
+      try {
+        await query(
+          `UPDATE public.email_dispatch_logs 
+           SET status = $1, attempts = $2, last_error = $3, updated_at = NOW() 
+           WHERE id = $4`,
+          [nextStatus, currentAttempt, safeErr, logId]
+        );
+      } catch (dbErr) {
+        console.warn("[Email Dispatch DB Error Warn]:", dbErr);
+      }
+    }
+    await updateEmailLogFallback(logId, {
+      status: nextStatus,
+      attempts: currentAttempt,
+      last_error: safeErr
+    }).catch(() => {
+    });
+    if (isFinalAttempt) {
+      console.error(`[Email Failed Permanently] Recipient: ${email}, attempts: ${currentAttempt}, error: ${safeErr}`);
+      await logSecurityEvent("EMAIL_FAILED_PERMANENTLY", {
+        userId,
+        userEmail: email,
+        details: { logId, subject, attempts: currentAttempt, error: safeErr }
+      }).catch(() => {
+      });
+      if (!safeErr.includes("not configured") && !safeErr.includes("disabled") && !subject.includes("Production Error")) {
+        Promise.resolve().then(() => (init_errorMonitor(), errorMonitor_exports)).then(
+          ({ captureSystemError: captureSystemError2 }) => captureSystemError2({
+            severity: "high",
+            source: "backend",
+            category: "email_smtp",
+            title: "SMTP Email Delivery Failed Permanently",
+            message: `Email delivery failed after ${currentAttempt} attempt(s): ${safeErr}`,
+            metadata: { logId, attempts: currentAttempt }
+          })
+        ).catch(() => {
+        });
+      }
+      return false;
+    } else {
+      const backoffMs = Math.min(1e3 * Math.pow(2, currentAttempt), 3e4);
+      console.warn(`[Email Scheduling Retry] Recipient: ${email}, next attempt: ${currentAttempt + 1} in ${backoffMs}ms`);
+      setTimeout(() => {
+        executeEmailDispatch(
+          logId,
+          email,
+          subject,
+          html,
+          text,
+          attachments,
+          currentAttempt + 1,
+          maxAttempts,
+          userId
+        ).catch((retryErr) => {
+          console.error("[Email Background Retry Uncaught]:", sanitizeErrorMessage(retryErr));
+        });
+      }, backoffMs);
+      return false;
+    }
+  }
+}
+async function sendWelcomeEmail(email, providedName, userId, forceResend = false) {
+  const normalizedEmail = (email || "").trim().toLowerCase();
+  if (!normalizedEmail) {
+    return { success: false, status: "failed", message: "Invalid recipient email address" };
+  }
+  try {
+    let trustedName = (providedName || "").trim();
+    let resolvedUserId = userId;
+    const uMatch = await lookupRegisteredUser({ userId: resolvedUserId, email: normalizedEmail });
+    if (uMatch) {
+      trustedName = uMatch.full_name || trustedName;
+      resolvedUserId = uMatch.id || resolvedUserId;
+    }
+    const idempotencyKey = `welcome:${resolvedUserId || normalizedEmail}`;
+    if (!forceResend && isDatabaseAvailable()) {
+      try {
+        const existingLog = await query(
+          "SELECT id, status, attempts FROM public.email_dispatch_logs WHERE idempotency_key = $1",
+          [idempotencyKey]
+        );
+        if (existingLog.rows.length > 0) {
+          const log = existingLog.rows[0];
+          if (log.status === "sent") {
+            console.log(`[Welcome Email Idempotency] Email already sent for ${normalizedEmail} (Log ID: ${log.id}). Skipping duplicate.`);
+            return {
+              success: true,
+              status: "skipped_duplicate",
+              logId: log.id,
+              attempts: log.attempts,
+              message: "Welcome email was already sent successfully."
+            };
+          }
+          if (log.status === "pending" || log.status === "retrying") {
+            console.log(`[Welcome Email Idempotency] Email is currently in progress (${log.status}) for ${normalizedEmail}.`);
+            return {
+              success: true,
+              status: log.status,
+              logId: log.id,
+              attempts: log.attempts,
+              message: `Welcome email delivery is currently in progress (${log.status}).`
+            };
+          }
+        }
+      } catch (logErr) {
+        console.warn("[Welcome Email Idempotency Query Warn]:", logErr);
+      }
+    }
+    const attachments = [];
+    const logoFilePath = path14.resolve(process.cwd(), "public", "logo.jpg");
+    let logoSrc = "cid:app_logo";
+    if (APP_CONFIG.appLogoUrl && APP_CONFIG.appLogoUrl.startsWith("http") && !APP_CONFIG.appLogoUrl.includes("localhost")) {
+      logoSrc = APP_CONFIG.appLogoUrl;
+    } else if (fs15.existsSync(logoFilePath)) {
+      attachments.push({
+        filename: "logo.jpg",
+        path: logoFilePath,
+        cid: "app_logo",
+        contentDisposition: "inline"
+      });
+      logoSrc = "cid:app_logo";
+    }
+    const defaultWelcome = generateWelcomeEmail({
+      userName: trustedName,
+      userEmail: normalizedEmail,
+      logoSrc,
+      loginUrl: APP_CONFIG.appLoginUrl,
+      supportEmail: APP_CONFIG.supportEmail,
+      supportPhone: APP_CONFIG.supportPhone
+    });
+    const customWelcome = await getRenderedCustomTemplateIfActive("welcome-email", {
+      user_name: trustedName,
+      user_email: normalizedEmail
+    });
+    const emailData = customWelcome || defaultWelcome;
+    const logId = await createDispatchLogRecord({
+      userId: resolvedUserId || null,
+      email: normalizedEmail,
+      emailType: "welcome_email",
+      idempotencyKey,
+      recipientName: trustedName || null,
+      subject: emailData.subject,
+      triggerEvent: "user_registration",
+      upsertIdempotency: true
+    });
+    const success = await executeEmailDispatch(
+      logId,
+      normalizedEmail,
+      emailData.subject,
+      emailData.html,
+      emailData.text,
+      attachments,
+      1,
+      3,
+      resolvedUserId
+    );
+    return {
+      success,
+      status: success ? "sent" : "retrying",
+      logId,
+      attempts: 1,
+      message: success ? "Welcome email delivered successfully." : "Welcome email queued for delivery / retry."
+    };
+  } catch (err) {
+    const safeErr = sanitizeErrorMessage(err);
+    console.error(`[Welcome Email Error] Recipient: ${normalizedEmail}:`, safeErr);
+    return {
+      success: false,
+      status: "failed",
+      message: "Failed to initiate welcome email dispatch",
+      error: safeErr
+    };
+  }
+}
+async function getWelcomeEmailDeliveryStatus(userIdOrEmail) {
+  const isEmail = userIdOrEmail.includes("@");
+  const sql = isEmail ? `SELECT id, user_id, email, email_type, idempotency_key, recipient_name, subject, status, attempts, max_attempts, last_error, sent_at, created_at, updated_at
+       FROM public.email_dispatch_logs
+       WHERE LOWER(email) = LOWER($1) AND email_type = 'welcome_email'
+       ORDER BY created_at DESC LIMIT 1` : `SELECT id, user_id, email, email_type, idempotency_key, recipient_name, subject, status, attempts, max_attempts, last_error, sent_at, created_at, updated_at
+       FROM public.email_dispatch_logs
+       WHERE user_id = $1 AND email_type = 'welcome_email'
+       ORDER BY created_at DESC LIMIT 1`;
+  const res = await query(sql, [userIdOrEmail]);
+  return res.rows[0] || null;
+}
+async function sendAccountStatusEmail(email, name2, newStatus) {
+  const safeName = escapeEmailHtml(name2 || "User");
+  const safeEmail = escapeEmailHtml(email);
+  const safeStatus = escapeEmailHtml(newStatus);
+  const subject = `[Account Update] Account Status Changed to ${newStatus.toUpperCase()} - ${APP_CONFIG.appName}`;
+  const html = `
+    <!DOCTYPE html>
+    <html>
+    <head><meta charset="utf-8"></head>
+    <body style="font-family: sans-serif; background: #f8fafc; padding: 20px;">
+      <div style="max-width: 500px; margin: auto; background: white; border-radius: 12px; padding: 24px; border: 1px solid #e2e8f0;">
+        <h2>Account Status Notice</h2>
+        <p>Hello ${safeName},</p>
+        <p>Your ${escapeEmailHtml(APP_CONFIG.appName)} account (<strong>${safeEmail}</strong>) status has been updated to: <strong style="text-transform: uppercase;">${safeStatus}</strong> by an administrator.</p>
+        ${newStatus === "suspended" ? '<p style="color: red;">Your active sessions have been revoked. If you believe this is an error, please reach out to administrator support.</p>' : '<p style="color: green;">Your account is in good standing and ready for use.</p>'}
+      </div>
+    </body>
+    </html>
+  `;
+  const text = `Hello ${name2},
+
+Your account status has been changed to: ${newStatus}.
+
+${APP_CONFIG.appName}`;
+  return sendEmail({ to: email, subject, html, text });
+}
+async function sendAccountDeletionRequestedEmail(email, name2, scheduledForDateStr, cancelLink, submissionTimeStr) {
+  const subject = `[Action Required] Account Deletion Scheduled - ${APP_CONFIG.appName}`;
+  const html = `
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset="utf-8">
+      <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; color: #1e293b; padding: 24px; margin: 0; }
+        .card { max-width: 560px; margin: 0 auto; background: #ffffff; border-radius: 16px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); }
+        .header { background: #0f172a; padding: 26px 24px; text-align: center; border-bottom: 3px solid #dc2626; }
+        .header h1 { color: #ffffff; font-size: 20px; margin: 0; font-weight: 800; }
+        .header p { color: #f87171; font-size: 12px; margin: 4px 0 0; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; }
+        .content { padding: 32px 28px; }
+        .warning-box { background: #fef2f2; border: 1px solid #fecaca; border-radius: 12px; padding: 16px; margin: 20px 0; color: #991b1b; font-size: 13px; line-height: 1.5; }
+        .schedule-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; margin: 20px 0; font-size: 13px; }
+        .btn { display: inline-block; background-color: #059669; color: #ffffff !important; font-weight: 700; font-size: 14px; padding: 14px 32px; text-decoration: none; border-radius: 10px; margin: 16px 0; box-shadow: 0 4px 12px rgba(5, 150, 105, 0.25); text-align: center; }
+        .footer { background: #f1f5f9; padding: 20px; text-align: center; font-size: 11px; color: #64748b; border-top: 1px solid #e2e8f0; }
+        .url-box { background: #f8fafc; border: 1px dashed #cbd5e1; padding: 10px; border-radius: 8px; font-size: 11px; color: #475569; word-break: break-all; margin-top: 12px; }
+      </style>
+    </head>
+    <body>
+      <div class="card">
+        <div class="header">
+          <h1>My Money Manager</h1>
+          <p>Security & Account Protection Notice</p>
+        </div>
+        <div class="content">
+          <p style="font-size: 15px; font-weight: 700; color: #0f172a;">Dear ${escapeEmailHtml(name2 || "User")},</p>
+          <p style="font-size: 13px; line-height: 1.6; color: #334155;">
+            We received an explicit request to permanently delete your <strong>My Money Manager</strong> account and all associated personal financial records.
+          </p>
+
+          <div class="schedule-box">
+            <div style="font-weight: 700; color: #0f172a; margin-bottom: 10px; font-size: 13px;">\u{1F4C5} Request Timeline:</div>
+            <div style="margin-bottom: 6px; font-size: 12px;"><strong>Submission Date & Time:</strong> ${escapeEmailHtml(submissionTimeStr)}</div>
+            <div style="margin-bottom: 6px; font-size: 12px; color: #dc2626;"><strong>Scheduled Permanent Deletion:</strong> ${escapeEmailHtml(scheduledForDateStr)}</div>
+            <div style="font-size: 12px; color: #475569;"><strong>Cancellation Window:</strong> 24 Hours from request time</div>
+          </div>
+
+          <div class="warning-box">
+            <strong>\u26A0\uFE0F What will be permanently deleted after 24 hours:</strong><br/>
+            Unless cancelled, your user account, personal profile, financial records, income & expense history, room ledgers, budgets, financial goals, Udhar records, and saved contacts will be permanently purged in accordance with our Data Retention Policy.
+          </div>
+
+          <p style="font-size: 13px; line-height: 1.6; color: #334155;">
+            If you changed your mind or wish to keep your account, you can cancel this request at any time within the 24-hour window by clicking the button below:
+          </p>
+
+          <div style="text-align: center; margin: 24px 0;">
+            <a href="${sanitizeEmailHref(cancelLink)}" class="btn" target="_blank">Cancel Account Deletion</a>
+          </div>
+
+          <p style="font-size: 11px; color: #64748b; margin-bottom: 4px;">Or copy and paste this secure, single-use cancellation link into your browser:</p>
+          <div class="url-box">${sanitizeEmailHref(cancelLink)}</div>
+
+          <div style="margin-top: 24px; padding-top: 16px; border-top: 1px solid #e2e8f0; font-size: 12px; color: #64748b; line-height: 1.5;">
+            <strong style="color: #b91c1c;">Did not initiate this request?</strong><br/>
+            Please click the cancel button above immediately and change your account password. For immediate assistance, contact HackifyPro Support at <strong>hackifypro@gmail.com</strong> or phone helpline <strong>+91 74149 35405</strong>.
+          </div>
+        </div>
+        <div class="footer">
+          &copy; ${(/* @__PURE__ */ new Date()).getFullYear()} My Money Manager by HackifyPro. DPDP Act 2023 Compliant Financial Management.
+        </div>
+      </div>
+    </body>
+    </html>
+  `;
+  const text = `Dear ${name2 || "User"},
+
+We received a request to permanently delete your My Money Manager account (${email}).
+
+Submitted At: ${submissionTimeStr}
+Scheduled Permanent Deletion: ${scheduledForDateStr}
+Cancellation Window: 24 Hours
+
+To cancel this request and restore your account to active standing, click this secure link:
+${cancelLink}
+
+If you did not request this, cancel immediately and contact HackifyPro Support at hackifypro@gmail.com or +91 74149 35405.
+
+My Money Manager Security Team`;
+  return sendEmail({ to: email, subject, html, text });
+}
+async function sendAccountDeletionCancelledEmail(email, name2) {
+  const subject = `[Confirmed] Account Deletion Cancelled - ${APP_CONFIG.appName}`;
+  const now = (/* @__PURE__ */ new Date()).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
+  const html = `
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset="utf-8">
+      <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; color: #1e293b; padding: 24px; margin: 0; }
+        .card { max-width: 540px; margin: 0 auto; background: #ffffff; border-radius: 16px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); }
+        .header { background: #059669; padding: 24px; text-align: center; }
+        .header h1 { color: #ffffff; font-size: 20px; margin: 0; font-weight: 800; }
+        .content { padding: 32px 28px; }
+        .success-box { background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 10px; padding: 14px 16px; margin: 16px 0; font-size: 13px; color: #166534; }
+        .footer { background: #f1f5f9; padding: 16px; text-align: center; font-size: 11px; color: #64748b; border-top: 1px solid #e2e8f0; }
+      </style>
+    </head>
+    <body>
+      <div class="card">
+        <div class="header">
+          <h1>My Money Manager</h1>
+        </div>
+        <div class="content">
+          <p style="font-size: 15px; font-weight: 600;">Hello ${escapeEmailHtml(name2 || "User")},</p>
+          <div class="success-box">
+            <strong>\u2713 Account Deletion Request Cancelled</strong><br/>
+            Your pending account deletion request was successfully cancelled on <strong>${escapeEmailHtml(now)} IST</strong>.
+          </div>
+          <p style="font-size: 13px; line-height: 1.6; color: #334155;">
+            Your My Money Manager account has been restored to normal active status. Your transactions, budgets, Udhar records, and saved people contacts remain intact and safe.
+          </p>
+          <p style="font-size: 12px; color: #64748b;">
+            If you did not perform this cancellation, please contact HackifyPro Support immediately at hackifypro@gmail.com or phone helpline +91 74149 35405.
+          </p>
+        </div>
+        <div class="footer">
+          &copy; ${(/* @__PURE__ */ new Date()).getFullYear()} My Money Manager by HackifyPro.
+        </div>
+      </div>
+    </body>
+    </html>
+  `;
+  const text = `Hello ${name2 || "User"},
+
+Your account deletion request for My Money Manager (${email}) was cancelled on ${now} IST. Your account is active and your data has been preserved.
+
+My Money Manager Security`;
+  return sendEmail({ to: email, subject, html, text });
+}
+async function sendAccountDeletionCompletedEmail(email, name2) {
+  const subject = `[Completed] Account and Data Deletion Processed - ${APP_CONFIG.appName}`;
+  const now = (/* @__PURE__ */ new Date()).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
+  const html = `
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset="utf-8">
+      <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; color: #1e293b; padding: 24px; margin: 0; }
+        .card { max-width: 540px; margin: 0 auto; background: #ffffff; border-radius: 16px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); }
+        .header { background: #0f172a; padding: 24px; text-align: center; }
+        .header h1 { color: #ffffff; font-size: 20px; margin: 0; font-weight: 800; }
+        .content { padding: 32px 28px; }
+        .info-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px 16px; margin: 16px 0; font-size: 13px; color: #334155; }
+        .footer { background: #f1f5f9; padding: 16px; text-align: center; font-size: 11px; color: #64748b; border-top: 1px solid #e2e8f0; }
+      </style>
+    </head>
+    <body>
+      <div class="card">
+        <div class="header">
+          <h1>My Money Manager</h1>
+        </div>
+        <div class="content">
+          <p style="font-size: 15px; font-weight: 600;">Hello ${escapeEmailHtml(name2 || "User")},</p>
+          <div class="info-box">
+            <strong>Permanent Account Deletion Completed</strong><br/>
+            In accordance with your request, your My Money Manager account (<strong>${escapeEmailHtml(email)}</strong>) and associated personal financial data were permanently purged on <strong>${escapeEmailHtml(now)} IST</strong>.
+          </div>
+          <p style="font-size: 13px; line-height: 1.6; color: #334155;">
+            All active sessions and authentication access have been revoked. Any legally mandated security audit logs are retained in accordance with our Data Retention Policy and applicable law.
+          </p>
+          <p style="font-size: 13px; line-height: 1.6; color: #334155;">
+            Thank you for having used My Money Manager by HackifyPro.
+          </p>
+        </div>
+        <div class="footer">
+          &copy; ${(/* @__PURE__ */ new Date()).getFullYear()} My Money Manager by HackifyPro.
+        </div>
+      </div>
+    </body>
+    </html>
+  `;
+  const text = `Hello ${name2 || "User"},
+
+Your account and associated personal financial data for My Money Manager (${email}) have been permanently deleted on ${now} IST as requested.
+
+Thank you for using My Money Manager.
+
+HackifyPro Team`;
+  return sendEmail({ to: email, subject, html, text });
+}
+function getBrandLogoAttachments() {
+  const attachments = [];
+  const logoPath = path14.resolve(process.cwd(), "public", "logo.jpg");
+  if (fs15.existsSync(logoPath)) {
+    attachments.push({
+      filename: "logo.jpg",
+      path: logoPath,
+      cid: "app_logo",
+      contentDisposition: "inline"
+    });
+  }
+  return attachments;
+}
+async function sendFeedbackConfirmationEmail(opts) {
+  const recipient = opts.email || opts.userEmail || "";
+  const template = generateFeedbackReceivedEmail(opts);
+  return sendEmail({
+    to: recipient,
+    subject: template.subject,
+    html: template.html,
+    text: template.text,
+    attachments: getBrandLogoAttachments()
+  });
+}
+async function sendComplaintConfirmationEmail(opts) {
+  const recipient = opts.email || opts.userEmail || "";
+  const template = generateComplaintReceivedEmail(opts);
+  return sendEmail({
+    to: recipient,
+    subject: template.subject,
+    html: template.html,
+    text: template.text,
+    attachments: getBrandLogoAttachments()
+  });
+}
+async function sendSupportTicketConfirmationEmail(opts) {
+  const recipient = opts.email || opts.userEmail || "";
+  const template = generateSupportTicketReceivedEmail(opts);
+  return sendEmail({
+    to: recipient,
+    subject: template.subject,
+    html: template.html,
+    text: template.text,
+    attachments: getBrandLogoAttachments()
+  });
+}
+async function sendAdminReplyToTicketEmail(opts) {
+  const recipient = (opts.email || opts.userEmail || "").trim();
+  const ticketNum = opts.ticketNumber || opts.ticketId || "N/A";
+  try {
+    let trustedName = opts.userName;
+    if (opts.userId) {
+      const found = await lookupRegisteredUser({ userId: opts.userId });
+      if (found?.full_name) trustedName = found.full_name;
+    }
+    const defaultReplyTmpl = generateAdminReplyEmail({
+      userName: trustedName,
+      ticketNumber: ticketNum,
+      ticketType: opts.ticketType || "support",
+      originalSubject: opts.originalSubject,
+      adminReply: opts.adminReply,
+      adminName: opts.adminName,
+      status: opts.status
+    });
+    const customReplyTmpl = await getRenderedCustomTemplateIfActive("admin-ticket-reply", {
+      user_name: trustedName || "Valued User",
+      ticket_number: ticketNum,
+      ticket_type: opts.ticketType || "support",
+      original_subject: opts.originalSubject,
+      admin_reply: opts.adminReply,
+      admin_name: opts.adminName || "HackifyPro Support",
+      status: opts.status || "in_progress"
+    });
+    const template = customReplyTmpl || defaultReplyTmpl;
+    const logId = await createDispatchLogRecord({
+      userId: opts.userId || null,
+      email: recipient,
+      emailType: "admin_ticket_reply",
+      idempotencyKey: `admin_reply:${ticketNum}:${Date.now()}`,
+      recipientName: trustedName || "Valued User",
+      subject: template.subject,
+      referenceId: ticketNum,
+      triggerEvent: "admin_ticket_reply",
+      metadata: { ticketNumber: ticketNum, ticketType: opts.ticketType }
+    });
+    const detailRes = await sendEmailDetailed({
+      to: recipient,
+      subject: template.subject,
+      html: template.html,
+      text: template.text,
+      attachments: getBrandLogoAttachments()
+    });
+    if (isDatabaseAvailable()) {
+      await query(
+        `UPDATE public.email_dispatch_logs SET status = $1, attempts = 1, last_error = $2, sent_at = ${detailRes.success ? "NOW()" : "NULL"}, updated_at = NOW() WHERE id = $3`,
+        [detailRes.success ? "sent" : "failed", detailRes.error || null, logId]
+      ).catch(() => {
+      });
+    }
+    await updateEmailLogFallback(logId, {
+      status: detailRes.success ? "sent" : "failed",
+      attempts: 1,
+      last_error: detailRes.error || null,
+      sent_at: detailRes.success ? (/* @__PURE__ */ new Date()).toISOString() : null
+    }).catch(() => {
+    });
+    return { success: detailRes.success, error: detailRes.error };
+  } catch (err) {
+    const safeMsg = sanitizeErrorMessage(err);
+    console.error(`[Admin Reply Email Failed] Ticket: #${ticketNum} to ${recipient}:`, safeMsg);
+    return { success: false, error: safeMsg };
+  }
+}
+async function sendFeedbackSubmissionEmails(opts) {
+  const normalizedUserEmail = (opts.userEmail || "").trim().toLowerCase();
+  const cleanSubmittedAt = opts.submittedAt || (/* @__PURE__ */ new Date()).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) + " IST";
+  const trustedUserName = (opts.userName || "").trim() || "Valued User";
+  const cleanFeedbackId = opts.feedbackId || `FB-${Date.now().toString(36).toUpperCase()}`;
+  const adminEmail = await getEffectiveSupportAlertEmail();
+  let userEmailSent = false;
+  let adminEmailSent = false;
+  let userLogId = "";
+  let adminLogId = "";
+  if (normalizedUserEmail) {
+    const defaultUserTmpl = generateFeedbackReceivedEmail({
+      userName: trustedUserName,
+      feedbackId: cleanFeedbackId,
+      rating: opts.rating,
+      category: opts.category,
+      feedbackMessage: opts.feedbackMessage,
+      userEmail: normalizedUserEmail
+    });
+    const customUserTmpl = await getRenderedCustomTemplateIfActive("feedback-confirmation", {
+      user_name: trustedUserName,
+      user_email: normalizedUserEmail,
+      feedback_id: cleanFeedbackId,
+      rating: opts.rating,
+      category: opts.category || "General",
+      message: opts.feedbackMessage
+    });
+    const userTemplate = customUserTmpl || defaultUserTmpl;
+    try {
+      userLogId = await createDispatchLogRecord({
+        userId: opts.userId || null,
+        email: normalizedUserEmail,
+        emailType: "feedback_user_confirmation",
+        idempotencyKey: `feedback_user:${cleanFeedbackId}`,
+        recipientName: trustedUserName,
+        subject: userTemplate.subject,
+        referenceId: cleanFeedbackId,
+        triggerEvent: "feedback_submission",
+        metadata: { feedbackId: cleanFeedbackId, rating: opts.rating, category: opts.category },
+        upsertIdempotency: true
+      });
+      userEmailSent = await executeEmailDispatch(
+        userLogId,
+        normalizedUserEmail,
+        userTemplate.subject,
+        userTemplate.html,
+        userTemplate.text,
+        getBrandLogoAttachments(),
+        1,
+        3,
+        opts.userId || void 0
+      );
+    } catch (uErr) {
+      console.error("[Feedback User Confirmation Email Error]:", sanitizeErrorMessage(uErr));
+    }
+  }
+  const defaultAdminTmpl = generateFeedbackAdminNotificationEmail({
+    userName: trustedUserName,
+    userEmail: normalizedUserEmail,
+    userId: opts.userId || "N/A",
+    feedbackId: cleanFeedbackId,
+    rating: opts.rating,
+    message: opts.feedbackMessage,
+    submittedAt: cleanSubmittedAt
+  });
+  const customAdminTmpl = await getRenderedCustomTemplateIfActive("feedback-admin-alert", {
+    user_name: trustedUserName,
+    user_email: normalizedUserEmail,
+    user_id: opts.userId || "N/A",
+    feedback_id: cleanFeedbackId,
+    rating: opts.rating,
+    message: opts.feedbackMessage,
+    submitted_at: cleanSubmittedAt
+  });
+  const adminTemplate = customAdminTmpl || defaultAdminTmpl;
+  try {
+    adminLogId = await createDispatchLogRecord({
+      userId: null,
+      email: adminEmail,
+      emailType: "feedback_admin_notification",
+      idempotencyKey: `feedback_admin:${cleanFeedbackId}`,
+      recipientName: "HackifyPro Admin",
+      subject: adminTemplate.subject,
+      referenceId: cleanFeedbackId,
+      triggerEvent: "feedback_submission",
+      metadata: { feedbackId: cleanFeedbackId, rating: opts.rating, submitterEmail: normalizedUserEmail },
+      upsertIdempotency: true
+    });
+    adminEmailSent = await executeEmailDispatch(
+      adminLogId,
+      adminEmail,
+      adminTemplate.subject,
+      adminTemplate.html,
+      adminTemplate.text,
+      getBrandLogoAttachments(),
+      1,
+      3
+    );
+  } catch (aErr) {
+    console.error("[Feedback Admin Notification Email Error]:", sanitizeErrorMessage(aErr));
+  }
+  return { userEmailSent, adminEmailSent, userLogId, adminLogId };
+}
+async function sendComplaintSubmissionEmails(opts) {
+  const normalizedUserEmail = (opts.userEmail || "").trim().toLowerCase();
+  const cleanSubmittedAt = opts.submittedAt || (/* @__PURE__ */ new Date()).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) + " IST";
+  const trustedUserName = (opts.userName || "").trim() || "Valued User";
+  const adminEmail = await getEffectiveSupportAlertEmail();
+  let userEmailSent = false;
+  let adminEmailSent = false;
+  let userLogId = "";
+  let adminLogId = "";
+  if (normalizedUserEmail) {
+    const defaultUserTmpl = generateComplaintReceivedEmail({
+      userName: trustedUserName,
+      ticketNumber: opts.ticketNumber,
+      category: opts.category,
+      subject: opts.subject,
+      description: opts.description
+    });
+    const customUserTmpl = await getRenderedCustomTemplateIfActive("complaint-confirmation", {
+      user_name: trustedUserName,
+      user_email: normalizedUserEmail,
+      ticket_number: opts.ticketNumber,
+      category: opts.category,
+      subject: opts.subject,
+      description: opts.description
+    });
+    const userTemplate = customUserTmpl || defaultUserTmpl;
+    try {
+      userLogId = await createDispatchLogRecord({
+        userId: opts.userId || null,
+        email: normalizedUserEmail,
+        emailType: "complaint_user_confirmation",
+        idempotencyKey: `complaint_user:${opts.ticketNumber}`,
+        recipientName: trustedUserName,
+        subject: userTemplate.subject,
+        referenceId: opts.ticketId,
+        triggerEvent: "complaint_submission",
+        metadata: { ticketNumber: opts.ticketNumber, category: opts.category },
+        upsertIdempotency: true
+      });
+      userEmailSent = await executeEmailDispatch(
+        userLogId,
+        normalizedUserEmail,
+        userTemplate.subject,
+        userTemplate.html,
+        userTemplate.text,
+        getBrandLogoAttachments(),
+        1,
+        3,
+        opts.userId || void 0
+      );
+    } catch (err) {
+      console.error("[Complaint User Email Error]:", sanitizeErrorMessage(err));
+    }
+  }
+  const defaultAdminTmpl = generateComplaintAdminNotificationEmail({
+    userName: trustedUserName,
+    userEmail: normalizedUserEmail,
+    userPhone: opts.userPhone,
+    ticketNumber: opts.ticketNumber,
+    category: opts.category,
+    subject: opts.subject,
+    description: opts.description,
+    submittedAt: cleanSubmittedAt
+  });
+  const customAdminTmpl = await getRenderedCustomTemplateIfActive("complaint-admin-alert", {
+    user_name: trustedUserName,
+    user_email: normalizedUserEmail,
+    user_phone: opts.userPhone || "Not provided",
+    ticket_number: opts.ticketNumber,
+    category: opts.category,
+    subject: opts.subject,
+    description: opts.description,
+    submitted_at: cleanSubmittedAt
+  });
+  const adminTemplate = customAdminTmpl || defaultAdminTmpl;
+  try {
+    adminLogId = await createDispatchLogRecord({
+      userId: null,
+      email: adminEmail,
+      emailType: "complaint_admin_notification",
+      idempotencyKey: `complaint_admin:${opts.ticketNumber}`,
+      recipientName: "HackifyPro Admin",
+      subject: adminTemplate.subject,
+      referenceId: opts.ticketId,
+      triggerEvent: "complaint_submission",
+      metadata: { ticketNumber: opts.ticketNumber, submitterEmail: normalizedUserEmail },
+      upsertIdempotency: true
+    });
+    adminEmailSent = await executeEmailDispatch(
+      adminLogId,
+      adminEmail,
+      adminTemplate.subject,
+      adminTemplate.html,
+      adminTemplate.text,
+      getBrandLogoAttachments(),
+      1,
+      3
+    );
+  } catch (err) {
+    console.error("[Complaint Admin Email Error]:", sanitizeErrorMessage(err));
+  }
+  return { userEmailSent, adminEmailSent, userLogId, adminLogId };
+}
+async function sendSupportTicketSubmissionEmails(opts) {
+  const normalizedUserEmail = (opts.userEmail || "").trim().toLowerCase();
+  const cleanSubmittedAt = opts.submittedAt || (/* @__PURE__ */ new Date()).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) + " IST";
+  const trustedUserName = (opts.userName || "").trim() || "Valued User";
+  const adminEmail = await getEffectiveSupportAlertEmail();
+  let userEmailSent = false;
+  let adminEmailSent = false;
+  let userLogId = "";
+  let adminLogId = "";
+  if (normalizedUserEmail) {
+    const defaultUserTmpl = generateSupportTicketReceivedEmail({
+      userName: trustedUserName,
+      ticketNumber: opts.ticketNumber,
+      category: opts.category,
+      subject: opts.subject,
+      description: opts.description
+    });
+    const customUserTmpl = await getRenderedCustomTemplateIfActive("support-confirmation", {
+      user_name: trustedUserName,
+      user_email: normalizedUserEmail,
+      ticket_number: opts.ticketNumber,
+      category: opts.category,
+      subject: opts.subject,
+      description: opts.description
+    });
+    const userTemplate = customUserTmpl || defaultUserTmpl;
+    try {
+      userLogId = await createDispatchLogRecord({
+        userId: opts.userId || null,
+        email: normalizedUserEmail,
+        emailType: "support_user_confirmation",
+        idempotencyKey: `support_user:${opts.ticketNumber}`,
+        recipientName: trustedUserName,
+        subject: userTemplate.subject,
+        referenceId: opts.ticketId,
+        triggerEvent: "support_ticket_submission",
+        metadata: { ticketNumber: opts.ticketNumber, category: opts.category },
+        upsertIdempotency: true
+      });
+      userEmailSent = await executeEmailDispatch(
+        userLogId,
+        normalizedUserEmail,
+        userTemplate.subject,
+        userTemplate.html,
+        userTemplate.text,
+        getBrandLogoAttachments(),
+        1,
+        3,
+        opts.userId || void 0
+      );
+    } catch (err) {
+      console.error("[Support User Email Error]:", sanitizeErrorMessage(err));
+    }
+  }
+  const defaultAdminTmpl = generateSupportTicketAdminNotificationEmail({
+    userName: trustedUserName,
+    userEmail: normalizedUserEmail,
+    ticketNumber: opts.ticketNumber,
+    category: opts.category,
+    subject: opts.subject,
+    description: opts.description,
+    submittedAt: cleanSubmittedAt
+  });
+  const customAdminTmpl = await getRenderedCustomTemplateIfActive("support-admin-alert", {
+    user_name: trustedUserName,
+    user_email: normalizedUserEmail,
+    ticket_number: opts.ticketNumber,
+    category: opts.category,
+    subject: opts.subject,
+    description: opts.description,
+    submitted_at: cleanSubmittedAt
+  });
+  const adminTemplate = customAdminTmpl || defaultAdminTmpl;
+  try {
+    adminLogId = await createDispatchLogRecord({
+      userId: null,
+      email: adminEmail,
+      emailType: "support_admin_notification",
+      idempotencyKey: `support_admin:${opts.ticketNumber}`,
+      recipientName: "HackifyPro Admin",
+      subject: adminTemplate.subject,
+      referenceId: opts.ticketId,
+      triggerEvent: "support_ticket_submission",
+      metadata: { ticketNumber: opts.ticketNumber, submitterEmail: normalizedUserEmail },
+      upsertIdempotency: true
+    });
+    adminEmailSent = await executeEmailDispatch(
+      adminLogId,
+      adminEmail,
+      adminTemplate.subject,
+      adminTemplate.html,
+      adminTemplate.text,
+      getBrandLogoAttachments(),
+      1,
+      3
+    );
+  } catch (err) {
+    console.error("[Support Admin Email Error]:", sanitizeErrorMessage(err));
+  }
+  return { userEmailSent, adminEmailSent, userLogId, adminLogId };
+}
+async function sendUdharCreatedEmails(opts) {
+  let initiatorSent = false;
+  let counterpartStatus = "skipped_not_registered";
+  const txIdStr = opts.transactionId;
+  const initiatorEmail = (opts.initiatorEmail || "").trim().toLowerCase();
+  const initiatorTypeStr = opts.direction === "gave" ? "Money Given (You Lent)" : "Money Taken (You Borrowed)";
+  const initKey = `udhar_create_init:${txIdStr}`;
+  if (initiatorEmail && await canUserReceiveUdharEmail(opts.initiatorUserId) && !await hasEmailIdempotencyCompleted(initKey)) {
+    const defaultInitTmpl = generateUdharCreatedEmailForInitiator({
+      userName: opts.initiatorName,
+      transactionId: txIdStr,
+      otherPersonName: opts.counterpartName,
+      amount: opts.amount,
+      gaveOrReceived: initiatorTypeStr,
+      description: opts.description,
+      transactionDate: opts.transactionDate,
+      status: opts.status
+    });
+    const customInitTmpl = await getRenderedCustomTemplateIfActive("udhar-created", {
+      user_name: opts.initiatorName,
+      other_person_name: opts.counterpartName,
+      transaction_id: txIdStr,
+      amount: opts.amount,
+      direction_label: initiatorTypeStr,
+      description: opts.description || "None",
+      transaction_date: opts.transactionDate,
+      status: opts.status
+    });
+    const initTmpl = customInitTmpl || defaultInitTmpl;
+    try {
+      dispatchedUdharIdempotencyCache.add(initKey);
+      const logId = await createDispatchLogRecord({
+        userId: opts.initiatorUserId,
+        email: initiatorEmail,
+        emailType: "udhar_created_initiator",
+        idempotencyKey: initKey,
+        recipientName: opts.initiatorName,
+        subject: initTmpl.subject,
+        referenceId: txIdStr,
+        triggerEvent: "udhar_created",
+        metadata: { linkId: opts.linkId, counterpartName: opts.counterpartName, amount: opts.amount, direction: opts.direction },
+        upsertIdempotency: true
+      });
+      initiatorSent = await executeEmailDispatch(
+        logId,
+        initiatorEmail,
+        initTmpl.subject,
+        initTmpl.html,
+        initTmpl.text,
+        getBrandLogoAttachments(),
+        1,
+        3,
+        opts.initiatorUserId
+      );
+    } catch (e2) {
+      console.error("[Udhar Initiator Email Error]:", sanitizeErrorMessage(e2));
+    }
+  }
+  let verifiedCounterpart = null;
+  let unverifiedEmailProvided = false;
+  if (!opts.isLocalOnly) {
+    try {
+      if (opts.counterpartUserId && opts.counterpartUserId !== opts.initiatorUserId) {
+        verifiedCounterpart = await lookupRegisteredUser({ userId: opts.counterpartUserId });
+      } else if (opts.counterpartEmail) {
+        const cleanCpEmail = opts.counterpartEmail.trim().toLowerCase();
+        if (cleanCpEmail) {
+          unverifiedEmailProvided = true;
+          verifiedCounterpart = await lookupRegisteredUser({ email: cleanCpEmail });
+        }
+      }
+    } catch (vErr) {
+      console.warn("[Counterpart Verification DB Warn]:", vErr);
+    }
+  }
+  const cpKey = `udhar_create_cp:${txIdStr}`;
+  if (verifiedCounterpart && verifiedCounterpart.email) {
+    if (!await canUserReceiveUdharEmail(verifiedCounterpart.id)) {
+      counterpartStatus = "skipped_preference";
+      return { initiatorSent, counterpartStatus };
+    }
+    if (await hasEmailIdempotencyCompleted(cpKey)) {
+      counterpartStatus = "sent";
+      return { initiatorSent, counterpartStatus };
+    }
+    const recipientPerspectiveType = opts.direction === "gave" ? "Money Received (You Borrowed)" : "Money Given (You Lent)";
+    const defaultCpTmpl = generateUdharCreatedEmailForRecipient({
+      recipientName: verifiedCounterpart.full_name,
+      senderName: opts.initiatorName,
+      transactionId: txIdStr,
+      amount: opts.amount,
+      recipientTransactionType: recipientPerspectiveType,
+      description: opts.description,
+      transactionDate: opts.transactionDate,
+      status: opts.status
+    });
+    const customCpTmpl = await getRenderedCustomTemplateIfActive("udhar-created", {
+      user_name: verifiedCounterpart.full_name,
+      other_person_name: opts.initiatorName,
+      transaction_id: txIdStr,
+      amount: opts.amount,
+      direction_label: recipientPerspectiveType,
+      description: opts.description || "None",
+      transaction_date: opts.transactionDate,
+      status: opts.status
+    });
+    const cpTmpl = customCpTmpl || defaultCpTmpl;
+    try {
+      dispatchedUdharIdempotencyCache.add(cpKey);
+      const cpLogId = await createDispatchLogRecord({
+        userId: verifiedCounterpart.id,
+        email: verifiedCounterpart.email.toLowerCase(),
+        emailType: "udhar_created_counterpart",
+        idempotencyKey: cpKey,
+        recipientName: verifiedCounterpart.full_name,
+        subject: cpTmpl.subject,
+        referenceId: txIdStr,
+        triggerEvent: "udhar_created",
+        metadata: { linkId: opts.linkId, initiatorName: opts.initiatorName, amount: opts.amount, recipientType: recipientPerspectiveType },
+        upsertIdempotency: true
+      });
+      const sent = await executeEmailDispatch(
+        cpLogId,
+        verifiedCounterpart.email.toLowerCase(),
+        cpTmpl.subject,
+        cpTmpl.html,
+        cpTmpl.text,
+        getBrandLogoAttachments(),
+        1,
+        3,
+        verifiedCounterpart.id
+      );
+      counterpartStatus = sent ? "sent" : "failed";
+    } catch (cpErr) {
+      console.error("[Udhar Counterpart Email Error]:", sanitizeErrorMessage(cpErr));
+      counterpartStatus = "failed";
+    }
+  } else {
+    const skipStatus = unverifiedEmailProvided ? "skipped_unverified" : "skipped_not_registered";
+    const reasonText = opts.isLocalOnly ? "Skipped: Counterpart is a Local Person without a My Money Manager account" : unverifiedEmailProvided ? "Skipped: Counterpart email is not verified or registered in My Money Manager" : "Skipped: Counterpart is not a registered My Money Manager user";
+    try {
+      await createDispatchLogRecord({
+        userId: null,
+        email: opts.isLocalOnly ? null : opts.counterpartEmail || null,
+        emailType: "udhar_created_counterpart",
+        idempotencyKey: `udhar_skip_cp:${txIdStr}`,
+        recipientName: opts.counterpartName,
+        subject: `[Skipped] New Udhar Transaction Recorded \u2013 ${APP_CONFIG.appName}`,
+        status: skipStatus,
+        maxAttempts: 0,
+        lastError: reasonText,
+        referenceId: txIdStr,
+        triggerEvent: "udhar_created",
+        metadata: { linkId: opts.linkId, counterpartName: opts.counterpartName, reason: "local_or_unregistered_counterpart" },
+        upsertIdempotency: true
+      });
+      counterpartStatus = skipStatus;
+    } catch (skipErr) {
+      console.warn("[Udhar Skip Log Insert Warn]:", skipErr);
+      counterpartStatus = skipStatus;
+    }
+  }
+  return { initiatorSent, counterpartStatus };
+}
+async function sendUdharSettledEmails(opts) {
+  let initiatorSent = false;
+  let counterpartStatus = "skipped_not_registered";
+  const txIdStr = opts.transactionId;
+  const dedupeSuffix = txIdStr || opts.linkId;
+  const initiatorEmail = (opts.initiatorEmail || "").trim().toLowerCase();
+  const initKey = `udhar_settle_init:${dedupeSuffix}`;
+  if (initiatorEmail && await canUserReceiveUdharEmail(opts.initiatorUserId) && !await hasEmailIdempotencyCompleted(initKey)) {
+    const defaultInitTmpl = generateUdharSettledEmail({
+      userName: opts.initiatorName,
+      counterpartName: opts.counterpartName,
+      transactionId: txIdStr,
+      amountSettled: opts.amountSettled,
+      settlementDate: opts.settlementDate,
+      updatedBalance: opts.updatedBalance,
+      isLenderPerspective: opts.direction === "gave"
+    });
+    const customInitTmpl = await getRenderedCustomTemplateIfActive("udhar-settled", {
+      user_name: opts.initiatorName,
+      other_person_name: opts.counterpartName,
+      transaction_id: txIdStr,
+      amount_settled: opts.amountSettled,
+      updated_balance: opts.updatedBalance,
+      settlement_date: opts.settlementDate
+    });
+    const initTmpl = customInitTmpl || defaultInitTmpl;
+    try {
+      dispatchedUdharIdempotencyCache.add(initKey);
+      const logId = await createDispatchLogRecord({
+        userId: opts.initiatorUserId,
+        email: initiatorEmail,
+        emailType: "udhar_settled_initiator",
+        idempotencyKey: initKey,
+        recipientName: opts.initiatorName,
+        subject: initTmpl.subject,
+        referenceId: txIdStr,
+        triggerEvent: "udhar_settled",
+        metadata: { linkId: opts.linkId, counterpartName: opts.counterpartName, amountSettled: opts.amountSettled, updatedBalance: opts.updatedBalance },
+        upsertIdempotency: true
+      });
+      initiatorSent = await executeEmailDispatch(
+        logId,
+        initiatorEmail,
+        initTmpl.subject,
+        initTmpl.html,
+        initTmpl.text,
+        getBrandLogoAttachments(),
+        1,
+        3,
+        opts.initiatorUserId
+      );
+    } catch (e2) {
+      console.error("[Udhar Settled Initiator Email Error]:", sanitizeErrorMessage(e2));
+    }
+  }
+  let verifiedCounterpart = null;
+  let unverifiedEmailProvided = false;
+  if (!opts.isLocalOnly) {
+    try {
+      if (opts.counterpartUserId && opts.counterpartUserId !== opts.initiatorUserId) {
+        verifiedCounterpart = await lookupRegisteredUser({ userId: opts.counterpartUserId });
+      } else if (opts.counterpartEmail) {
+        const cleanCpEmail = opts.counterpartEmail.trim().toLowerCase();
+        if (cleanCpEmail) {
+          unverifiedEmailProvided = true;
+          verifiedCounterpart = await lookupRegisteredUser({ email: cleanCpEmail });
+        }
+      }
+    } catch (vErr) {
+      console.warn("[Counterpart Settlement Verification Warn]:", vErr);
+    }
+  }
+  const cpKey = `udhar_settle_cp:${dedupeSuffix}`;
+  if (verifiedCounterpart && verifiedCounterpart.email) {
+    if (!await canUserReceiveUdharEmail(verifiedCounterpart.id)) {
+      counterpartStatus = "skipped_preference";
+      return { initiatorSent, counterpartStatus };
+    }
+    if (await hasEmailIdempotencyCompleted(cpKey)) {
+      counterpartStatus = "sent";
+      return { initiatorSent, counterpartStatus };
+    }
+    const defaultCpTmpl = generateUdharSettledEmail({
+      userName: verifiedCounterpart.full_name,
+      counterpartName: opts.initiatorName,
+      transactionId: txIdStr,
+      amountSettled: opts.amountSettled,
+      settlementDate: opts.settlementDate,
+      updatedBalance: opts.updatedBalance,
+      isLenderPerspective: opts.direction !== "gave"
+    });
+    const customCpTmpl = await getRenderedCustomTemplateIfActive("udhar-settled", {
+      user_name: verifiedCounterpart.full_name,
+      other_person_name: opts.initiatorName,
+      transaction_id: txIdStr,
+      amount_settled: opts.amountSettled,
+      updated_balance: opts.updatedBalance,
+      settlement_date: opts.settlementDate
+    });
+    const cpTmpl = customCpTmpl || defaultCpTmpl;
+    try {
+      dispatchedUdharIdempotencyCache.add(cpKey);
+      const cpLogId = await createDispatchLogRecord({
+        userId: verifiedCounterpart.id,
+        email: verifiedCounterpart.email.toLowerCase(),
+        emailType: "udhar_settled_counterpart",
+        idempotencyKey: cpKey,
+        recipientName: verifiedCounterpart.full_name,
+        subject: cpTmpl.subject,
+        referenceId: txIdStr,
+        triggerEvent: "udhar_settled",
+        metadata: { linkId: opts.linkId, initiatorName: opts.initiatorName, amountSettled: opts.amountSettled, updatedBalance: opts.updatedBalance },
+        upsertIdempotency: true
+      });
+      const sent = await executeEmailDispatch(
+        cpLogId,
+        verifiedCounterpart.email.toLowerCase(),
+        cpTmpl.subject,
+        cpTmpl.html,
+        cpTmpl.text,
+        getBrandLogoAttachments(),
+        1,
+        3,
+        verifiedCounterpart.id
+      );
+      counterpartStatus = sent ? "sent" : "failed";
+    } catch (cpErr) {
+      console.error("[Udhar Settled Counterpart Email Error]:", sanitizeErrorMessage(cpErr));
+      counterpartStatus = "failed";
+    }
+  } else {
+    const skipStatus = unverifiedEmailProvided ? "skipped_unverified" : "skipped_not_registered";
+    const reasonText = opts.isLocalOnly ? "Skipped: Counterpart is a Local Person without a My Money Manager account" : unverifiedEmailProvided ? "Skipped: Counterpart email is not verified or registered in My Money Manager" : "Skipped: Counterpart is not a registered My Money Manager user";
+    try {
+      await createDispatchLogRecord({
+        userId: null,
+        email: opts.isLocalOnly ? null : opts.counterpartEmail || null,
+        emailType: "udhar_settled_counterpart",
+        idempotencyKey: `udhar_skip_settle_cp:${dedupeSuffix}`,
+        recipientName: opts.counterpartName,
+        subject: `[Skipped] Udhar Transaction Settled \u2013 ${APP_CONFIG.appName}`,
+        status: skipStatus,
+        maxAttempts: 0,
+        lastError: reasonText,
+        referenceId: txIdStr,
+        triggerEvent: "udhar_settled",
+        metadata: { linkId: opts.linkId, counterpartName: opts.counterpartName, reason: "local_or_unregistered_counterpart" },
+        upsertIdempotency: true
+      });
+      counterpartStatus = skipStatus;
+    } catch (skipErr) {
+      console.warn("[Udhar Settle Skip Log Insert Warn]:", skipErr);
+      counterpartStatus = skipStatus;
+    }
+  }
+  return { initiatorSent, counterpartStatus };
+}
+async function sendUdharUpdatedEmails(opts) {
+  let initiatorSent = false;
+  let counterpartStatus = "skipped_not_registered";
+  const txIdStr = opts.transactionId;
+  const revisionKey = opts.updateRevision || `${txIdStr}:${opts.amount}:${opts.status}:${opts.transactionDate}`;
+  const initiatorEmail = (opts.initiatorEmail || "").trim().toLowerCase();
+  const initiatorTypeStr = opts.direction === "gave" ? "Money Given (You Lent)" : "Money Taken (You Borrowed)";
+  const initKey = `udhar_update_init:${revisionKey}`;
+  if (initiatorEmail && await canUserReceiveUdharEmail(opts.initiatorUserId) && !await hasEmailIdempotencyCompleted(initKey)) {
+    const defaultInitTmpl = generateUdharUpdatedEmail({
+      userName: opts.initiatorName,
+      counterpartName: opts.counterpartName,
+      transactionId: txIdStr,
+      amount: opts.amount,
+      gaveOrReceived: initiatorTypeStr,
+      description: opts.description,
+      transactionDate: opts.transactionDate,
+      status: opts.status,
+      isRecipientView: false
+    });
+    const customInitTmpl = await getRenderedCustomTemplateIfActive("udhar-updated", {
+      user_name: opts.initiatorName,
+      other_person_name: opts.counterpartName,
+      transaction_id: txIdStr,
+      amount: opts.amount,
+      direction_label: initiatorTypeStr,
+      description: opts.description || "None",
+      transaction_date: opts.transactionDate,
+      status: opts.status
+    });
+    const initTmpl = customInitTmpl || defaultInitTmpl;
+    try {
+      dispatchedUdharIdempotencyCache.add(initKey);
+      const logId = await createDispatchLogRecord({
+        userId: opts.initiatorUserId,
+        email: initiatorEmail,
+        emailType: "udhar_updated_initiator",
+        idempotencyKey: initKey,
+        recipientName: opts.initiatorName,
+        subject: initTmpl.subject,
+        referenceId: txIdStr,
+        triggerEvent: "udhar_updated",
+        metadata: { linkId: opts.linkId, counterpartName: opts.counterpartName, amount: opts.amount },
+        upsertIdempotency: true
+      });
+      initiatorSent = await executeEmailDispatch(
+        logId,
+        initiatorEmail,
+        initTmpl.subject,
+        initTmpl.html,
+        initTmpl.text,
+        getBrandLogoAttachments(),
+        1,
+        3,
+        opts.initiatorUserId
+      );
+    } catch (e2) {
+      console.error("[Udhar Updated Initiator Email Error]:", sanitizeErrorMessage(e2));
+    }
+  }
+  let verifiedCounterpart = null;
+  let unverifiedEmailProvided = false;
+  if (!opts.isLocalOnly) {
+    try {
+      if (opts.counterpartUserId && opts.counterpartUserId !== opts.initiatorUserId) {
+        verifiedCounterpart = await lookupRegisteredUser({ userId: opts.counterpartUserId });
+      } else if (opts.counterpartEmail) {
+        const cleanCpEmail = opts.counterpartEmail.trim().toLowerCase();
+        if (cleanCpEmail) {
+          unverifiedEmailProvided = true;
+          verifiedCounterpart = await lookupRegisteredUser({ email: cleanCpEmail });
+        }
+      }
+    } catch (vErr) {
+      console.warn("[Counterpart Update Verification Warn]:", vErr);
+    }
+  }
+  const cpKey = `udhar_update_cp:${revisionKey}`;
+  if (verifiedCounterpart && verifiedCounterpart.email) {
+    if (!await canUserReceiveUdharEmail(verifiedCounterpart.id)) {
+      counterpartStatus = "skipped_preference";
+      return { initiatorSent, counterpartStatus };
+    }
+    if (await hasEmailIdempotencyCompleted(cpKey)) {
+      counterpartStatus = "sent";
+      return { initiatorSent, counterpartStatus };
+    }
+    const recipientPerspectiveType = opts.direction === "gave" ? "Money Received (You Borrowed)" : "Money Given (You Lent)";
+    const defaultCpTmpl = generateUdharUpdatedEmail({
+      userName: verifiedCounterpart.full_name,
+      counterpartName: opts.initiatorName,
+      transactionId: txIdStr,
+      amount: opts.amount,
+      gaveOrReceived: recipientPerspectiveType,
+      description: opts.description,
+      transactionDate: opts.transactionDate,
+      status: opts.status,
+      isRecipientView: true
+    });
+    const customCpTmpl = await getRenderedCustomTemplateIfActive("udhar-updated", {
+      user_name: verifiedCounterpart.full_name,
+      other_person_name: opts.initiatorName,
+      transaction_id: txIdStr,
+      amount: opts.amount,
+      direction_label: recipientPerspectiveType,
+      description: opts.description || "None",
+      transaction_date: opts.transactionDate,
+      status: opts.status
+    });
+    const cpTmpl = customCpTmpl || defaultCpTmpl;
+    try {
+      dispatchedUdharIdempotencyCache.add(cpKey);
+      const cpLogId = await createDispatchLogRecord({
+        userId: verifiedCounterpart.id,
+        email: verifiedCounterpart.email.toLowerCase(),
+        emailType: "udhar_updated_counterpart",
+        idempotencyKey: cpKey,
+        recipientName: verifiedCounterpart.full_name,
+        subject: cpTmpl.subject,
+        referenceId: txIdStr,
+        triggerEvent: "udhar_updated",
+        metadata: { linkId: opts.linkId, initiatorName: opts.initiatorName, amount: opts.amount },
+        upsertIdempotency: true
+      });
+      const sent = await executeEmailDispatch(
+        cpLogId,
+        verifiedCounterpart.email.toLowerCase(),
+        cpTmpl.subject,
+        cpTmpl.html,
+        cpTmpl.text,
+        getBrandLogoAttachments(),
+        1,
+        3,
+        verifiedCounterpart.id
+      );
+      counterpartStatus = sent ? "sent" : "failed";
+    } catch (cpErr) {
+      console.error("[Udhar Updated Counterpart Email Error]:", sanitizeErrorMessage(cpErr));
+      counterpartStatus = "failed";
+    }
+  } else {
+    const skipStatus = unverifiedEmailProvided ? "skipped_unverified" : "skipped_not_registered";
+    const reasonText = opts.isLocalOnly ? "Skipped: Counterpart is a Local Person without a My Money Manager account" : unverifiedEmailProvided ? "Skipped: Counterpart email is not verified or registered in My Money Manager" : "Skipped: Counterpart is not a registered My Money Manager user";
+    try {
+      await createDispatchLogRecord({
+        userId: null,
+        email: opts.isLocalOnly ? null : opts.counterpartEmail || null,
+        emailType: "udhar_updated_counterpart",
+        idempotencyKey: `udhar_skip_update_cp:${revisionKey}`,
+        recipientName: opts.counterpartName,
+        subject: `[Skipped] Udhar Transaction Updated \u2013 ${APP_CONFIG.appName}`,
+        status: skipStatus,
+        maxAttempts: 0,
+        lastError: reasonText,
+        referenceId: txIdStr,
+        triggerEvent: "udhar_updated",
+        metadata: { linkId: opts.linkId, counterpartName: opts.counterpartName, reason: "local_or_unregistered_counterpart" },
+        upsertIdempotency: true
+      });
+      counterpartStatus = skipStatus;
+    } catch (skipErr) {
+      console.warn("[Udhar Update Skip Log Insert Warn]:", skipErr);
+      counterpartStatus = skipStatus;
+    }
+  }
+  return { initiatorSent, counterpartStatus };
+}
+async function sendUdharAcceptedEmails(opts) {
+  let creatorSent = false;
+  let deciderSent = false;
+  const creatorUser = await lookupRegisteredUser({ userId: opts.creatorUserId, email: opts.creatorEmail }).catch(() => null);
+  const deciderUser = await lookupRegisteredUser({ userId: opts.deciderUserId, email: opts.deciderEmail }).catch(() => null);
+  const creatorEmail = (creatorUser?.email || opts.creatorEmail || "").trim().toLowerCase();
+  const creatorName = creatorUser?.full_name || opts.creatorName || "User";
+  const deciderEmail = (deciderUser?.email || opts.deciderEmail || "").trim().toLowerCase();
+  const deciderName = deciderUser?.full_name || opts.deciderName || "User";
+  const creatorTypeStr = opts.directionForCreator === "gave" ? "Money Given (You Lent)" : "Money Taken (You Borrowed)";
+  const deciderTypeStr = opts.directionForCreator === "gave" ? "Money Received (You Borrowed)" : "Money Given (You Lent)";
+  const creatorKey = `udhar_accept_creator:${opts.transactionId}`;
+  if (creatorEmail && await canUserReceiveUdharEmail(opts.creatorUserId) && !await hasEmailIdempotencyCompleted(creatorKey)) {
+    const tmpl = generateUdharAcceptedEmail({
+      userName: creatorName,
+      counterpartName: deciderName,
+      transactionId: opts.transactionId,
+      amount: opts.amount,
+      gaveOrReceived: creatorTypeStr,
+      description: opts.description,
+      transactionDate: opts.transactionDate,
+      acceptedByName: deciderName
+    });
+    try {
+      dispatchedUdharIdempotencyCache.add(creatorKey);
+      const logId = await createDispatchLogRecord({
+        userId: opts.creatorUserId,
+        email: creatorEmail,
+        emailType: "udhar_accepted_creator",
+        idempotencyKey: creatorKey,
+        recipientName: creatorName,
+        subject: tmpl.subject,
+        referenceId: opts.transactionId,
+        triggerEvent: "udhar_accepted",
+        metadata: { linkId: opts.linkId, amount: opts.amount },
+        upsertIdempotency: true
+      });
+      creatorSent = await executeEmailDispatch(
+        logId,
+        creatorEmail,
+        tmpl.subject,
+        tmpl.html,
+        tmpl.text,
+        getBrandLogoAttachments(),
+        1,
+        3,
+        opts.creatorUserId
+      );
+    } catch (e2) {
+      console.error("[Udhar Accepted Creator Email Error]:", sanitizeErrorMessage(e2));
+    }
+  }
+  const deciderKey = `udhar_accept_decider:${opts.transactionId}`;
+  if (deciderEmail && await canUserReceiveUdharEmail(opts.deciderUserId) && !await hasEmailIdempotencyCompleted(deciderKey)) {
+    const tmpl = generateUdharAcceptedEmail({
+      userName: deciderName,
+      counterpartName: creatorName,
+      transactionId: opts.transactionId,
+      amount: opts.amount,
+      gaveOrReceived: deciderTypeStr,
+      description: opts.description,
+      transactionDate: opts.transactionDate,
+      acceptedByName: deciderName
+    });
+    try {
+      dispatchedUdharIdempotencyCache.add(deciderKey);
+      const logId = await createDispatchLogRecord({
+        userId: opts.deciderUserId,
+        email: deciderEmail,
+        emailType: "udhar_accepted_decider",
+        idempotencyKey: deciderKey,
+        recipientName: deciderName,
+        subject: tmpl.subject,
+        referenceId: opts.transactionId,
+        triggerEvent: "udhar_accepted",
+        metadata: { linkId: opts.linkId, amount: opts.amount },
+        upsertIdempotency: true
+      });
+      deciderSent = await executeEmailDispatch(
+        logId,
+        deciderEmail,
+        tmpl.subject,
+        tmpl.html,
+        tmpl.text,
+        getBrandLogoAttachments(),
+        1,
+        3,
+        opts.deciderUserId
+      );
+    } catch (e2) {
+      console.error("[Udhar Accepted Decider Email Error]:", sanitizeErrorMessage(e2));
+    }
+  }
+  return { creatorSent, deciderSent };
+}
+async function sendUdharRejectedEmails(opts) {
+  let creatorSent = false;
+  let deciderSent = false;
+  const creatorUser = await lookupRegisteredUser({ userId: opts.creatorUserId, email: opts.creatorEmail }).catch(() => null);
+  const deciderUser = await lookupRegisteredUser({ userId: opts.deciderUserId, email: opts.deciderEmail }).catch(() => null);
+  const creatorEmail = (creatorUser?.email || opts.creatorEmail || "").trim().toLowerCase();
+  const creatorName = creatorUser?.full_name || opts.creatorName || "User";
+  const deciderEmail = (deciderUser?.email || opts.deciderEmail || "").trim().toLowerCase();
+  const deciderName = deciderUser?.full_name || opts.deciderName || "User";
+  const creatorTypeStr = opts.directionForCreator === "gave" ? "Money Given (You Lent)" : "Money Taken (You Borrowed)";
+  const deciderTypeStr = opts.directionForCreator === "gave" ? "Money Received (You Borrowed)" : "Money Given (You Lent)";
+  const creatorKey = `udhar_reject_creator:${opts.transactionId}`;
+  if (creatorEmail && await canUserReceiveUdharEmail(opts.creatorUserId) && !await hasEmailIdempotencyCompleted(creatorKey)) {
+    const tmpl = generateUdharRejectedEmail({
+      userName: creatorName,
+      counterpartName: deciderName,
+      transactionId: opts.transactionId,
+      amount: opts.amount,
+      gaveOrReceived: creatorTypeStr,
+      description: opts.description,
+      transactionDate: opts.transactionDate,
+      rejectedByName: deciderName,
+      reason: opts.reason
+    });
+    try {
+      dispatchedUdharIdempotencyCache.add(creatorKey);
+      const logId = await createDispatchLogRecord({
+        userId: opts.creatorUserId,
+        email: creatorEmail,
+        emailType: "udhar_rejected_creator",
+        idempotencyKey: creatorKey,
+        recipientName: creatorName,
+        subject: tmpl.subject,
+        referenceId: opts.transactionId,
+        triggerEvent: "udhar_rejected",
+        metadata: { linkId: opts.linkId, amount: opts.amount, reason: opts.reason || null },
+        upsertIdempotency: true
+      });
+      creatorSent = await executeEmailDispatch(
+        logId,
+        creatorEmail,
+        tmpl.subject,
+        tmpl.html,
+        tmpl.text,
+        getBrandLogoAttachments(),
+        1,
+        3,
+        opts.creatorUserId
+      );
+    } catch (e2) {
+      console.error("[Udhar Rejected Creator Email Error]:", sanitizeErrorMessage(e2));
+    }
+  }
+  const deciderKey = `udhar_reject_decider:${opts.transactionId}`;
+  if (deciderEmail && await canUserReceiveUdharEmail(opts.deciderUserId) && !await hasEmailIdempotencyCompleted(deciderKey)) {
+    const tmpl = generateUdharRejectedEmail({
+      userName: deciderName,
+      counterpartName: creatorName,
+      transactionId: opts.transactionId,
+      amount: opts.amount,
+      gaveOrReceived: deciderTypeStr,
+      description: opts.description,
+      transactionDate: opts.transactionDate,
+      rejectedByName: deciderName,
+      reason: opts.reason
+    });
+    try {
+      dispatchedUdharIdempotencyCache.add(deciderKey);
+      const logId = await createDispatchLogRecord({
+        userId: opts.deciderUserId,
+        email: deciderEmail,
+        emailType: "udhar_rejected_decider",
+        idempotencyKey: deciderKey,
+        recipientName: deciderName,
+        subject: tmpl.subject,
+        referenceId: opts.transactionId,
+        triggerEvent: "udhar_rejected",
+        metadata: { linkId: opts.linkId, amount: opts.amount, reason: opts.reason || null },
+        upsertIdempotency: true
+      });
+      deciderSent = await executeEmailDispatch(
+        logId,
+        deciderEmail,
+        tmpl.subject,
+        tmpl.html,
+        tmpl.text,
+        getBrandLogoAttachments(),
+        1,
+        3,
+        opts.deciderUserId
+      );
+    } catch (e2) {
+      console.error("[Udhar Rejected Decider Email Error]:", sanitizeErrorMessage(e2));
+    }
+  }
+  return { creatorSent, deciderSent };
+}
+async function sendContactInvitationEmail(opts) {
+  const subject = `You've been invited to ${APP_CONFIG.appName} by ${opts.inviterName}`;
+  const html = `
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset="utf-8">
+      <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; color: #1e293b; padding: 24px; margin: 0; }
+        .card { max-width: 540px; margin: 0 auto; background: #ffffff; border-radius: 16px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); }
+        .header { background: #065f46; padding: 24px; text-align: center; }
+        .header h1 { color: #ffffff; font-size: 20px; margin: 0; font-weight: 800; }
+        .header p { color: #a7f3d0; font-size: 12px; margin: 4px 0 0; font-weight: 600; }
+        .content { padding: 32px 28px; }
+        .btn { display: inline-block; background-color: #047857; color: #ffffff !important; font-weight: 700; font-size: 14px; padding: 12px 28px; text-decoration: none; border-radius: 10px; margin: 20px 0; }
+        .feature-box { background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 12px; padding: 16px; margin: 20px 0; }
+        .footer { background: #f1f5f9; padding: 16px; text-align: center; font-size: 11px; color: #64748b; border-top: 1px solid #e2e8f0; }
+        .url-box { background: #f8fafc; border: 1px dashed #cbd5e1; padding: 10px; border-radius: 8px; font-size: 11px; color: #475569; word-break: break-all; margin-top: 12px; }
+      </style>
+    </head>
+    <body>
+      <div class="card">
+        <div class="header">
+          <h1>${escapeEmailHtml(APP_CONFIG.appName)}</h1>
+          <p>by ${escapeEmailHtml(APP_CONFIG.companyName)} \xB7 Smart Money & Udhar Tracker</p>
+        </div>
+        <div class="content">
+          <p style="font-size: 15px; font-weight: 600; color: #0f172a;">Hi ${escapeEmailHtml(opts.recipientName || "Friend")},</p>
+          <p style="font-size: 13px; line-height: 1.6; color: #334155;">
+            <strong>${escapeEmailHtml(opts.inviterName)}</strong> has added you as a contact in ${escapeEmailHtml(APP_CONFIG.appName)} to help manage money lending, borrowing, and repayment records digitally.
+          </p>
+          <div class="feature-box">
+            <p style="font-weight: 700; font-size: 13px; color: #065f46; margin: 0 0 10px 0;">With ${escapeEmailHtml(APP_CONFIG.appName)}, you can:</p>
+            <ul style="margin: 0; padding-left: 20px; font-size: 13px; color: #166534; line-height: 1.6;">
+              <li>Track money given and received.</li>
+              <li>Manage borrowing and repayment records.</li>
+              <li>Maintain transparent transaction history.</li>
+              <li>Keep track of outstanding balances.</li>
+            </ul>
+          </div>
+          <p style="font-size: 13px; line-height: 1.6; color: #334155;">
+            Create your account to join and manage your financial records:
+          </p>
+          <div style="text-align: center;">
+            <a href="${sanitizeEmailHref(opts.inviteLink)}" class="btn" target="_blank">Create Your Account</a>
+          </div>
+          <p style="font-size: 12px; color: #64748b; margin-bottom: 4px;">Or copy and paste this link into your browser:</p>
+          <div class="url-box">${sanitizeEmailHref(opts.inviteLink)}</div>
+        </div>
+        <div class="footer">
+          &copy; ${(/* @__PURE__ */ new Date()).getFullYear()} ${APP_CONFIG.appName} \xB7 Developed under ${APP_CONFIG.companyName}.
+        </div>
+      </div>
+    </body>
+    </html>
+  `;
+  const text = `Hi ${opts.recipientName || "Friend"},
+
+${opts.inviterName} has added you as a contact in ${APP_CONFIG.appName} to help manage money lending, borrowing, and repayment records digitally.
+
+With ${APP_CONFIG.appName}, you can:
+- Track money given and received.
+- Manage borrowing and repayment records.
+- Maintain transparent transaction history.
+- Keep track of outstanding balances.
+
+Create your account to join and manage your financial records:
+${opts.inviteLink}
+
+${APP_CONFIG.appName} by ${APP_CONFIG.companyName}`;
+  try {
+    const customInvite = await getRenderedCustomTemplateIfActive("contact-invitation", {
+      user_name: opts.recipientName || "Friend",
+      inviter_name: opts.inviterName,
+      invite_link: opts.inviteLink
+    });
+    const finalSubject = customInvite?.subject || subject;
+    const finalHtml = customInvite?.html || html;
+    const finalText = customInvite?.text || text;
+    const cleanEmail = opts.recipientEmail.toLowerCase().trim();
+    const logId = await createDispatchLogRecord({
+      userId: null,
+      email: cleanEmail,
+      emailType: "contact_invitation",
+      idempotencyKey: `invite:${cleanEmail}_${Date.now()}`,
+      recipientName: opts.recipientName,
+      subject: finalSubject,
+      referenceId: opts.inviteToken || null,
+      triggerEvent: "contact_invitation",
+      metadata: { inviterName: opts.inviterName, inviterEmail: opts.inviterEmail }
+    });
+    return await executeEmailDispatch(
+      logId,
+      cleanEmail,
+      finalSubject,
+      finalHtml,
+      finalText,
+      getBrandLogoAttachments(),
+      1,
+      3
+    );
+  } catch (err) {
+    console.error("[sendContactInvitationEmail Error]:", err.message);
+    return false;
+  }
+}
+var dispatchedUdharIdempotencyCache;
+var init_email = __esm({
+  "server/email.ts"() {
+    init_nodemailer();
+    init_config();
+    init_db();
+    init_security();
+    init_supabaseRestFallback();
+    init_adminSettingsStore();
+    init_emailTemplateService();
+    init_welcomeEmailTemplate();
+    init_supportEmailTemplates();
+    init_udharEmailTemplates();
+    dispatchedUdharIdempotencyCache = /* @__PURE__ */ new Set();
   }
 });
 
@@ -49702,7 +50927,7 @@ var require_node_domexception = __commonJS({
 });
 
 // node_modules/fetch-blob/from.js
-import { statSync, createReadStream, promises as fs15 } from "node:fs";
+import { statSync, createReadStream, promises as fs16 } from "node:fs";
 import { basename } from "node:path";
 var import_node_domexception, stat, blobFromSync, blobFrom, fileFrom, fileFromSync, fromBlob, fromFile, BlobDataItem;
 var init_from = __esm({
@@ -49710,23 +50935,23 @@ var init_from = __esm({
     import_node_domexception = __toESM(require_node_domexception(), 1);
     init_file();
     init_fetch_blob();
-    ({ stat } = fs15);
-    blobFromSync = (path16, type) => fromBlob(statSync(path16), path16, type);
-    blobFrom = (path16, type) => stat(path16).then((stat3) => fromBlob(stat3, path16, type));
-    fileFrom = (path16, type) => stat(path16).then((stat3) => fromFile(stat3, path16, type));
-    fileFromSync = (path16, type) => fromFile(statSync(path16), path16, type);
-    fromBlob = (stat3, path16, type = "") => new fetch_blob_default([new BlobDataItem({
-      path: path16,
+    ({ stat } = fs16);
+    blobFromSync = (path17, type) => fromBlob(statSync(path17), path17, type);
+    blobFrom = (path17, type) => stat(path17).then((stat3) => fromBlob(stat3, path17, type));
+    fileFrom = (path17, type) => stat(path17).then((stat3) => fromFile(stat3, path17, type));
+    fileFromSync = (path17, type) => fromFile(statSync(path17), path17, type);
+    fromBlob = (stat3, path17, type = "") => new fetch_blob_default([new BlobDataItem({
+      path: path17,
       size: stat3.size,
       lastModified: stat3.mtimeMs,
       start: 0
     })], { type });
-    fromFile = (stat3, path16, type = "") => new file_default([new BlobDataItem({
-      path: path16,
+    fromFile = (stat3, path17, type = "") => new file_default([new BlobDataItem({
+      path: path17,
       size: stat3.size,
       lastModified: stat3.mtimeMs,
       start: 0
-    })], basename(path16), { type, lastModified: stat3.mtimeMs });
+    })], basename(path17), { type, lastModified: stat3.mtimeMs });
     BlobDataItem = class _BlobDataItem {
       #path;
       #start;
@@ -54571,22 +55796,22 @@ var require_crypto2 = __commonJS({
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.NodeCrypto = void 0;
-    var crypto31 = __require("crypto");
+    var crypto32 = __require("crypto");
     var NodeCrypto = class {
       async sha256DigestBase64(str) {
-        return crypto31.createHash("sha256").update(str).digest("base64");
+        return crypto32.createHash("sha256").update(str).digest("base64");
       }
       randomBytesBase64(count) {
-        return crypto31.randomBytes(count).toString("base64");
+        return crypto32.randomBytes(count).toString("base64");
       }
       async verify(pubkey, data, signature) {
-        const verifier = crypto31.createVerify("RSA-SHA256");
+        const verifier = crypto32.createVerify("RSA-SHA256");
         verifier.update(data);
         verifier.end();
         return verifier.verify(pubkey, signature, "base64");
       }
       async sign(privateKey, data) {
-        const signer = crypto31.createSign("RSA-SHA256");
+        const signer = crypto32.createSign("RSA-SHA256");
         signer.update(data);
         signer.end();
         return signer.sign(privateKey, "base64");
@@ -54604,7 +55829,7 @@ var require_crypto2 = __commonJS({
        *   string in hexadecimal encoding.
        */
       async sha256DigestHex(str) {
-        return crypto31.createHash("sha256").update(str).digest("hex");
+        return crypto32.createHash("sha256").update(str).digest("hex");
       }
       /**
        * Computes the HMAC hash of a message using the provided crypto key and the
@@ -54616,7 +55841,7 @@ var require_crypto2 = __commonJS({
        */
       async signWithHmacSha256(key, msg) {
         const cryptoKey = typeof key === "string" ? key : toBuffer(key);
-        return toArrayBuffer(crypto31.createHmac("sha256", cryptoKey).update(msg).digest());
+        return toArrayBuffer(crypto32.createHmac("sha256", cryptoKey).update(msg).digest());
       }
     };
     exports.NodeCrypto = NodeCrypto;
@@ -54683,9 +55908,9 @@ var require_util2 = __commonJS({
     exports.removeUndefinedValuesInObject = removeUndefinedValuesInObject;
     exports.isValidFile = isValidFile;
     exports.getWellKnownCertificateConfigFileLocation = getWellKnownCertificateConfigFileLocation;
-    var fs18 = __require("fs");
-    var os9 = __require("os");
-    var path16 = __require("path");
+    var fs19 = __require("fs");
+    var os10 = __require("os");
+    var path17 = __require("path");
     var WELL_KNOWN_CERTIFICATE_CONFIG_FILE = "certificate_config.json";
     var CLOUDSDK_CONFIG_DIRECTORY = "gcloud";
     function snakeToCamel(str) {
@@ -54771,18 +55996,18 @@ var require_util2 = __commonJS({
     }
     async function isValidFile(filePath) {
       try {
-        const stats = await fs18.promises.lstat(filePath);
+        const stats = await fs19.promises.lstat(filePath);
         return stats.isFile();
       } catch (e2) {
         return false;
       }
     }
     function getWellKnownCertificateConfigFileLocation() {
-      const configDir = process.env.CLOUDSDK_CONFIG || (_isWindows() ? path16.join(process.env.APPDATA || "", CLOUDSDK_CONFIG_DIRECTORY) : path16.join(process.env.HOME || "", ".config", CLOUDSDK_CONFIG_DIRECTORY));
-      return path16.join(configDir, WELL_KNOWN_CERTIFICATE_CONFIG_FILE);
+      const configDir = process.env.CLOUDSDK_CONFIG || (_isWindows() ? path17.join(process.env.APPDATA || "", CLOUDSDK_CONFIG_DIRECTORY) : path17.join(process.env.HOME || "", ".config", CLOUDSDK_CONFIG_DIRECTORY));
+      return path17.join(configDir, WELL_KNOWN_CERTIFICATE_CONFIG_FILE);
     }
     function _isWindows() {
-      return os9.platform().startsWith("win");
+      return os10.platform().startsWith("win");
     }
   }
 });
@@ -55307,10 +56532,10 @@ var require_oauth2client = __commonJS({
        * https://github.com/googleapis/google-auth-library-nodejs/blob/main/samples/oauth2-codeVerifier.js
        */
       async generateCodeVerifierAsync() {
-        const crypto31 = (0, crypto_1.createCrypto)();
-        const randomString = crypto31.randomBytesBase64(96);
+        const crypto32 = (0, crypto_1.createCrypto)();
+        const randomString = crypto32.randomBytesBase64(96);
         const codeVerifier = randomString.replace(/\+/g, "~").replace(/=/g, "_").replace(/\//g, "-");
-        const unencodedCodeChallenge = await crypto31.sha256DigestBase64(codeVerifier);
+        const unencodedCodeChallenge = await crypto32.sha256DigestBase64(codeVerifier);
         const codeChallenge = unencodedCodeChallenge.split("=")[0].replace(/\+/g, "-").replace(/\//g, "_");
         return { codeVerifier, codeChallenge };
       }
@@ -55751,7 +56976,7 @@ var require_oauth2client = __commonJS({
        * @return Returns a promise resolving to LoginTicket on verification.
        */
       async verifySignedJwtWithCertsAsync(jwt, certs, requiredAudience, issuers, maxExpiry) {
-        const crypto31 = (0, crypto_1.createCrypto)();
+        const crypto32 = (0, crypto_1.createCrypto)();
         if (!maxExpiry) {
           maxExpiry = _OAuth2Client.DEFAULT_MAX_TOKEN_LIFETIME_SECS_;
         }
@@ -55764,7 +56989,7 @@ var require_oauth2client = __commonJS({
         let envelope;
         let payload;
         try {
-          envelope = JSON.parse(crypto31.decodeBase64StringUtf8(segments[0]));
+          envelope = JSON.parse(crypto32.decodeBase64StringUtf8(segments[0]));
         } catch (err) {
           if (err instanceof Error) {
             err.message = `Can't parse token envelope: ${segments[0]}': ${err.message}`;
@@ -55775,7 +57000,7 @@ var require_oauth2client = __commonJS({
           throw new Error("Can't parse token envelope: " + segments[0]);
         }
         try {
-          payload = JSON.parse(crypto31.decodeBase64StringUtf8(segments[1]));
+          payload = JSON.parse(crypto32.decodeBase64StringUtf8(segments[1]));
         } catch (err) {
           if (err instanceof Error) {
             err.message = `Can't parse token payload '${segments[0]}`;
@@ -55792,7 +57017,7 @@ var require_oauth2client = __commonJS({
         if (envelope.alg === "ES256") {
           signature = formatEcdsa.joseToDer(signature, "ES256").toString("base64");
         }
-        const verified = await crypto31.verify(cert, signed, signature);
+        const verified = await crypto32.verify(cert, signed, signature);
         if (!verified) {
           throw new Error("Invalid token signature: " + jwt);
         }
@@ -56182,11 +57407,11 @@ var require_getCredentials = __commonJS({
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.getCredentials = getCredentials;
-    var path16 = __require("path");
-    var fs18 = __require("fs");
+    var path17 = __require("path");
+    var fs19 = __require("fs");
     var util_1 = __require("util");
     var errorWithCode_1 = require_errorWithCode();
-    var readFile = fs18.readFile ? (0, util_1.promisify)(fs18.readFile) : async () => {
+    var readFile = fs19.readFile ? (0, util_1.promisify)(fs19.readFile) : async () => {
       throw new errorWithCode_1.ErrorWithCode("use key rather than keyFile.", "MISSING_CREDENTIALS");
     };
     var ExtensionFiles;
@@ -56254,7 +57479,7 @@ var require_getCredentials = __commonJS({
        * @returns An instance of a class that implements ICredentialsProvider.
        */
       static create(keyFilePath) {
-        const keyFileExtension = path16.extname(keyFilePath);
+        const keyFileExtension = path17.extname(keyFilePath);
         switch (keyFileExtension) {
           case ExtensionFiles.JSON:
             return new JsonCredentialsProvider(keyFilePath);
@@ -57863,12 +59088,12 @@ var require_filesubjecttokensupplier = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.FileSubjectTokenSupplier = void 0;
     var util_1 = __require("util");
-    var fs18 = __require("fs");
-    var readFile = (0, util_1.promisify)(fs18.readFile ?? (() => {
+    var fs19 = __require("fs");
+    var readFile = (0, util_1.promisify)(fs19.readFile ?? (() => {
     }));
-    var realpath = (0, util_1.promisify)(fs18.realpath ?? (() => {
+    var realpath = (0, util_1.promisify)(fs19.realpath ?? (() => {
     }));
-    var lstat = (0, util_1.promisify)(fs18.lstat ?? (() => {
+    var lstat = (0, util_1.promisify)(fs19.lstat ?? (() => {
     }));
     var FileSubjectTokenSupplier = class {
       filePath;
@@ -57986,7 +59211,7 @@ var require_certificatesubjecttokensupplier = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.CertificateSubjectTokenSupplier = exports.InvalidConfigurationError = exports.CertificateSourceUnavailableError = exports.CERTIFICATE_CONFIGURATION_ENV_VARIABLE = void 0;
     var util_1 = require_util2();
-    var fs18 = __require("fs");
+    var fs19 = __require("fs");
     var crypto_1 = __require("crypto");
     var https4 = __require("https");
     exports.CERTIFICATE_CONFIGURATION_ENV_VARIABLE = "GOOGLE_API_CERTIFICATE_CONFIG";
@@ -58080,7 +59305,7 @@ var require_certificatesubjecttokensupplier = __commonJS({
         const configPath = this.certificateConfigPath;
         let fileContents;
         try {
-          fileContents = await fs18.promises.readFile(configPath, "utf8");
+          fileContents = await fs19.promises.readFile(configPath, "utf8");
         } catch (err) {
           throw new CertificateSourceUnavailableError(`Failed to read certificate config file at: ${configPath}`);
         }
@@ -58105,14 +59330,14 @@ var require_certificatesubjecttokensupplier = __commonJS({
       async #getKeyAndCert(certPath, keyPath) {
         let cert, key;
         try {
-          cert = await fs18.promises.readFile(certPath);
+          cert = await fs19.promises.readFile(certPath);
           new crypto_1.X509Certificate(cert);
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
           throw new CertificateSourceUnavailableError(`Failed to read certificate file at ${certPath}: ${message}`);
         }
         try {
-          key = await fs18.promises.readFile(keyPath);
+          key = await fs19.promises.readFile(keyPath);
           (0, crypto_1.createPrivateKey)(key);
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
@@ -58131,7 +59356,7 @@ var require_certificatesubjecttokensupplier = __commonJS({
           return JSON.stringify([leafCert.raw.toString("base64")]);
         }
         try {
-          const chainPems = await fs18.promises.readFile(this.trustChainPath, "utf8");
+          const chainPems = await fs19.promises.readFile(this.trustChainPath, "utf8");
           const pemBlocks = chainPems.match(/-----BEGIN CERTIFICATE-----[^-]+-----END CERTIFICATE-----/g) ?? [];
           const chainCerts = pemBlocks.map((pem, index) => {
             try {
@@ -58362,14 +59587,14 @@ var require_awsrequestsigner = __commonJS({
       }
     };
     exports.AwsRequestSigner = AwsRequestSigner;
-    async function sign2(crypto31, key, msg) {
-      return await crypto31.signWithHmacSha256(key, msg);
+    async function sign2(crypto32, key, msg) {
+      return await crypto32.signWithHmacSha256(key, msg);
     }
-    async function getSigningKey(crypto31, key, dateStamp, region, serviceName) {
-      const kDate = await sign2(crypto31, `AWS4${key}`, dateStamp);
-      const kRegion = await sign2(crypto31, kDate, region);
-      const kService = await sign2(crypto31, kRegion, serviceName);
-      const kSigning = await sign2(crypto31, kService, "aws4_request");
+    async function getSigningKey(crypto32, key, dateStamp, region, serviceName) {
+      const kDate = await sign2(crypto32, `AWS4${key}`, dateStamp);
+      const kRegion = await sign2(crypto32, kDate, region);
+      const kService = await sign2(crypto32, kRegion, serviceName);
+      const kSigning = await sign2(crypto32, kService, "aws4_request");
       return kSigning;
     }
     async function generateAuthenticationHeaderMap(options) {
@@ -58833,7 +60058,7 @@ var require_pluggable_auth_handler = __commonJS({
     exports.PluggableAuthHandler = exports.ExecutableError = void 0;
     var executable_response_1 = require_executable_response();
     var childProcess = __require("child_process");
-    var fs18 = __require("fs");
+    var fs19 = __require("fs");
     var ExecutableError = class extends Error {
       /**
        * The exit code returned by the executable.
@@ -58918,14 +60143,14 @@ var require_pluggable_auth_handler = __commonJS({
         }
         let filePath;
         try {
-          filePath = await fs18.promises.realpath(this.outputFile);
+          filePath = await fs19.promises.realpath(this.outputFile);
         } catch {
           return void 0;
         }
-        if (!(await fs18.promises.lstat(filePath)).isFile()) {
+        if (!(await fs19.promises.lstat(filePath)).isFile()) {
           return void 0;
         }
-        const responseString = await fs18.promises.readFile(filePath, {
+        const responseString = await fs19.promises.readFile(filePath, {
           encoding: "utf8"
         });
         if (responseString === "") {
@@ -59335,8 +60560,8 @@ var require_gdchclient = __commonJS({
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.GdchClient = exports.GDCH_SERVICE_ACCOUNT_TYPE = void 0;
-    var crypto31 = __require("crypto");
-    var fs18 = __require("fs");
+    var crypto32 = __require("crypto");
+    var fs19 = __require("fs");
     var https4 = __require("https");
     var oauth2client_1 = require_oauth2client();
     var DEFAULT_LIFETIME_IN_SECONDS = 3600;
@@ -59526,7 +60751,7 @@ var require_gdchclient = __commonJS({
         const encodedHeader = this.base64UrlEncode(JSON.stringify(header));
         const encodedPayload = this.base64UrlEncode(JSON.stringify(payload));
         const signingInput = `${encodedHeader}.${encodedPayload}`;
-        const signature = crypto31.sign("sha256", Buffer.from(signingInput), {
+        const signature = crypto32.sign("sha256", Buffer.from(signingInput), {
           key: this.privateKey,
           dsaEncoding: "ieee-p1363"
         });
@@ -59559,7 +60784,7 @@ var require_gdchclient = __commonJS({
         const currentPath = this.caCertPath;
         this.caAgentPromise = (async () => {
           try {
-            const ca = await fs18.promises.readFile(currentPath);
+            const ca = await fs19.promises.readFile(currentPath);
             return new https4.Agent({ ca });
           } catch (err) {
             if (this.cachedCaCertPath === currentPath) {
@@ -59619,11 +60844,11 @@ var require_googleauth = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.GoogleAuth = exports.GoogleAuthExceptionMessages = void 0;
     var child_process_1 = __require("child_process");
-    var fs18 = __require("fs");
+    var fs19 = __require("fs");
     var gaxios_1 = require_src2();
     var gcpMetadata = require_src4();
-    var os9 = __require("os");
-    var path16 = __require("path");
+    var os10 = __require("os");
+    var path17 = __require("path");
     var crypto_1 = require_crypto3();
     var computeclient_1 = require_computeclient();
     var idtokenclient_1 = require_idtokenclient();
@@ -59908,20 +61133,20 @@ var require_googleauth = __commonJS({
         if (!configDir) {
           if (this._isWindows()) {
             if (process.env["APPDATA"]) {
-              configDir = path16.join(process.env["APPDATA"], "gcloud");
+              configDir = path17.join(process.env["APPDATA"], "gcloud");
             }
           } else {
             const home = process.env["HOME"];
             if (home) {
-              configDir = path16.join(home, ".config", "gcloud");
+              configDir = path17.join(home, ".config", "gcloud");
             }
           }
         }
         if (!configDir) {
           return null;
         }
-        const location = path16.join(configDir, "application_default_credentials.json");
-        if (!fs18.existsSync(location)) {
+        const location = path17.join(configDir, "application_default_credentials.json");
+        if (!fs19.existsSync(location)) {
           return null;
         }
         const client = await this._getApplicationCredentialsFromFilePath(location, options);
@@ -59938,8 +61163,8 @@ var require_googleauth = __commonJS({
           throw new Error("The file path is invalid.");
         }
         try {
-          filePath = fs18.realpathSync(filePath);
-          if (!fs18.lstatSync(filePath).isFile()) {
+          filePath = fs19.realpathSync(filePath);
+          if (!fs19.lstatSync(filePath).isFile()) {
             throw new Error();
           }
         } catch (err) {
@@ -59948,7 +61173,7 @@ var require_googleauth = __commonJS({
           }
           throw err;
         }
-        const readStream = fs18.createReadStream(filePath);
+        const readStream = fs19.createReadStream(filePath);
         return this.fromStream(readStream, options);
       }
       /**
@@ -60131,7 +61356,7 @@ var require_googleauth = __commonJS({
        * @api private
        */
       _isWindows() {
-        const sys = os9.platform();
+        const sys = os10.platform();
         if (sys && sys.length >= 3) {
           if (sys.substring(0, 3).toLowerCase() === "win") {
             return true;
@@ -60275,8 +61500,8 @@ var require_googleauth = __commonJS({
         if (this.jsonContent) {
           return this._cacheClientFromJSON(this.jsonContent, this.clientOptions);
         } else if (this.keyFilename) {
-          const filePath = path16.resolve(this.keyFilename);
-          const stream = fs18.createReadStream(filePath);
+          const filePath = path17.resolve(this.keyFilename);
+          const stream = fs19.createReadStream(filePath);
           return await this.fromStreamAsync(stream, this.clientOptions);
         } else if (this.apiKey) {
           const client = await this.fromAPIKey(this.apiKey, this.clientOptions);
@@ -60389,24 +61614,24 @@ var require_googleauth = __commonJS({
           const signed = await client.sign(data);
           return signed.signedBlob;
         }
-        const crypto31 = (0, crypto_1.createCrypto)();
+        const crypto32 = (0, crypto_1.createCrypto)();
         if (client instanceof jwtclient_1.JWT && client.key) {
-          const sign2 = await crypto31.sign(client.key, data);
+          const sign2 = await crypto32.sign(client.key, data);
           return sign2;
         }
         const creds = await this.getCredentials();
         if (!creds.client_email) {
           throw new Error("Cannot sign data without `client_email`.");
         }
-        return this.signBlob(crypto31, creds.client_email, data, endpoint);
+        return this.signBlob(crypto32, creds.client_email, data, endpoint);
       }
-      async signBlob(crypto31, emailOrUniqueId, data, endpoint) {
+      async signBlob(crypto32, emailOrUniqueId, data, endpoint) {
         const url = new URL(endpoint + `${emailOrUniqueId}:signBlob`);
         const res = await this.request({
           method: "POST",
           url: url.href,
           data: {
-            payload: crypto31.encodeBase64StringUtf8(data)
+            payload: crypto32.encodeBase64StringUtf8(data)
           },
           retry: true,
           retryConfig: {
@@ -64572,7 +65797,7 @@ init_db();
 init_security();
 init_cache();
 import { parse as parseUrl2 } from "url";
-import crypto30 from "crypto";
+import crypto31 from "crypto";
 
 // server/auth.ts
 init_db();
@@ -64612,28 +65837,28 @@ function parseUserAgentSummary(userAgent) {
   else if (/CriOS\/|Chrome\//i.test(ua) && !/Edg\//i.test(ua)) browser = "Chrome";
   else if (/Safari\//i.test(ua) && !/Chrome\/|CriOS\//i.test(ua)) browser = "Safari";
   else if (/node|undici|curl|playwright|vitest/i.test(ua)) browser = "API / App Client";
-  let os9 = "Unknown OS";
+  let os10 = "Unknown OS";
   let deviceType = "desktop";
   if (/iPad/i.test(ua)) {
-    os9 = "iPadOS";
+    os10 = "iPadOS";
     deviceType = "tablet";
   } else if (/iPhone|iPod/i.test(ua)) {
-    os9 = "iOS (iPhone)";
+    os10 = "iOS (iPhone)";
     deviceType = "mobile";
   } else if (/Android/i.test(ua)) {
-    os9 = "Android";
+    os10 = "Android";
     deviceType = /Mobile/i.test(ua) ? "mobile" : "tablet";
   } else if (/Windows NT/i.test(ua)) {
-    os9 = "Windows";
+    os10 = "Windows";
   } else if (/Macintosh|Mac OS X/i.test(ua)) {
-    os9 = "macOS";
+    os10 = "macOS";
   } else if (/CrOS/i.test(ua)) {
-    os9 = "ChromeOS";
+    os10 = "ChromeOS";
   } else if (/Linux/i.test(ua)) {
-    os9 = "Linux";
+    os10 = "Linux";
   }
-  const deviceName = os9 === "Unknown OS" ? browser : `${browser} on ${os9}`;
-  return { deviceName, browser, os: os9, deviceType };
+  const deviceName = os10 === "Unknown OS" ? browser : `${browser} on ${os10}`;
+  return { deviceName, browser, os: os10, deviceType };
 }
 var MASTER_ADMIN_EMAILS = /* @__PURE__ */ new Set(["hackifypro@gmail.com", "admin@mymoney.com"]);
 var NON_DISCOVERABLE_ROLES = /* @__PURE__ */ new Set(["admin", "superadmin", "support", "analyst"]);
@@ -65366,6 +66591,7 @@ function sanitizeUserOutput(user) {
 
 // server/api.ts
 init_email();
+init_errorMonitor();
 init_config();
 init_adminSettingsStore();
 
@@ -65383,7 +66609,7 @@ init_supabaseRestFallback();
 var import_p_retry = __toESM(require_p_retry(), 1);
 var import_google_auth_library = __toESM(require_src5(), 1);
 import { createWriteStream } from "fs";
-import * as fs16 from "fs/promises";
+import * as fs17 from "fs/promises";
 import { writeFile } from "fs/promises";
 import { Readable } from "node:stream";
 import { finished as finished3 } from "node:stream/promises";
@@ -65399,7 +66625,7 @@ var import_websocket = __toESM(require_websocket(), 1);
 var import_websocket_server = __toESM(require_websocket_server(), 1);
 
 // node_modules/@google/genai/dist/node/index.mjs
-import * as path14 from "path";
+import * as path15 from "path";
 var _defaultBaseGeminiUrl = void 0;
 var _defaultBaseVertexUrl = void 0;
 function getDefaultBaseUrls() {
@@ -65699,8 +66925,9 @@ function dataAsText(data) {
 function isRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
+var RECONNECTION_EVENT_TYPE = "interaction.requires_reconnection";
 function isTerminalServerEvent(eventType) {
-  return eventType === "interaction.completed" || eventType === "interaction.canceled" || eventType === "interaction.cancelled" || eventType === "reconnection_required";
+  return eventType === "interaction.completed" || eventType === "interaction.canceled" || eventType === "interaction.cancelled";
 }
 function headerEntries(headers) {
   const values = [];
@@ -65801,6 +67028,7 @@ var InteractionBaseConnection = class {
     this.queue = new AsyncQueue();
     this.detached = false;
     this.terminal = false;
+    this.reconnectionRequested = false;
     this.receiving = false;
     warnLiveInteractionsExperimental();
     this.id = id;
@@ -65844,6 +67072,9 @@ var InteractionBaseConnection = class {
         return;
       }
       const eventType = candidate["event_type"];
+      if (eventType === RECONNECTION_EVENT_TYPE) {
+        this.reconnectionRequested = true;
+      }
       this.queue.push(candidate);
       if (isTerminalServerEvent(eventType)) {
         this.finishTerminal();
@@ -65893,10 +67124,15 @@ var InteractionBaseConnection = class {
     this.queue.fail(this.connectionError);
     this.closeSocket();
   }
+  isNormalReconnectionClose(code) {
+    return code === 1e3;
+  }
   /** @internal */
   handleClose(code = 1006) {
     if (this.detached || this.terminal) {
       this.queue.end();
+    } else if (this.reconnectionRequested && this.isNormalReconnectionClose(code) && !this.connectionError) {
+      this.markTerminal();
     } else if (!this.connectionError) {
       this.connectionError = this.newConnectionError({
         message: `The live interaction connection closed with code ${code}.`,
@@ -66169,6 +67405,9 @@ var InteractionWebRTCConnection$1 = class InteractionWebRTCConnection extends In
   }
   newConnectionError(options) {
     return new APIWebRTCError(options);
+  }
+  isNormalReconnectionClose(code) {
+    return code === 1e3 || code === 1006;
   }
 };
 function buildWebRTCSignalingURL(parentClient, interactionId, apiVersion) {
@@ -66596,13 +67835,13 @@ var InteractionWebRTCTransport = class {
       const handleIncomingDataChannel = (event) => {
         if (this.connectGeneration !== generation)
           return;
-        const incoming2 = event === null || event === void 0 ? void 0 : event.channel;
-        if (!incoming2)
+        const incoming = event === null || event === void 0 ? void 0 : event.channel;
+        if (!incoming)
           return;
-        if (incoming2.label !== void 0 && incoming2.label !== "" && incoming2.label !== DEFAULT_WEBRTC_DATA_CHANNEL_LABEL) {
+        if (incoming.label !== void 0 && incoming.label !== "" && incoming.label !== DEFAULT_WEBRTC_DATA_CHANNEL_LABEL) {
           return;
         }
-        attachDataChannel(incoming2);
+        attachDataChannel(incoming);
       };
       const handlePeerConnectionState = () => {
         if (localClosing || this.connectGeneration !== generation)
@@ -67335,12 +68574,35 @@ function videoFromVertex$1(fromObject) {
   }
   return toObject;
 }
+var DocumentMetadataContentLayer;
+(function(DocumentMetadataContentLayer2) {
+  DocumentMetadataContentLayer2["CONTENT_LAYER_UNSPECIFIED"] = "CONTENT_LAYER_UNSPECIFIED";
+  DocumentMetadataContentLayer2["PAGE_IMAGE"] = "PAGE_IMAGE";
+  DocumentMetadataContentLayer2["PAGE_TEXT"] = "PAGE_TEXT";
+})(DocumentMetadataContentLayer || (DocumentMetadataContentLayer = {}));
+var SpreadsheetMetadataContentLayer;
+(function(SpreadsheetMetadataContentLayer2) {
+  SpreadsheetMetadataContentLayer2["CONTENT_LAYER_UNSPECIFIED"] = "CONTENT_LAYER_UNSPECIFIED";
+  SpreadsheetMetadataContentLayer2["DATA"] = "DATA";
+  SpreadsheetMetadataContentLayer2["FORMULAS"] = "FORMULAS";
+  SpreadsheetMetadataContentLayer2["VISUAL"] = "VISUAL";
+})(SpreadsheetMetadataContentLayer || (SpreadsheetMetadataContentLayer = {}));
 var MediaProcessing;
 (function(MediaProcessing2) {
   MediaProcessing2["MEDIA_PROCESSING_UNSPECIFIED"] = "MEDIA_PROCESSING_UNSPECIFIED";
   MediaProcessing2["STATIC"] = "STATIC";
   MediaProcessing2["AGENTIC"] = "AGENTIC";
 })(MediaProcessing || (MediaProcessing = {}));
+var ToolType;
+(function(ToolType2) {
+  ToolType2["TOOL_TYPE_UNSPECIFIED"] = "TOOL_TYPE_UNSPECIFIED";
+  ToolType2["GOOGLE_SEARCH_WEB"] = "GOOGLE_SEARCH_WEB";
+  ToolType2["GOOGLE_SEARCH_IMAGE"] = "GOOGLE_SEARCH_IMAGE";
+  ToolType2["URL_CONTEXT"] = "URL_CONTEXT";
+  ToolType2["GOOGLE_MAPS"] = "GOOGLE_MAPS";
+  ToolType2["FILE_SEARCH"] = "FILE_SEARCH";
+  ToolType2["MEDIA_PROCESSING"] = "MEDIA_PROCESSING";
+})(ToolType || (ToolType = {}));
 var Outcome;
 (function(Outcome2) {
   Outcome2["OUTCOME_UNSPECIFIED"] = "OUTCOME_UNSPECIFIED";
@@ -67360,6 +68622,13 @@ var FunctionResponseScheduling;
   FunctionResponseScheduling2["WHEN_IDLE"] = "WHEN_IDLE";
   FunctionResponseScheduling2["INTERRUPT"] = "INTERRUPT";
 })(FunctionResponseScheduling || (FunctionResponseScheduling = {}));
+var VideoMetadataContentLayer;
+(function(VideoMetadataContentLayer2) {
+  VideoMetadataContentLayer2["CONTENT_LAYER_UNSPECIFIED"] = "CONTENT_LAYER_UNSPECIFIED";
+  VideoMetadataContentLayer2["FRAMES"] = "FRAMES";
+  VideoMetadataContentLayer2["AUDIO"] = "AUDIO";
+  VideoMetadataContentLayer2["TRANSCRIPT"] = "TRANSCRIPT";
+})(VideoMetadataContentLayer || (VideoMetadataContentLayer = {}));
 var Type;
 (function(Type2) {
   Type2["TYPE_UNSPECIFIED"] = "TYPE_UNSPECIFIED";
@@ -67435,6 +68704,13 @@ var DynamicRetrievalConfigMode;
   DynamicRetrievalConfigMode2["MODE_UNSPECIFIED"] = "MODE_UNSPECIFIED";
   DynamicRetrievalConfigMode2["MODE_DYNAMIC"] = "MODE_DYNAMIC";
 })(DynamicRetrievalConfigMode || (DynamicRetrievalConfigMode = {}));
+var TextNormalization;
+(function(TextNormalization2) {
+  TextNormalization2["TEXT_NORMALIZATION_UNSPECIFIED"] = "TEXT_NORMALIZATION_UNSPECIFIED";
+  TextNormalization2["AUTO"] = "AUTO";
+  TextNormalization2["ENABLED"] = "ENABLED";
+  TextNormalization2["DISABLED"] = "DISABLED";
+})(TextNormalization || (TextNormalization = {}));
 var ThinkingLevel;
 (function(ThinkingLevel2) {
   ThinkingLevel2["THINKING_LEVEL_UNSPECIFIED"] = "THINKING_LEVEL_UNSPECIFIED";
@@ -67760,29 +69036,6 @@ var PartMediaResolutionLevel;
   PartMediaResolutionLevel2["MEDIA_RESOLUTION_HIGH"] = "MEDIA_RESOLUTION_HIGH";
   PartMediaResolutionLevel2["MEDIA_RESOLUTION_ULTRA_HIGH"] = "MEDIA_RESOLUTION_ULTRA_HIGH";
 })(PartMediaResolutionLevel || (PartMediaResolutionLevel = {}));
-var ToolType;
-(function(ToolType2) {
-  ToolType2["TOOL_TYPE_UNSPECIFIED"] = "TOOL_TYPE_UNSPECIFIED";
-  ToolType2["GOOGLE_SEARCH_WEB"] = "GOOGLE_SEARCH_WEB";
-  ToolType2["GOOGLE_SEARCH_IMAGE"] = "GOOGLE_SEARCH_IMAGE";
-  ToolType2["URL_CONTEXT"] = "URL_CONTEXT";
-  ToolType2["GOOGLE_MAPS"] = "GOOGLE_MAPS";
-  ToolType2["FILE_SEARCH"] = "FILE_SEARCH";
-  ToolType2["MEDIA_PROCESSING"] = "MEDIA_PROCESSING";
-})(ToolType || (ToolType = {}));
-var DocumentMetadataContentLayer;
-(function(DocumentMetadataContentLayer2) {
-  DocumentMetadataContentLayer2["CONTENT_LAYER_UNSPECIFIED"] = "CONTENT_LAYER_UNSPECIFIED";
-  DocumentMetadataContentLayer2["PAGE_IMAGE"] = "PAGE_IMAGE";
-  DocumentMetadataContentLayer2["PAGE_TEXT"] = "PAGE_TEXT";
-})(DocumentMetadataContentLayer || (DocumentMetadataContentLayer = {}));
-var SpreadsheetMetadataContentLayer;
-(function(SpreadsheetMetadataContentLayer2) {
-  SpreadsheetMetadataContentLayer2["CONTENT_LAYER_UNSPECIFIED"] = "CONTENT_LAYER_UNSPECIFIED";
-  SpreadsheetMetadataContentLayer2["DATA"] = "DATA";
-  SpreadsheetMetadataContentLayer2["FORMULAS"] = "FORMULAS";
-  SpreadsheetMetadataContentLayer2["VISUAL"] = "VISUAL";
-})(SpreadsheetMetadataContentLayer || (SpreadsheetMetadataContentLayer = {}));
 var ResourceScope;
 (function(ResourceScope2) {
   ResourceScope2["COLLECTION"] = "COLLECTION";
@@ -68008,13 +69261,6 @@ var LiveMusicPlaybackControl;
   LiveMusicPlaybackControl2["STOP"] = "STOP";
   LiveMusicPlaybackControl2["RESET_CONTEXT"] = "RESET_CONTEXT";
 })(LiveMusicPlaybackControl || (LiveMusicPlaybackControl = {}));
-var VideoMetadataContentLayer;
-(function(VideoMetadataContentLayer2) {
-  VideoMetadataContentLayer2["CONTENT_LAYER_UNSPECIFIED"] = "CONTENT_LAYER_UNSPECIFIED";
-  VideoMetadataContentLayer2["FRAMES"] = "FRAMES";
-  VideoMetadataContentLayer2["AUDIO"] = "AUDIO";
-  VideoMetadataContentLayer2["TRANSCRIPT"] = "TRANSCRIPT";
-})(VideoMetadataContentLayer || (VideoMetadataContentLayer = {}));
 var HttpResponse = class {
   constructor(response) {
     const headers = {};
@@ -69380,6 +70626,12 @@ function candidateFromMldev$1(fromObject) {
   if (fromCitationMetadata != null) {
     setValueByPath(toObject, ["citationMetadata"], citationMetadataFromMldev$1(fromCitationMetadata));
   }
+  const fromFinishMessage = getValueByPath(fromObject, [
+    "finishMessage"
+  ]);
+  if (fromFinishMessage != null) {
+    setValueByPath(toObject, ["finishMessage"], fromFinishMessage);
+  }
   const fromTokenCount = getValueByPath(fromObject, ["tokenCount"]);
   if (fromTokenCount != null) {
     setValueByPath(toObject, ["tokenCount"], fromTokenCount);
@@ -70616,7 +71868,7 @@ var Batches = class extends BaseModule {
       params
     );
     const urlParams = body["_url"];
-    const path16 = formatMap("{model}:batchGenerateContent", urlParams);
+    const path17 = formatMap("{model}:batchGenerateContent", urlParams);
     const batch = body["batch"];
     const inputConfig = batch["inputConfig"];
     const requestsWrapper = inputConfig["requests"];
@@ -70637,7 +71889,7 @@ var Batches = class extends BaseModule {
     delete body["config"];
     delete body["_url"];
     delete body["_query"];
-    return { path: path16, body };
+    return { path: path17, body };
   }
   // Helper function to get the first GCS URI
   getGcsUri(src) {
@@ -70693,16 +71945,16 @@ var Batches = class extends BaseModule {
   async createInternal(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       const body = createBatchJobParametersToVertex(this.apiClient, params);
-      path16 = formatMap("batchPredictionJobs", body["_url"]);
+      path17 = formatMap("batchPredictionJobs", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -70717,12 +71969,12 @@ var Batches = class extends BaseModule {
       });
     } else {
       const body = createBatchJobParametersToMldev(this.apiClient, params);
-      path16 = formatMap("{model}:batchGenerateContent", body["_url"]);
+      path17 = formatMap("{model}:batchGenerateContent", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -70747,18 +71999,18 @@ var Batches = class extends BaseModule {
   async createEmbeddingsInternal(params) {
     var _a2, _b;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = createEmbeddingsBatchJobParametersToMldev(this.apiClient, params);
-      path16 = formatMap("{model}:asyncBatchEmbedContent", body["_url"]);
+      path17 = formatMap("{model}:asyncBatchEmbedContent", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -70787,16 +72039,16 @@ var Batches = class extends BaseModule {
   async get(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       const body = getBatchJobParametersToVertex(this.apiClient, params);
-      path16 = formatMap("batchPredictionJobs/{name}", body["_url"]);
+      path17 = formatMap("batchPredictionJobs/{name}", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -70811,12 +72063,12 @@ var Batches = class extends BaseModule {
       });
     } else {
       const body = getBatchJobParametersToMldev(this.apiClient, params);
-      path16 = formatMap("batches/{name}", body["_url"]);
+      path17 = formatMap("batches/{name}", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -70844,16 +72096,16 @@ var Batches = class extends BaseModule {
    */
   async cancel(params) {
     var _a2, _b, _c, _d;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       const body = cancelBatchJobParametersToVertex(this.apiClient, params);
-      path16 = formatMap("batchPredictionJobs/{name}:cancel", body["_url"]);
+      path17 = formatMap("batchPredictionJobs/{name}:cancel", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       await this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -70862,12 +72114,12 @@ var Batches = class extends BaseModule {
       });
     } else {
       const body = cancelBatchJobParametersToMldev(this.apiClient, params);
-      path16 = formatMap("batches/{name}:cancel", body["_url"]);
+      path17 = formatMap("batches/{name}:cancel", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       await this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -70879,16 +72131,16 @@ var Batches = class extends BaseModule {
   async listInternal(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       const body = listBatchJobsParametersToVertex(params);
-      path16 = formatMap("batchPredictionJobs", body["_url"]);
+      path17 = formatMap("batchPredictionJobs", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -70911,12 +72163,12 @@ var Batches = class extends BaseModule {
       });
     } else {
       const body = listBatchJobsParametersToMldev(params);
-      path16 = formatMap("batches", body["_url"]);
+      path17 = formatMap("batches", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -70953,16 +72205,16 @@ var Batches = class extends BaseModule {
   async delete(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       const body = deleteBatchJobParametersToVertex(this.apiClient, params);
-      path16 = formatMap("batchPredictionJobs/{name}", body["_url"]);
+      path17 = formatMap("batchPredictionJobs/{name}", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "DELETE",
@@ -70983,12 +72235,12 @@ var Batches = class extends BaseModule {
       });
     } else {
       const body = deleteBatchJobParametersToMldev(this.apiClient, params);
-      path16 = formatMap("batches/{name}", body["_url"]);
+      path17 = formatMap("batches/{name}", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "DELETE",
@@ -71163,7 +72415,7 @@ function createCachedContentConfigToVertex(fromObject, parentObject) {
   }
   const fromToolConfig = getValueByPath(fromObject, ["toolConfig"]);
   if (parentObject !== void 0 && fromToolConfig != null) {
-    setValueByPath(parentObject, ["toolConfig"], toolConfigToVertex$1(fromToolConfig));
+    setValueByPath(parentObject, ["toolConfig"], fromToolConfig);
   }
   const fromKmsKeyName = getValueByPath(fromObject, ["kmsKeyName"]);
   if (parentObject !== void 0 && fromKmsKeyName != null) {
@@ -71267,84 +72519,6 @@ function functionCallingConfigToMldev$1(fromObject) {
   }
   if (getValueByPath(fromObject, ["streamFunctionCallArguments"]) !== void 0) {
     throw new Error("streamFunctionCallArguments parameter is only supported in Gemini Enterprise Agent Platform mode, not in Gemini Developer API mode.");
-  }
-  return toObject;
-}
-function functionResponsePartToVertex$3(fromObject) {
-  const toObject = {};
-  const fromFileData = getValueByPath(fromObject, ["fileData"]);
-  if (fromFileData != null) {
-    setValueByPath(toObject, ["fileData"], fromFileData);
-  }
-  const fromInlineData = getValueByPath(fromObject, ["inlineData"]);
-  if (fromInlineData != null) {
-    setValueByPath(toObject, ["inlineData"], fromInlineData);
-  }
-  if (getValueByPath(fromObject, ["mediaProcessing"]) !== void 0) {
-    throw new Error("mediaProcessing parameter is only supported in Gemini Developer API mode, not in Gemini Enterprise Agent Platform mode.");
-  }
-  const fromMediaResolution = getValueByPath(fromObject, [
-    "mediaResolution"
-  ]);
-  if (fromMediaResolution != null) {
-    setValueByPath(toObject, ["mediaResolution"], fromMediaResolution);
-  }
-  const fromVideoMetadata = getValueByPath(fromObject, [
-    "videoMetadata"
-  ]);
-  if (fromVideoMetadata != null) {
-    setValueByPath(toObject, ["videoMetadata"], fromVideoMetadata);
-  }
-  const fromDocumentMetadata = getValueByPath(fromObject, [
-    "documentMetadata"
-  ]);
-  if (fromDocumentMetadata != null) {
-    setValueByPath(toObject, ["documentMetadata"], fromDocumentMetadata);
-  }
-  const fromSpreadsheetMetadata = getValueByPath(fromObject, [
-    "spreadsheetMetadata"
-  ]);
-  if (fromSpreadsheetMetadata != null) {
-    setValueByPath(toObject, ["spreadsheetMetadata"], fromSpreadsheetMetadata);
-  }
-  const fromAudioMetadata = getValueByPath(fromObject, [
-    "audioMetadata"
-  ]);
-  if (fromAudioMetadata != null) {
-    setValueByPath(toObject, ["audioMetadata"], fromAudioMetadata);
-  }
-  return toObject;
-}
-function functionResponseToVertex$3(fromObject) {
-  const toObject = {};
-  const fromId = getValueByPath(fromObject, ["id"]);
-  if (fromId != null) {
-    setValueByPath(toObject, ["id"], fromId);
-  }
-  const fromName = getValueByPath(fromObject, ["name"]);
-  if (fromName != null) {
-    setValueByPath(toObject, ["name"], fromName);
-  }
-  const fromParts = getValueByPath(fromObject, ["parts"]);
-  if (fromParts != null) {
-    let transformedList = fromParts;
-    if (Array.isArray(transformedList)) {
-      transformedList = transformedList.map((item) => {
-        return functionResponsePartToVertex$3(item);
-      });
-    }
-    setValueByPath(toObject, ["parts"], transformedList);
-  }
-  const fromResponse = getValueByPath(fromObject, ["response"]);
-  if (fromResponse != null) {
-    setValueByPath(toObject, ["response"], fromResponse);
-  }
-  const fromScheduling = getValueByPath(fromObject, ["scheduling"]);
-  if (fromScheduling != null) {
-    setValueByPath(toObject, ["scheduling"], fromScheduling);
-  }
-  if (getValueByPath(fromObject, ["willContinue"]) !== void 0) {
-    throw new Error("willContinue parameter is only supported in Gemini Developer API mode, not in Gemini Enterprise Agent Platform mode.");
   }
   return toObject;
 }
@@ -71621,11 +72795,13 @@ function partToVertex$3(fromObject) {
   if (fromMediaResolution != null) {
     setValueByPath(toObject, ["mediaResolution"], fromMediaResolution);
   }
-  if (getValueByPath(fromObject, ["toolCall"]) !== void 0) {
-    throw new Error("toolCall parameter is only supported in Gemini Developer API mode, not in Gemini Enterprise Agent Platform mode.");
+  const fromToolCall = getValueByPath(fromObject, ["toolCall"]);
+  if (fromToolCall != null) {
+    setValueByPath(toObject, ["toolCall"], toolCallToVertex$3(fromToolCall));
   }
-  if (getValueByPath(fromObject, ["toolResponse"]) !== void 0) {
-    throw new Error("toolResponse parameter is only supported in Gemini Developer API mode, not in Gemini Enterprise Agent Platform mode.");
+  const fromToolResponse = getValueByPath(fromObject, ["toolResponse"]);
+  if (fromToolResponse != null) {
+    setValueByPath(toObject, ["toolResponse"], toolResponseToVertex$3(fromToolResponse));
   }
   const fromAudioTranscription = getValueByPath(fromObject, [
     "audioTranscription"
@@ -71657,7 +72833,7 @@ function partToVertex$3(fromObject) {
     "functionResponse"
   ]);
   if (fromFunctionResponse != null) {
-    setValueByPath(toObject, ["functionResponse"], functionResponseToVertex$3(fromFunctionResponse));
+    setValueByPath(toObject, ["functionResponse"], fromFunctionResponse);
   }
   const fromInlineData = getValueByPath(fromObject, ["inlineData"]);
   if (fromInlineData != null) {
@@ -71718,6 +72894,25 @@ function partToVertex$3(fromObject) {
   }
   return toObject;
 }
+function toolCallToVertex$3(fromObject) {
+  const toObject = {};
+  const fromId = getValueByPath(fromObject, ["id"]);
+  if (fromId != null) {
+    setValueByPath(toObject, ["id"], fromId);
+  }
+  const fromToolType = getValueByPath(fromObject, ["toolType"]);
+  if (fromToolType != null) {
+    setValueByPath(toObject, ["toolType"], fromToolType);
+  }
+  const fromArgs = getValueByPath(fromObject, ["args"]);
+  if (fromArgs != null) {
+    setValueByPath(toObject, ["args"], fromArgs);
+  }
+  if (getValueByPath(fromObject, ["toolName"]) !== void 0) {
+    throw new Error("toolName parameter is only supported in Gemini Developer API mode, not in Gemini Enterprise Agent Platform mode.");
+  }
+  return toObject;
+}
 function toolConfigToMldev$1(fromObject) {
   const toObject = {};
   const fromFunctionCallingConfig = getValueByPath(fromObject, [
@@ -71738,22 +72933,19 @@ function toolConfigToMldev$1(fromObject) {
   }
   return toObject;
 }
-function toolConfigToVertex$1(fromObject) {
+function toolResponseToVertex$3(fromObject) {
   const toObject = {};
-  const fromFunctionCallingConfig = getValueByPath(fromObject, [
-    "functionCallingConfig"
-  ]);
-  if (fromFunctionCallingConfig != null) {
-    setValueByPath(toObject, ["functionCallingConfig"], fromFunctionCallingConfig);
+  const fromId = getValueByPath(fromObject, ["id"]);
+  if (fromId != null) {
+    setValueByPath(toObject, ["id"], fromId);
   }
-  const fromRetrievalConfig = getValueByPath(fromObject, [
-    "retrievalConfig"
-  ]);
-  if (fromRetrievalConfig != null) {
-    setValueByPath(toObject, ["retrievalConfig"], fromRetrievalConfig);
+  const fromToolType = getValueByPath(fromObject, ["toolType"]);
+  if (fromToolType != null) {
+    setValueByPath(toObject, ["toolType"], fromToolType);
   }
-  if (getValueByPath(fromObject, ["includeServerSideToolInvocations"]) !== void 0) {
-    throw new Error("includeServerSideToolInvocations parameter is only supported in Gemini Developer API mode, not in Gemini Enterprise Agent Platform mode.");
+  const fromResponse = getValueByPath(fromObject, ["response"]);
+  if (fromResponse != null) {
+    setValueByPath(toObject, ["response"], fromResponse);
   }
   return toObject;
 }
@@ -71966,7 +73158,7 @@ var Caches = class extends BaseModule {
    * @remarks
    * Context caching is only supported for specific models. See [Gemini
    * Developer API reference](https://aistudio.google.com/docs/caching)
-   * and [Gemini Enterprise Agent Platform reference](https://cloud.google.com/vertex-ai/generative-ai/docs/context-cache/context-cache-overview#supported_models)
+   * and [Gemini platform reference](https://cloud.google.com/vertex-ai/generative-ai/docs/context-cache/context-cache-overview#supported_models)
    * for more information.
    *
    * @param params - The parameters for the create request.
@@ -71989,16 +73181,16 @@ var Caches = class extends BaseModule {
   async create(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       const body = createCachedContentParametersToVertex(this.apiClient, params);
-      path16 = formatMap("cachedContents", body["_url"]);
+      path17 = formatMap("cachedContents", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -72012,12 +73204,12 @@ var Caches = class extends BaseModule {
       });
     } else {
       const body = createCachedContentParametersToMldev(this.apiClient, params);
-      path16 = formatMap("cachedContents", body["_url"]);
+      path17 = formatMap("cachedContents", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -72045,16 +73237,16 @@ var Caches = class extends BaseModule {
   async get(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       const body = getCachedContentParametersToVertex(this.apiClient, params);
-      path16 = formatMap("{name}", body["_url"]);
+      path17 = formatMap("{name}", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -72068,12 +73260,12 @@ var Caches = class extends BaseModule {
       });
     } else {
       const body = getCachedContentParametersToMldev(this.apiClient, params);
-      path16 = formatMap("{name}", body["_url"]);
+      path17 = formatMap("{name}", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -72101,16 +73293,16 @@ var Caches = class extends BaseModule {
   async delete(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       const body = deleteCachedContentParametersToVertex(this.apiClient, params);
-      path16 = formatMap("{name}", body["_url"]);
+      path17 = formatMap("{name}", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "DELETE",
@@ -72133,12 +73325,12 @@ var Caches = class extends BaseModule {
       });
     } else {
       const body = deleteCachedContentParametersToMldev(this.apiClient, params);
-      path16 = formatMap("{name}", body["_url"]);
+      path17 = formatMap("{name}", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "DELETE",
@@ -72178,16 +73370,16 @@ var Caches = class extends BaseModule {
   async update(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       const body = updateCachedContentParametersToVertex(this.apiClient, params);
-      path16 = formatMap("{name}", body["_url"]);
+      path17 = formatMap("{name}", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "PATCH",
@@ -72201,12 +73393,12 @@ var Caches = class extends BaseModule {
       });
     } else {
       const body = updateCachedContentParametersToMldev(this.apiClient, params);
-      path16 = formatMap("{name}", body["_url"]);
+      path17 = formatMap("{name}", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "PATCH",
@@ -72223,16 +73415,16 @@ var Caches = class extends BaseModule {
   async listInternal(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       const body = listCachedContentsParametersToVertex(params);
-      path16 = formatMap("cachedContents", body["_url"]);
+      path17 = formatMap("cachedContents", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -72255,12 +73447,12 @@ var Caches = class extends BaseModule {
       });
     } else {
       const body = listCachedContentsParametersToMldev(params);
-      path16 = formatMap("cachedContents", body["_url"]);
+      path17 = formatMap("cachedContents", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -72719,7 +73911,7 @@ var Files$1 = class Files extends BaseModule {
   }
   /**
    * Uploads a file asynchronously to the Gemini API.
-   * This method is not available in Gemini Enterprise Agent Platform (previously known as Vertex AI).
+   * This method is not available in Gemini platform (previously known as Vertex AI).
    * Supported upload sources:
    * - Node.js: File path (string) or Blob object.
    * - Browser: Blob object (e.g., File).
@@ -72745,7 +73937,7 @@ var Files$1 = class Files extends BaseModule {
    *         @see {@link types.UploadFileParameters#config} for the optional
    *         config in the parameters.
    * @return A promise that resolves to a `types.File` object.
-   * @throws An error if called on a Gemini Enterprise Agent Platform (previously known as Vertex AI) client.
+   * @throws An error if called on a Gemini platform (previously known as Vertex AI) client.
    * @throws An error if the `mimeType` is not provided and can not be inferred,
    * the `mimeType` can be provided in the `params.config` parameter.
    * @throws An error occurs if a suitable upload location cannot be established.
@@ -72800,18 +73992,18 @@ var Files$1 = class Files extends BaseModule {
   async listInternal(params) {
     var _a2, _b;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = listFilesParametersToMldev(params);
-      path16 = formatMap("files", body["_url"]);
+      path17 = formatMap("files", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -72837,18 +74029,18 @@ var Files$1 = class Files extends BaseModule {
   async createInternal(params) {
     var _a2, _b;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = createFileParametersToMldev(params);
-      path16 = formatMap("upload/{api_version}/files", body["_url"]);
+      path17 = formatMap("upload/{api_version}/files", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -72883,18 +74075,18 @@ var Files$1 = class Files extends BaseModule {
   async get(params) {
     var _a2, _b;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = getFileParametersToMldev(params);
-      path16 = formatMap("files/{file}", body["_url"]);
+      path17 = formatMap("files/{file}", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -72924,18 +74116,18 @@ var Files$1 = class Files extends BaseModule {
   async delete(params) {
     var _a2, _b;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = deleteFileParametersToMldev(params);
-      path16 = formatMap("files/{file}", body["_url"]);
+      path17 = formatMap("files/{file}", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "DELETE",
@@ -72961,18 +74153,18 @@ var Files$1 = class Files extends BaseModule {
   async registerFilesInternal(params) {
     var _a2, _b;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = internalRegisterFilesParametersToMldev(params);
-      path16 = formatMap("files:register", body["_url"]);
+      path17 = formatMap("files:register", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -73579,19 +74771,63 @@ function mergeUsages(usages) {
   return result;
 }
 var hasOwn2 = Object.prototype.hasOwnProperty;
+var ignoredURLCharsRE = /[\t\n\r]/g;
+var trimmedURLCharsRE = /^[\x00-\x20]+|[\x00-\x20]+$/g;
+var pathEndRE = /[?#]/;
+var segmentSeparatorRE = /[/\\]/;
+var dotSegmentRE = /^(?:\.|%2e){1,2}$/i;
+var baseOverrideRE = /^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|[/\\]{2})/;
+function hasDotSegment(value) {
+  const path17 = value.replace(ignoredURLCharsRE, "").split(pathEndRE, 1)[0];
+  return (path17 !== null && path17 !== void 0 ? path17 : "").split(segmentSeparatorRE).some((part) => dotSegmentRE.test(part.replace(trimmedURLCharsRE, "")));
+}
+function overridesBaseURL(path17) {
+  return baseOverrideRE.test(path17.replace(ignoredURLCharsRE, "").replace(trimmedURLCharsRE, ""));
+}
+function isBlankSegment(value) {
+  return value.replace(trimmedURLCharsRE, "") === "";
+}
+function parameterError(names, problem) {
+  const subject = names.length === 1 ? `Parameter '${names[0]}'` : `Parameters '${names.join("', '")}'`;
+  return new Error(`${subject} ${problem}`);
+}
 function pathToFunc(pathPattern, options) {
   const paramRE = /\{([a-zA-Z0-9_][a-zA-Z0-9_-]*?)\}/g;
   return function buildURLPath(params = {}) {
-    return pathPattern.replace(paramRE, function(_, placeholder) {
-      if (!hasOwn2.call(params, placeholder)) {
-        throw new Error(`Parameter '${placeholder}' is required`);
+    const leadingContributors = [];
+    let leadingSegmentFound = false;
+    const path17 = pathPattern.split("/").map((segment) => {
+      const contributors = [];
+      const rendered = segment.replace(paramRE, function(_, placeholder) {
+        if (!hasOwn2.call(params, placeholder)) {
+          throw new Error(`Parameter '${placeholder}' is required`);
+        }
+        const value = params[placeholder];
+        if (typeof value !== "string" && typeof value !== "number") {
+          throw new Error(`Parameter '${placeholder}' must be a string or number`);
+        }
+        const encoded = (options === null || options === void 0 ? void 0 : options.charEncoding) === "percent" ? encodeURIComponent(`${value}`) : `${value}`;
+        if ((options === null || options === void 0 ? void 0 : options.rejectDotSegments) && pathEndRE.test(encoded)) {
+          throw parameterError([placeholder], "must not contain an unencoded '?' or '#'");
+        }
+        if (encoded !== "") {
+          contributors.push(placeholder);
+        }
+        return encoded;
+      });
+      if ((options === null || options === void 0 ? void 0 : options.rejectDotSegments) && contributors.length > 0 && hasDotSegment(rendered)) {
+        throw parameterError(contributors, "must not form a '.' or '..' path segment");
       }
-      const value = params[placeholder];
-      if (typeof value !== "string" && typeof value !== "number") {
-        throw new Error(`Parameter '${placeholder}' must be a string or number`);
+      if (!leadingSegmentFound) {
+        leadingContributors.push(...contributors);
+        leadingSegmentFound = !isBlankSegment(rendered);
       }
-      return `${value}`;
-    }).replace(/^\/+/, "");
+      return rendered;
+    }).join("/").replace(/^\/+/, "");
+    if ((options === null || options === void 0 ? void 0 : options.rejectDotSegments) && leadingContributors.length > 0 && overridesBaseURL(path17)) {
+      throw parameterError(leadingContributors, "must not start the path with a URL scheme or '//'");
+    }
+    return path17;
   };
 }
 var ServerList = [
@@ -73617,6 +74853,9 @@ function serverURLFromOptions(options) {
 var SDK_METADATA = {
   userAgent: "speakeasy-sdk/typescript 2.4.1-preview.4 internal v1beta @google/genai"
 };
+function parseEnvFlag(value) {
+  return ["true", "1", "yes", "on"].includes(String(value).trim().toLowerCase());
+}
 function isDeno() {
   if ("Deno" in globalThis) {
     return true;
@@ -73636,7 +74875,11 @@ function env() {
   } else {
     envObject = (_f = (_e = globals.process) === null || _e === void 0 ? void 0 : _e.env) !== null && _f !== void 0 ? _f : {};
   }
-  envMemo = envObject;
+  envMemo = Object.create(envObject, {
+    GOOGLE_GENAI_DEBUG: {
+      get: () => parseEnvFlag(envObject["GOOGLE_GENAI_DEBUG"])
+    }
+  });
   return envMemo;
 }
 function fillGlobals(options) {
@@ -74099,23 +75342,43 @@ var Stream4 = class extends ReadableStreamBase {
     if (typeof fn === "function")
       return fn.call(this, options);
     const reader = this.getReader();
+    let released = false;
+    const release = () => {
+      released = true;
+      reader.releaseLock();
+    };
     const iterator = {
       next: async () => {
-        const r2 = await reader.read();
+        if (released)
+          return { done: true, value: void 0 };
+        const r2 = await reader.read().catch((e2) => {
+          release();
+          throw e2;
+        });
         if (r2.done) {
-          reader.releaseLock();
+          release();
           return { done: true, value: void 0 };
         }
         return { done: false, value: r2.value };
       },
       throw: async (e2) => {
-        await reader.cancel(e2);
-        reader.releaseLock();
+        if (released)
+          return { done: true, value: void 0 };
+        try {
+          await reader.cancel(e2);
+        } finally {
+          release();
+        }
         return { done: true, value: void 0 };
       },
       return: async () => {
-        await reader.cancel("done");
-        reader.releaseLock();
+        if (released)
+          return { done: true, value: void 0 };
+        try {
+          await reader.cancel("done");
+        } finally {
+          release();
+        }
         return { done: true, value: void 0 };
       },
       [Symbol.asyncIterator]() {
@@ -74546,11 +75809,12 @@ function isPlainObject$1(value) {
     return false;
   }
 }
-var reservedEscapes = /%(2[346bcf]|3[abdf]|40|5[bd])/gi;
+var pathReservedEscapes = /%(2[46bcf]|3[abd]|40|5[bd])/gi;
+var queryReservedEscapes = /%(2[46bcf]|3[abdf]|40|5[bd])/gi;
 function encodeKeyChars(v, charEncoding) {
   return encodeChars(v, charEncoding === "percentExceptReserved" ? "percent" : charEncoding);
 }
-function encodeChars(v, charEncoding) {
+function encodeChars(v, charEncoding, reservedEscapes = queryReservedEscapes) {
   switch (charEncoding) {
     case "percent":
       return encodeURIComponent(v);
@@ -74617,7 +75881,7 @@ var encodeSimple = (key, value, options) => {
     return;
   }
   const encodeString = (v) => {
-    return encodeChars(v, options === null || options === void 0 ? void 0 : options.charEncoding);
+    return encodeChars(v, options === null || options === void 0 ? void 0 : options.charEncoding, pathReservedEscapes);
   };
   const encodeValue = (v) => encodeString(serializeValue(v));
   pairs.forEach(([pk, pv]) => {
@@ -74886,6 +76150,13 @@ function retryIntervalFromResponse(res) {
 async function delay(delay2) {
   return new Promise((resolve3) => setTimeout(resolve3, delay2));
 }
+function encodePath(pathPattern, params) {
+  try {
+    return OK(pathToFunc(pathPattern, { rejectDotSegments: true })(params));
+  } catch (err) {
+    return ERR(new InvalidRequestError(err instanceof Error ? err.message : String(err)));
+  }
+}
 var gt = typeof globalThis === "undefined" ? null : globalThis;
 var webWorkerLike = typeof gt === "object" && gt != null && "importScripts" in gt && typeof gt["importScripts"] === "function";
 var isBrowserLike = webWorkerLike || typeof navigator !== "undefined" && "serviceWorker" in navigator || typeof window === "object" && typeof window.document !== "undefined";
@@ -74914,16 +76185,16 @@ var ClientSDK = class {
   }
   _createRequest(context, conf, options) {
     var _a2, _b, _c, _d, _e;
-    const { method, path: path16, query: query2, headers: opHeaders, security } = conf;
+    const { method, path: path17, query: query2, headers: opHeaders, security } = conf;
     const base2 = (_a2 = conf.baseURL) !== null && _a2 !== void 0 ? _a2 : this._baseURL;
     if (!base2) {
       return ERR(new InvalidRequestError("No base URL provided for operation"));
     }
     const baseURL = new URL(base2);
     let reqURL;
-    if (path16) {
+    if (path17) {
       baseURL.pathname = baseURL.pathname.replace(/\/+$/, "") + "/";
-      reqURL = new URL(path16, baseURL);
+      reqURL = new URL(path17, baseURL);
       if (!reqURL.search && baseURL.search) {
         reqURL.search = baseURL.search;
       }
@@ -75530,9 +76801,9 @@ function unwrapAsAPIPromise(p) {
   return new APIPromise(data, callSource);
 }
 function agentsCreate(client, body, api_version, options) {
-  return new APIPromise($do$D(client, body, api_version, options));
+  return new APIPromise($do$J(client, body, api_version, options));
 }
-async function $do$D(client, body, api_version, options) {
+async function $do$J(client, body, api_version, options) {
   var _a2, _b, _c;
   const input = {
     body,
@@ -75543,7 +76814,11 @@ async function $do$D(client, body, api_version, options) {
   const pathParams = {
     api_version: encodeSimple("api_version", (_a2 = payload.api_version) !== null && _a2 !== void 0 ? _a2 : client._options.api_version, { explode: false, charEncoding: "percent" })
   };
-  const path16 = pathToFunc("/{api_version}/agents")(pathParams);
+  const pathResult = encodePath("/{api_version}/agents", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
     Accept: "application/json"
@@ -75574,7 +76849,7 @@ async function $do$D(client, body, api_version, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path16,
+    path: path17,
     headers,
     body: body$,
     userAgent: client._options.user_agent,
@@ -75601,9 +76876,9 @@ async function $do$D(client, body, api_version, options) {
   return [result, { status: "complete", request: req, response }];
 }
 function agentsDelete(client, id, api_version, options) {
-  return new APIPromise($do$C(client, id, api_version, options));
+  return new APIPromise($do$I(client, id, api_version, options));
 }
-async function $do$C(client, id, api_version, options) {
+async function $do$I(client, id, api_version, options) {
   var _a2, _b, _c;
   const input = {
     id,
@@ -75618,7 +76893,11 @@ async function $do$C(client, id, api_version, options) {
       charEncoding: "percent"
     })
   };
-  const path16 = pathToFunc("/{api_version}/agents/{agentsId}")(pathParams);
+  const pathResult = encodePath("/{api_version}/agents/{agentsId}", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -75648,7 +76927,7 @@ async function $do$C(client, id, api_version, options) {
     security: requestSecurity,
     method: "DELETE",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path16,
+    path: path17,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -75675,9 +76954,9 @@ async function $do$C(client, id, api_version, options) {
   return [result, { status: "complete", request: req, response }];
 }
 function agentsGet(client, id, api_version, options) {
-  return new APIPromise($do$B(client, id, api_version, options));
+  return new APIPromise($do$H(client, id, api_version, options));
 }
-async function $do$B(client, id, api_version, options) {
+async function $do$H(client, id, api_version, options) {
   var _a2, _b, _c;
   const input = {
     id,
@@ -75692,7 +76971,11 @@ async function $do$B(client, id, api_version, options) {
       charEncoding: "percent"
     })
   };
-  const path16 = pathToFunc("/{api_version}/agents/{agentsId}")(pathParams);
+  const pathResult = encodePath("/{api_version}/agents/{agentsId}", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -75722,7 +77005,7 @@ async function $do$B(client, id, api_version, options) {
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path16,
+    path: path17,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -75748,27 +77031,31 @@ async function $do$B(client, id, api_version, options) {
   }
   return [result, { status: "complete", request: req, response }];
 }
-function agentsList(client, api_version, page_size, page_token, parent, options) {
-  return new APIPromise($do$A(client, api_version, page_size, page_token, parent, options));
+function agentsList(client, api_version, page_size, page_token, template, options) {
+  return new APIPromise($do$G(client, api_version, page_size, page_token, template, options));
 }
-async function $do$A(client, api_version, page_size, page_token, parent, options) {
+async function $do$G(client, api_version, page_size, page_token, template, options) {
   var _a2, _b, _c;
   const input = {
     api_version,
     page_size,
     page_token,
-    parent
+    template
   };
   const payload = input;
   const body = null;
   const pathParams = {
     api_version: encodeSimple("api_version", (_a2 = payload === null || payload === void 0 ? void 0 : payload.api_version) !== null && _a2 !== void 0 ? _a2 : client._options.api_version, { explode: false, charEncoding: "percent" })
   };
-  const path16 = pathToFunc("/{api_version}/agents")(pathParams);
+  const pathResult = encodePath("/{api_version}/agents", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
   const query2 = encodeFormQuery({
     "page_size": payload === null || payload === void 0 ? void 0 : payload.page_size,
     "page_token": payload === null || payload === void 0 ? void 0 : payload.page_token,
-    "parent": payload === null || payload === void 0 ? void 0 : payload.parent
+    "template": payload === null || payload === void 0 ? void 0 : payload.template
   });
   const headers = new Headers(compactMap({
     Accept: "application/json"
@@ -75799,7 +77086,7 @@ async function $do$A(client, api_version, page_size, page_token, parent, options
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path16,
+    path: path17,
     headers,
     query: query2,
     body,
@@ -75826,12 +77113,531 @@ async function $do$A(client, api_version, page_size, page_token, parent, options
   }
   return [result, { status: "complete", request: req, response }];
 }
+function agentsUpdate(client, id, body, api_version, update_mask, options) {
+  return new APIPromise($do$F(client, id, body, api_version, update_mask, options));
+}
+async function $do$F(client, id, body, api_version, update_mask, options) {
+  var _a2, _b, _c;
+  const input = {
+    id,
+    body,
+    api_version,
+    update_mask
+  };
+  const payload = input;
+  const body$ = encodeJSON("body", payload.body, { explode: true });
+  const pathParams = {
+    api_version: encodeSimple("api_version", (_a2 = payload.api_version) !== null && _a2 !== void 0 ? _a2 : client._options.api_version, { explode: false, charEncoding: "percent" }),
+    agentsId: encodeSimple("agentsId", payload.id, {
+      explode: false,
+      charEncoding: "percent"
+    })
+  };
+  const pathResult = encodePath("/{api_version}/agents/{agentsId}", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
+  const query2 = encodeFormQuery({
+    "update_mask": payload.update_mask
+  });
+  const headers = new Headers(compactMap({
+    "Content-Type": "application/json",
+    Accept: "application/json"
+  }));
+  const securityInput = await extractSecurity(client._options.security);
+  const requestSecurity = resolveGlobalSecurity(securityInput);
+  const context = {
+    options: client._options,
+    base_url: (_c = (_b = options === null || options === void 0 ? void 0 : options.server_url) !== null && _b !== void 0 ? _b : client._baseURL) !== null && _c !== void 0 ? _c : "",
+    operation_id: "UpdateAgent",
+    o_auth2_scopes: null,
+    resolved_security: requestSecurity,
+    security_source: client._options.security,
+    retry_config: (options === null || options === void 0 ? void 0 : options.retries) || client._options.retry_config || {
+      strategy: "attempt-count-backoff",
+      backoff: {
+        initialInterval: 500,
+        maxInterval: 8e3,
+        exponent: 2,
+        maxElapsedTime: 3e4
+      },
+      retryConnectionErrors: true,
+      maxRetries: 4
+    },
+    retry_codes: (options === null || options === void 0 ? void 0 : options.retry_codes) || ["408", "409", "429", "5XX"]
+  };
+  const requestRes = client._createRequest(context, {
+    security: requestSecurity,
+    method: "PATCH",
+    baseURL: options === null || options === void 0 ? void 0 : options.server_url,
+    path: path17,
+    headers,
+    query: query2,
+    body: body$,
+    userAgent: client._options.user_agent,
+    timeout_ms: (options === null || options === void 0 ? void 0 : options.timeout_ms) || client._options.timeout_ms || -1
+  }, options);
+  if (!requestRes.ok) {
+    return [requestRes, { status: "invalid" }];
+  }
+  const req = requestRes.value;
+  const doResult = await client._do(req, {
+    context,
+    isErrorStatusCode: (statusCode) => matchStatusCode({ status: statusCode }, ["4XX", "5XX"]),
+    retryConfig: context.retry_config,
+    retryCodes: context.retry_codes
+  });
+  if (!doResult.ok) {
+    return [doResult, { status: "request-error", request: req }];
+  }
+  const response = doResult.value;
+  const [result] = await match(fail("4XX"), fail("5XX"), json("default"))(response, req);
+  if (!result.ok) {
+    return [result, { status: "complete", request: req, response }];
+  }
+  return [result, { status: "complete", request: req, response }];
+}
+function agentsTemplatesCreate(client, body, api_version, options) {
+  return new APIPromise($do$E(client, body, api_version, options));
+}
+async function $do$E(client, body, api_version, options) {
+  var _a2, _b, _c;
+  const input = {
+    body,
+    api_version
+  };
+  const payload = input;
+  const body$ = encodeJSON("body", payload.body, { explode: true });
+  const pathParams = {
+    api_version: encodeSimple("api_version", (_a2 = payload.api_version) !== null && _a2 !== void 0 ? _a2 : client._options.api_version, { explode: false, charEncoding: "percent" })
+  };
+  const pathResult = encodePath("/{api_version}/agents/templates", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
+  const headers = new Headers(compactMap({
+    "Content-Type": "application/json",
+    Accept: "application/json"
+  }));
+  const securityInput = await extractSecurity(client._options.security);
+  const requestSecurity = resolveGlobalSecurity(securityInput);
+  const context = {
+    options: client._options,
+    base_url: (_c = (_b = options === null || options === void 0 ? void 0 : options.server_url) !== null && _b !== void 0 ? _b : client._baseURL) !== null && _c !== void 0 ? _c : "",
+    operation_id: "CreateAgentTemplate",
+    o_auth2_scopes: null,
+    resolved_security: requestSecurity,
+    security_source: client._options.security,
+    retry_config: (options === null || options === void 0 ? void 0 : options.retries) || client._options.retry_config || {
+      strategy: "attempt-count-backoff",
+      backoff: {
+        initialInterval: 500,
+        maxInterval: 8e3,
+        exponent: 2,
+        maxElapsedTime: 3e4
+      },
+      retryConnectionErrors: true,
+      maxRetries: 4
+    },
+    retry_codes: (options === null || options === void 0 ? void 0 : options.retry_codes) || ["408", "409", "429", "5XX"]
+  };
+  const requestRes = client._createRequest(context, {
+    security: requestSecurity,
+    method: "POST",
+    baseURL: options === null || options === void 0 ? void 0 : options.server_url,
+    path: path17,
+    headers,
+    body: body$,
+    userAgent: client._options.user_agent,
+    timeout_ms: (options === null || options === void 0 ? void 0 : options.timeout_ms) || client._options.timeout_ms || -1
+  }, options);
+  if (!requestRes.ok) {
+    return [requestRes, { status: "invalid" }];
+  }
+  const req = requestRes.value;
+  const doResult = await client._do(req, {
+    context,
+    isErrorStatusCode: (statusCode) => matchStatusCode({ status: statusCode }, ["4XX", "5XX"]),
+    retryConfig: context.retry_config,
+    retryCodes: context.retry_codes
+  });
+  if (!doResult.ok) {
+    return [doResult, { status: "request-error", request: req }];
+  }
+  const response = doResult.value;
+  const [result] = await match(fail("4XX"), fail("5XX"), json("default"))(response, req);
+  if (!result.ok) {
+    return [result, { status: "complete", request: req, response }];
+  }
+  return [result, { status: "complete", request: req, response }];
+}
+function agentsTemplatesDelete(client, id, api_version, options) {
+  return new APIPromise($do$D(client, id, api_version, options));
+}
+async function $do$D(client, id, api_version, options) {
+  var _a2, _b, _c;
+  const input = {
+    id,
+    api_version
+  };
+  const payload = input;
+  const body = null;
+  const pathParams = {
+    api_version: encodeSimple("api_version", (_a2 = payload.api_version) !== null && _a2 !== void 0 ? _a2 : client._options.api_version, { explode: false, charEncoding: "percent" }),
+    templatesId: encodeSimple("templatesId", payload.id, {
+      explode: false,
+      charEncoding: "percent"
+    })
+  };
+  const pathResult = encodePath("/{api_version}/agents/templates/{templatesId}", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
+  const headers = new Headers(compactMap({
+    Accept: "application/json"
+  }));
+  const securityInput = await extractSecurity(client._options.security);
+  const requestSecurity = resolveGlobalSecurity(securityInput);
+  const context = {
+    options: client._options,
+    base_url: (_c = (_b = options === null || options === void 0 ? void 0 : options.server_url) !== null && _b !== void 0 ? _b : client._baseURL) !== null && _c !== void 0 ? _c : "",
+    operation_id: "DeleteAgentTemplate",
+    o_auth2_scopes: null,
+    resolved_security: requestSecurity,
+    security_source: client._options.security,
+    retry_config: (options === null || options === void 0 ? void 0 : options.retries) || client._options.retry_config || {
+      strategy: "attempt-count-backoff",
+      backoff: {
+        initialInterval: 500,
+        maxInterval: 8e3,
+        exponent: 2,
+        maxElapsedTime: 3e4
+      },
+      retryConnectionErrors: true,
+      maxRetries: 4
+    },
+    retry_codes: (options === null || options === void 0 ? void 0 : options.retry_codes) || ["408", "409", "429", "5XX"]
+  };
+  const requestRes = client._createRequest(context, {
+    security: requestSecurity,
+    method: "DELETE",
+    baseURL: options === null || options === void 0 ? void 0 : options.server_url,
+    path: path17,
+    headers,
+    body,
+    userAgent: client._options.user_agent,
+    timeout_ms: (options === null || options === void 0 ? void 0 : options.timeout_ms) || client._options.timeout_ms || -1
+  }, options);
+  if (!requestRes.ok) {
+    return [requestRes, { status: "invalid" }];
+  }
+  const req = requestRes.value;
+  const doResult = await client._do(req, {
+    context,
+    isErrorStatusCode: (statusCode) => matchStatusCode({ status: statusCode }, ["4XX", "5XX"]),
+    retryConfig: context.retry_config,
+    retryCodes: context.retry_codes
+  });
+  if (!doResult.ok) {
+    return [doResult, { status: "request-error", request: req }];
+  }
+  const response = doResult.value;
+  const [result] = await match(fail("4XX"), fail("5XX"), json("default"))(response, req);
+  if (!result.ok) {
+    return [result, { status: "complete", request: req, response }];
+  }
+  return [result, { status: "complete", request: req, response }];
+}
+function agentsTemplatesGet(client, id, api_version, options) {
+  return new APIPromise($do$C(client, id, api_version, options));
+}
+async function $do$C(client, id, api_version, options) {
+  var _a2, _b, _c;
+  const input = {
+    id,
+    api_version
+  };
+  const payload = input;
+  const body = null;
+  const pathParams = {
+    api_version: encodeSimple("api_version", (_a2 = payload.api_version) !== null && _a2 !== void 0 ? _a2 : client._options.api_version, { explode: false, charEncoding: "percent" }),
+    templatesId: encodeSimple("templatesId", payload.id, {
+      explode: false,
+      charEncoding: "percent"
+    })
+  };
+  const pathResult = encodePath("/{api_version}/agents/templates/{templatesId}", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
+  const headers = new Headers(compactMap({
+    Accept: "application/json"
+  }));
+  const securityInput = await extractSecurity(client._options.security);
+  const requestSecurity = resolveGlobalSecurity(securityInput);
+  const context = {
+    options: client._options,
+    base_url: (_c = (_b = options === null || options === void 0 ? void 0 : options.server_url) !== null && _b !== void 0 ? _b : client._baseURL) !== null && _c !== void 0 ? _c : "",
+    operation_id: "GetAgentTemplate",
+    o_auth2_scopes: null,
+    resolved_security: requestSecurity,
+    security_source: client._options.security,
+    retry_config: (options === null || options === void 0 ? void 0 : options.retries) || client._options.retry_config || {
+      strategy: "attempt-count-backoff",
+      backoff: {
+        initialInterval: 500,
+        maxInterval: 8e3,
+        exponent: 2,
+        maxElapsedTime: 3e4
+      },
+      retryConnectionErrors: true,
+      maxRetries: 4
+    },
+    retry_codes: (options === null || options === void 0 ? void 0 : options.retry_codes) || ["408", "409", "429", "5XX"]
+  };
+  const requestRes = client._createRequest(context, {
+    security: requestSecurity,
+    method: "GET",
+    baseURL: options === null || options === void 0 ? void 0 : options.server_url,
+    path: path17,
+    headers,
+    body,
+    userAgent: client._options.user_agent,
+    timeout_ms: (options === null || options === void 0 ? void 0 : options.timeout_ms) || client._options.timeout_ms || -1
+  }, options);
+  if (!requestRes.ok) {
+    return [requestRes, { status: "invalid" }];
+  }
+  const req = requestRes.value;
+  const doResult = await client._do(req, {
+    context,
+    isErrorStatusCode: (statusCode) => matchStatusCode({ status: statusCode }, ["4XX", "5XX"]),
+    retryConfig: context.retry_config,
+    retryCodes: context.retry_codes
+  });
+  if (!doResult.ok) {
+    return [doResult, { status: "request-error", request: req }];
+  }
+  const response = doResult.value;
+  const [result] = await match(fail("4XX"), fail("5XX"), json("default"))(response, req);
+  if (!result.ok) {
+    return [result, { status: "complete", request: req, response }];
+  }
+  return [result, { status: "complete", request: req, response }];
+}
+function agentsTemplatesList(client, api_version, page_size, page_token, options) {
+  return new APIPromise($do$B(client, api_version, page_size, page_token, options));
+}
+async function $do$B(client, api_version, page_size, page_token, options) {
+  var _a2, _b, _c;
+  const input = {
+    api_version,
+    page_size,
+    page_token
+  };
+  const payload = input;
+  const body = null;
+  const pathParams = {
+    api_version: encodeSimple("api_version", (_a2 = payload === null || payload === void 0 ? void 0 : payload.api_version) !== null && _a2 !== void 0 ? _a2 : client._options.api_version, { explode: false, charEncoding: "percent" })
+  };
+  const pathResult = encodePath("/{api_version}/agents/templates", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
+  const query2 = encodeFormQuery({
+    "page_size": payload === null || payload === void 0 ? void 0 : payload.page_size,
+    "page_token": payload === null || payload === void 0 ? void 0 : payload.page_token
+  });
+  const headers = new Headers(compactMap({
+    Accept: "application/json"
+  }));
+  const securityInput = await extractSecurity(client._options.security);
+  const requestSecurity = resolveGlobalSecurity(securityInput);
+  const context = {
+    options: client._options,
+    base_url: (_c = (_b = options === null || options === void 0 ? void 0 : options.server_url) !== null && _b !== void 0 ? _b : client._baseURL) !== null && _c !== void 0 ? _c : "",
+    operation_id: "ListAgentTemplates",
+    o_auth2_scopes: null,
+    resolved_security: requestSecurity,
+    security_source: client._options.security,
+    retry_config: (options === null || options === void 0 ? void 0 : options.retries) || client._options.retry_config || {
+      strategy: "attempt-count-backoff",
+      backoff: {
+        initialInterval: 500,
+        maxInterval: 8e3,
+        exponent: 2,
+        maxElapsedTime: 3e4
+      },
+      retryConnectionErrors: true,
+      maxRetries: 4
+    },
+    retry_codes: (options === null || options === void 0 ? void 0 : options.retry_codes) || ["408", "409", "429", "5XX"]
+  };
+  const requestRes = client._createRequest(context, {
+    security: requestSecurity,
+    method: "GET",
+    baseURL: options === null || options === void 0 ? void 0 : options.server_url,
+    path: path17,
+    headers,
+    query: query2,
+    body,
+    userAgent: client._options.user_agent,
+    timeout_ms: (options === null || options === void 0 ? void 0 : options.timeout_ms) || client._options.timeout_ms || -1
+  }, options);
+  if (!requestRes.ok) {
+    return [requestRes, { status: "invalid" }];
+  }
+  const req = requestRes.value;
+  const doResult = await client._do(req, {
+    context,
+    isErrorStatusCode: (statusCode) => matchStatusCode({ status: statusCode }, ["4XX", "5XX"]),
+    retryConfig: context.retry_config,
+    retryCodes: context.retry_codes
+  });
+  if (!doResult.ok) {
+    return [doResult, { status: "request-error", request: req }];
+  }
+  const response = doResult.value;
+  const [result] = await match(fail("4XX"), fail("5XX"), json("default"))(response, req);
+  if (!result.ok) {
+    return [result, { status: "complete", request: req, response }];
+  }
+  return [result, { status: "complete", request: req, response }];
+}
+function agentsTemplatesUpdate(client, id, body, api_version, update_mask, options) {
+  return new APIPromise($do$A(client, id, body, api_version, update_mask, options));
+}
+async function $do$A(client, id, body, api_version, update_mask, options) {
+  var _a2, _b, _c;
+  const input = {
+    id,
+    body,
+    api_version,
+    update_mask
+  };
+  const payload = input;
+  const body$ = encodeJSON("body", payload.body, { explode: true });
+  const pathParams = {
+    api_version: encodeSimple("api_version", (_a2 = payload.api_version) !== null && _a2 !== void 0 ? _a2 : client._options.api_version, { explode: false, charEncoding: "percent" }),
+    templatesId: encodeSimple("templatesId", payload.id, {
+      explode: false,
+      charEncoding: "percent"
+    })
+  };
+  const pathResult = encodePath("/{api_version}/agents/templates/{templatesId}", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
+  const query2 = encodeFormQuery({
+    "update_mask": payload.update_mask
+  });
+  const headers = new Headers(compactMap({
+    "Content-Type": "application/json",
+    Accept: "application/json"
+  }));
+  const securityInput = await extractSecurity(client._options.security);
+  const requestSecurity = resolveGlobalSecurity(securityInput);
+  const context = {
+    options: client._options,
+    base_url: (_c = (_b = options === null || options === void 0 ? void 0 : options.server_url) !== null && _b !== void 0 ? _b : client._baseURL) !== null && _c !== void 0 ? _c : "",
+    operation_id: "UpdateAgentTemplate",
+    o_auth2_scopes: null,
+    resolved_security: requestSecurity,
+    security_source: client._options.security,
+    retry_config: (options === null || options === void 0 ? void 0 : options.retries) || client._options.retry_config || {
+      strategy: "attempt-count-backoff",
+      backoff: {
+        initialInterval: 500,
+        maxInterval: 8e3,
+        exponent: 2,
+        maxElapsedTime: 3e4
+      },
+      retryConnectionErrors: true,
+      maxRetries: 4
+    },
+    retry_codes: (options === null || options === void 0 ? void 0 : options.retry_codes) || ["408", "409", "429", "5XX"]
+  };
+  const requestRes = client._createRequest(context, {
+    security: requestSecurity,
+    method: "PATCH",
+    baseURL: options === null || options === void 0 ? void 0 : options.server_url,
+    path: path17,
+    headers,
+    query: query2,
+    body: body$,
+    userAgent: client._options.user_agent,
+    timeout_ms: (options === null || options === void 0 ? void 0 : options.timeout_ms) || client._options.timeout_ms || -1
+  }, options);
+  if (!requestRes.ok) {
+    return [requestRes, { status: "invalid" }];
+  }
+  const req = requestRes.value;
+  const doResult = await client._do(req, {
+    context,
+    isErrorStatusCode: (statusCode) => matchStatusCode({ status: statusCode }, ["4XX", "5XX"]),
+    retryConfig: context.retry_config,
+    retryCodes: context.retry_codes
+  });
+  if (!doResult.ok) {
+    return [doResult, { status: "request-error", request: req }];
+  }
+  const response = doResult.value;
+  const [result] = await match(fail("4XX"), fail("5XX"), json("default"))(response, req);
+  if (!result.ok) {
+    return [result, { status: "complete", request: req, response }];
+  }
+  return [result, { status: "complete", request: req, response }];
+}
+var Templates = class extends ClientSDK {
+  /**
+   * Lists all AgentTemplates.
+   */
+  list(params, options) {
+    return unwrapAsAPIPromise(agentsTemplatesList(this, params === null || params === void 0 ? void 0 : params.api_version, params === null || params === void 0 ? void 0 : params.page_size, params === null || params === void 0 ? void 0 : params.page_token, options));
+  }
+  /**
+   * Creates a new AgentTemplate.
+   */
+  create(params, options) {
+    const { api_version } = params, body = __rest(params, ["api_version"]);
+    return unwrapAsAPIPromise(agentsTemplatesCreate(this, body, api_version, options));
+  }
+  /**
+   * Deletes an AgentTemplate and all its versions.
+   */
+  delete(id, params, options) {
+    return unwrapAsAPIPromise(agentsTemplatesDelete(this, id, params === null || params === void 0 ? void 0 : params.api_version, options));
+  }
+  /**
+   * Gets a specific AgentTemplate.
+   */
+  get(id, params, options) {
+    return unwrapAsAPIPromise(agentsTemplatesGet(this, id, params === null || params === void 0 ? void 0 : params.api_version, options));
+  }
+  /**
+   * Updates an existing AgentTemplate by creating a new immutable version.
+   */
+  update(id, params, options) {
+    const { api_version, update_mask } = params, body = __rest(params, ["api_version", "update_mask"]);
+    return unwrapAsAPIPromise(agentsTemplatesUpdate(this, id, body, api_version, update_mask, options));
+  }
+};
 var Agents = class extends ClientSDK {
+  get templates() {
+    var _a2;
+    return (_a2 = this._templates) !== null && _a2 !== void 0 ? _a2 : this._templates = new Templates(this._options);
+  }
   /**
    * Lists all Agents.
    */
   list(params, options) {
-    return unwrapAsAPIPromise(agentsList(this, params === null || params === void 0 ? void 0 : params.api_version, params === null || params === void 0 ? void 0 : params.page_size, params === null || params === void 0 ? void 0 : params.page_token, params === null || params === void 0 ? void 0 : params.parent, options));
+    return unwrapAsAPIPromise(agentsList(this, params === null || params === void 0 ? void 0 : params.api_version, params === null || params === void 0 ? void 0 : params.page_size, params === null || params === void 0 ? void 0 : params.page_token, params === null || params === void 0 ? void 0 : params.template, options));
   }
   /**
    * Creates a new Agent (Typed version for SDK).
@@ -75852,6 +77658,13 @@ var Agents = class extends ClientSDK {
   get(id, params, options) {
     return unwrapAsAPIPromise(agentsGet(this, id, params === null || params === void 0 ? void 0 : params.api_version, options));
   }
+  /**
+   * Updates an existing Agent.
+   */
+  update(id, params, options) {
+    const { api_version, update_mask } = params, body = __rest(params, ["api_version", "update_mask"]);
+    return unwrapAsAPIPromise(agentsUpdate(this, id, body, api_version, update_mask, options));
+  }
 };
 function credentialsCreate(client, body, api_version, options) {
   return new APIPromise($do$z(client, body, api_version, options));
@@ -75867,7 +77680,11 @@ async function $do$z(client, body, api_version, options) {
   const pathParams = {
     api_version: encodeSimple("api_version", (_a2 = payload.api_version) !== null && _a2 !== void 0 ? _a2 : client._options.api_version, { explode: false, charEncoding: "percent" })
   };
-  const path16 = pathToFunc("/{api_version}/credentials")(pathParams);
+  const pathResult = encodePath("/{api_version}/credentials", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
     Accept: "application/json"
@@ -75898,7 +77715,7 @@ async function $do$z(client, body, api_version, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path16,
+    path: path17,
     headers,
     body: body$,
     userAgent: client._options.user_agent,
@@ -75942,7 +77759,11 @@ async function $do$y(client, id, api_version, options) {
       charEncoding: "percent"
     })
   };
-  const path16 = pathToFunc("/{api_version}/credentials/{id}")(pathParams);
+  const pathResult = encodePath("/{api_version}/credentials/{id}", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -75972,7 +77793,7 @@ async function $do$y(client, id, api_version, options) {
     security: requestSecurity,
     method: "DELETE",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path16,
+    path: path17,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -76016,7 +77837,11 @@ async function $do$x(client, id, api_version, options) {
       charEncoding: "percent"
     })
   };
-  const path16 = pathToFunc("/{api_version}/credentials/{id}")(pathParams);
+  const pathResult = encodePath("/{api_version}/credentials/{id}", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -76046,7 +77871,7 @@ async function $do$x(client, id, api_version, options) {
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path16,
+    path: path17,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -76087,7 +77912,11 @@ async function $do$w(client, api_version, page_size, page_token, options) {
   const pathParams = {
     api_version: encodeSimple("api_version", (_a2 = payload === null || payload === void 0 ? void 0 : payload.api_version) !== null && _a2 !== void 0 ? _a2 : client._options.api_version, { explode: false, charEncoding: "percent" })
   };
-  const path16 = pathToFunc("/{api_version}/credentials")(pathParams);
+  const pathResult = encodePath("/{api_version}/credentials", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
   const query2 = encodeFormQuery({
     "page_size": payload === null || payload === void 0 ? void 0 : payload.page_size,
     "page_token": payload === null || payload === void 0 ? void 0 : payload.page_token
@@ -76121,7 +77950,7 @@ async function $do$w(client, api_version, page_size, page_token, options) {
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path16,
+    path: path17,
     headers,
     query: query2,
     body,
@@ -76168,7 +77997,11 @@ async function $do$v(client, id, body, api_version, update_mask, options) {
       charEncoding: "percent"
     })
   };
-  const path16 = pathToFunc("/{api_version}/credentials/{id}")(pathParams);
+  const pathResult = encodePath("/{api_version}/credentials/{id}", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
   const query2 = encodeFormQuery({
     "update_mask": payload.update_mask
   });
@@ -76202,7 +78035,7 @@ async function $do$v(client, id, body, api_version, update_mask, options) {
     security: requestSecurity,
     method: "PATCH",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path16,
+    path: path17,
     headers,
     query: query2,
     body: body$,
@@ -76277,7 +78110,11 @@ async function $do$u(client, body, api_version, options) {
   const pathParams = {
     api_version: encodeSimple("api_version", (_a2 = payload.api_version) !== null && _a2 !== void 0 ? _a2 : client._options.api_version, { explode: false, charEncoding: "percent" })
   };
-  const path16 = pathToFunc("/{api_version}/decisions")(pathParams);
+  const pathResult = encodePath("/{api_version}/decisions", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
     Accept: "application/json"
@@ -76308,7 +78145,7 @@ async function $do$u(client, body, api_version, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path16,
+    path: path17,
     headers,
     body: body$,
     userAgent: client._options.user_agent,
@@ -76357,7 +78194,11 @@ async function $do$t(client, body, api_version, options) {
   const pathParams = {
     api_version: encodeSimple("api_version", (_a2 = payload.api_version) !== null && _a2 !== void 0 ? _a2 : client._options.api_version, { explode: false, charEncoding: "percent" })
   };
-  const path16 = pathToFunc("/{api_version}/environments")(pathParams);
+  const pathResult = encodePath("/{api_version}/environments", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
     Accept: "application/json"
@@ -76388,7 +78229,7 @@ async function $do$t(client, body, api_version, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path16,
+    path: path17,
     headers,
     body: body$,
     userAgent: client._options.user_agent,
@@ -76432,7 +78273,11 @@ async function $do$s(client, id, api_version, options) {
       charEncoding: "percent"
     })
   };
-  const path16 = pathToFunc("/{api_version}/environments/{id}")(pathParams);
+  const pathResult = encodePath("/{api_version}/environments/{id}", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -76462,7 +78307,7 @@ async function $do$s(client, id, api_version, options) {
     security: requestSecurity,
     method: "DELETE",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path16,
+    path: path17,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -76506,7 +78351,11 @@ async function $do$r(client, id, api_version, options) {
       charEncoding: "percent"
     })
   };
-  const path16 = pathToFunc("/{api_version}/environments/{id}")(pathParams);
+  const pathResult = encodePath("/{api_version}/environments/{id}", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -76536,7 +78385,7 @@ async function $do$r(client, id, api_version, options) {
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path16,
+    path: path17,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -76578,7 +78427,11 @@ async function $do$q(client, api_version, mode, page_size, page_token, options) 
   const pathParams = {
     api_version: encodeSimple("api_version", (_a2 = payload === null || payload === void 0 ? void 0 : payload.api_version) !== null && _a2 !== void 0 ? _a2 : client._options.api_version, { explode: false, charEncoding: "percent" })
   };
-  const path16 = pathToFunc("/{api_version}/environments")(pathParams);
+  const pathResult = encodePath("/{api_version}/environments", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
   const query2 = encodeFormQuery({
     "mode": payload === null || payload === void 0 ? void 0 : payload.mode,
     "page_size": payload === null || payload === void 0 ? void 0 : payload.page_size,
@@ -76613,7 +78466,7 @@ async function $do$q(client, api_version, mode, page_size, page_token, options) 
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path16,
+    path: path17,
     headers,
     query: query2,
     body,
@@ -76640,14 +78493,14 @@ async function $do$q(client, api_version, mode, page_size, page_token, options) 
   }
   return [result, { status: "complete", request: req, response }];
 }
-function environmentsFilesList(client, environment, path16, api_version, page_size, page_token, recursive, options) {
-  return new APIPromise($do$p(client, environment, path16, api_version, page_size, page_token, recursive, options));
+function environmentsFilesList(client, environment, path17, api_version, page_size, page_token, recursive, options) {
+  return new APIPromise($do$p(client, environment, path17, api_version, page_size, page_token, recursive, options));
 }
-async function $do$p(client, environment, path16, api_version, page_size, page_token, recursive, options) {
+async function $do$p(client, environment, path17, api_version, page_size, page_token, recursive, options) {
   var _a2, _b, _c;
   const input = {
     environment,
-    path: path16,
+    path: path17,
     api_version,
     page_size,
     page_token,
@@ -76666,7 +78519,11 @@ async function $do$p(client, environment, path16, api_version, page_size, page_t
       charEncoding: "percentExceptReserved"
     })
   };
-  const path$ = pathToFunc("/{api_version}/environments/{environment}/files/{path}")(pathParams);
+  const pathResult = encodePath("/{api_version}/environments/{environment}/files/{path}", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path$ = pathResult.value;
   const query2 = encodeFormQuery({
     "page_size": payload.page_size,
     "page_token": payload.page_token,
@@ -76732,18 +78589,18 @@ var Files2 = class extends ClientSDK {
   /**
    * Retrieves file metadata or directory contents from an environment's snapshot. To download file content, use the download URL returned in the response.
    */
-  list(environment, path16, params, options) {
-    return unwrapAsAPIPromise(environmentsFilesList(this, environment, path16, params === null || params === void 0 ? void 0 : params.api_version, params === null || params === void 0 ? void 0 : params.page_size, params === null || params === void 0 ? void 0 : params.page_token, params === null || params === void 0 ? void 0 : params.recursive, options));
+  list(environment, path17, params, options) {
+    return unwrapAsAPIPromise(environmentsFilesList(this, environment, path17, params === null || params === void 0 ? void 0 : params.api_version, params === null || params === void 0 ? void 0 : params.page_size, params === null || params === void 0 ? void 0 : params.page_token, params === null || params === void 0 ? void 0 : params.recursive, options));
   }
 };
-function environmentsInternalStartUpload(client, environment, path16, x_goog_upload_command, x_goog_upload_header_content_length, x_goog_upload_header_content_type, x_goog_upload_protocol, api_version, extract, overwrite, options) {
-  return new APIPromise($do$o(client, environment, path16, x_goog_upload_command, x_goog_upload_header_content_length, x_goog_upload_header_content_type, x_goog_upload_protocol, api_version, extract, overwrite, options));
+function environmentsInternalStartUpload(client, environment, path17, x_goog_upload_command, x_goog_upload_header_content_length, x_goog_upload_header_content_type, x_goog_upload_protocol, api_version, extract, overwrite, options) {
+  return new APIPromise($do$o(client, environment, path17, x_goog_upload_command, x_goog_upload_header_content_length, x_goog_upload_header_content_type, x_goog_upload_protocol, api_version, extract, overwrite, options));
 }
-async function $do$o(client, environment, path16, x_goog_upload_command, x_goog_upload_header_content_length, x_goog_upload_header_content_type, x_goog_upload_protocol, api_version, extract, overwrite, options) {
+async function $do$o(client, environment, path17, x_goog_upload_command, x_goog_upload_header_content_length, x_goog_upload_header_content_type, x_goog_upload_protocol, api_version, extract, overwrite, options) {
   var _a2, _b, _c;
   const input = {
     environment,
-    path: path16,
+    path: path17,
     "X-Goog-Upload-Command": x_goog_upload_command,
     "X-Goog-Upload-Header-Content-Length": x_goog_upload_header_content_length,
     "X-Goog-Upload-Header-Content-Type": x_goog_upload_header_content_type,
@@ -76765,7 +78622,11 @@ async function $do$o(client, environment, path16, x_goog_upload_command, x_goog_
       charEncoding: "percentExceptReserved"
     })
   };
-  const path$ = pathToFunc("/upload/{api_version}/environments/{environment}/files/{path}")(pathParams);
+  const pathResult = encodePath("/upload/{api_version}/environments/{environment}/files/{path}", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path$ = pathResult.value;
   const query2 = encodeFormQuery({
     "extract": payload.extract,
     "overwrite": payload.overwrite
@@ -76844,8 +78705,8 @@ var Internal = class extends ClientSDK {
    * Upload the file bytes to the URL returned in the `X-Goog-Upload-URL`
    * response header, using the resumable upload protocol.
    */
-  startUpload(environment, path16, params, options) {
-    return unwrapAsAPIPromise(environmentsInternalStartUpload(this, environment, path16, params["X-Goog-Upload-Command"], params["X-Goog-Upload-Header-Content-Length"], params["X-Goog-Upload-Header-Content-Type"], params["X-Goog-Upload-Protocol"], params.api_version, params.extract, params.overwrite, options));
+  startUpload(environment, path17, params, options) {
+    return unwrapAsAPIPromise(environmentsInternalStartUpload(this, environment, path17, params["X-Goog-Upload-Command"], params["X-Goog-Upload-Header-Content-Length"], params["X-Goog-Upload-Header-Content-Type"], params["X-Goog-Upload-Protocol"], params.api_version, params.extract, params.overwrite, options));
   }
 };
 var Environments = class extends ClientSDK {
@@ -76980,7 +78841,11 @@ async function $do$n(client, id, api_version, options) {
       charEncoding: "percent"
     })
   };
-  const path16 = pathToFunc("/{api_version}/interactions/{interactionsId}/cancel")(pathParams);
+  const pathResult = encodePath("/{api_version}/interactions/{interactionsId}/cancel", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -77010,7 +78875,7 @@ async function $do$n(client, id, api_version, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path16,
+    path: path17,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -77053,7 +78918,11 @@ async function $do$m(client, body, api_version, options) {
   const pathParams = {
     api_version: encodeSimple("api_version", (_a2 = payload.api_version) !== null && _a2 !== void 0 ? _a2 : client._options.api_version, { explode: false, charEncoding: "percent" })
   };
-  const path16 = pathToFunc("/{api_version}/interactions")(pathParams);
+  const pathResult = encodePath("/{api_version}/interactions", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
     Accept: ((_b = input === null || input === void 0 ? void 0 : input.body) === null || _b === void 0 ? void 0 : _b.stream) ? "text/event-stream" : "application/json"
@@ -77084,7 +78953,7 @@ async function $do$m(client, body, api_version, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path16,
+    path: path17,
     headers,
     body: body$,
     userAgent: client._options.user_agent,
@@ -77134,7 +79003,11 @@ async function $do$l(client, id, api_version, options) {
       charEncoding: "percent"
     })
   };
-  const path16 = pathToFunc("/{api_version}/interactions/{interactionsId}")(pathParams);
+  const pathResult = encodePath("/{api_version}/interactions/{interactionsId}", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -77164,7 +79037,7 @@ async function $do$l(client, id, api_version, options) {
     security: requestSecurity,
     method: "DELETE",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path16,
+    path: path17,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -77214,7 +79087,11 @@ async function $do$k(client, id, api_version, include_input, last_event_id, stre
       charEncoding: "percent"
     })
   };
-  const path16 = pathToFunc("/{api_version}/interactions/{interactionsId}")(pathParams);
+  const pathResult = encodePath("/{api_version}/interactions/{interactionsId}", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
   const query2 = encodeFormQuery({
     "include_input": payload.include_input,
     "last_event_id": payload.last_event_id,
@@ -77249,7 +79126,7 @@ async function $do$k(client, id, api_version, include_input, last_event_id, stre
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path16,
+    path: path17,
     headers,
     query: query2,
     body,
@@ -77301,7 +79178,11 @@ async function $do$j(client, interaction_id, body, api_version, options) {
       charEncoding: "percent"
     })
   };
-  const path16 = pathToFunc("/{api_version}/interactions/{interactionsId}/auth_tokens")(pathParams);
+  const pathResult = encodePath("/{api_version}/interactions/{interactionsId}/auth_tokens", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
     Accept: "application/json"
@@ -77332,7 +79213,7 @@ async function $do$j(client, interaction_id, body, api_version, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path16,
+    path: path17,
     headers,
     body: body$,
     userAgent: client._options.user_agent,
@@ -77381,7 +79262,11 @@ async function $do$i(client, interaction_id, auth_token, api_version, options) {
       charEncoding: "percent"
     })
   };
-  const path16 = pathToFunc("/{api_version}/interactions/{interactionsId}/auth_tokens/{auth_tokensId}")(pathParams);
+  const pathResult = encodePath("/{api_version}/interactions/{interactionsId}/auth_tokens/{auth_tokensId}", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -77411,7 +79296,7 @@ async function $do$i(client, interaction_id, auth_token, api_version, options) {
     security: requestSecurity,
     method: "DELETE",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path16,
+    path: path17,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -77492,7 +79377,11 @@ async function $do$h(client, body, api_version, options) {
   const pathParams = {
     api_version: encodeSimple("api_version", (_a2 = payload.api_version) !== null && _a2 !== void 0 ? _a2 : client._options.api_version, { explode: false, charEncoding: "percent" })
   };
-  const path16 = pathToFunc("/{api_version}/triggers")(pathParams);
+  const pathResult = encodePath("/{api_version}/triggers", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
     Accept: "application/json"
@@ -77523,7 +79412,7 @@ async function $do$h(client, body, api_version, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path16,
+    path: path17,
     headers,
     body: body$,
     userAgent: client._options.user_agent,
@@ -77567,7 +79456,11 @@ async function $do$g(client, id, api_version, options) {
       charEncoding: "percent"
     })
   };
-  const path16 = pathToFunc("/{api_version}/triggers/{id}")(pathParams);
+  const pathResult = encodePath("/{api_version}/triggers/{id}", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -77597,7 +79490,7 @@ async function $do$g(client, id, api_version, options) {
     security: requestSecurity,
     method: "DELETE",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path16,
+    path: path17,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -77641,7 +79534,11 @@ async function $do$f(client, id, api_version, options) {
       charEncoding: "percent"
     })
   };
-  const path16 = pathToFunc("/{api_version}/triggers/{id}")(pathParams);
+  const pathResult = encodePath("/{api_version}/triggers/{id}", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -77671,7 +79568,7 @@ async function $do$f(client, id, api_version, options) {
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path16,
+    path: path17,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -77717,7 +79614,11 @@ async function $do$e(client, trigger_id, api_version, page_size, page_token, opt
       charEncoding: "percent"
     })
   };
-  const path16 = pathToFunc("/{api_version}/triggers/{triggerId}/executions")(pathParams);
+  const pathResult = encodePath("/{api_version}/triggers/{triggerId}/executions", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
   const query2 = encodeFormQuery({
     "page_size": payload.page_size,
     "page_token": payload.page_token
@@ -77751,7 +79652,7 @@ async function $do$e(client, trigger_id, api_version, page_size, page_token, opt
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path16,
+    path: path17,
     headers,
     query: query2,
     body,
@@ -77794,7 +79695,11 @@ async function $do$d(client, api_version, filter, page_size, page_token, options
   const pathParams = {
     api_version: encodeSimple("api_version", (_a2 = payload === null || payload === void 0 ? void 0 : payload.api_version) !== null && _a2 !== void 0 ? _a2 : client._options.api_version, { explode: false, charEncoding: "percent" })
   };
-  const path16 = pathToFunc("/{api_version}/triggers")(pathParams);
+  const pathResult = encodePath("/{api_version}/triggers", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
   const query2 = encodeFormQuery({
     "filter": payload === null || payload === void 0 ? void 0 : payload.filter,
     "page_size": payload === null || payload === void 0 ? void 0 : payload.page_size,
@@ -77829,7 +79734,7 @@ async function $do$d(client, api_version, filter, page_size, page_token, options
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path16,
+    path: path17,
     headers,
     query: query2,
     body,
@@ -77874,7 +79779,11 @@ async function $do$c(client, trigger_id, api_version, options) {
       charEncoding: "percent"
     })
   };
-  const path16 = pathToFunc("/{api_version}/triggers/{triggerId}/executions")(pathParams);
+  const pathResult = encodePath("/{api_version}/triggers/{triggerId}/executions", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -77904,7 +79813,7 @@ async function $do$c(client, trigger_id, api_version, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path16,
+    path: path17,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -77949,7 +79858,11 @@ async function $do$b(client, id, body, api_version, options) {
       charEncoding: "percent"
     })
   };
-  const path16 = pathToFunc("/{api_version}/triggers/{id}")(pathParams);
+  const pathResult = encodePath("/{api_version}/triggers/{id}", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
     Accept: "application/json"
@@ -77980,7 +79893,7 @@ async function $do$b(client, id, body, api_version, options) {
     security: requestSecurity,
     method: "PATCH",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path16,
+    path: path17,
     headers,
     body: body$,
     userAgent: client._options.user_agent,
@@ -78067,7 +79980,11 @@ async function $do$a(client, body, api_version, options) {
   const pathParams = {
     api_version: encodeSimple("api_version", (_a2 = payload.api_version) !== null && _a2 !== void 0 ? _a2 : client._options.api_version, { explode: false, charEncoding: "percent" })
   };
-  const path16 = pathToFunc("/{api_version}/voices")(pathParams);
+  const pathResult = encodePath("/{api_version}/voices", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
     Accept: "application/json"
@@ -78098,7 +80015,7 @@ async function $do$a(client, body, api_version, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path16,
+    path: path17,
     headers,
     body: body$,
     userAgent: client._options.user_agent,
@@ -78142,7 +80059,11 @@ async function $do$9(client, id, api_version, options) {
       charEncoding: "percent"
     })
   };
-  const path16 = pathToFunc("/{api_version}/voices/{voicesId}")(pathParams);
+  const pathResult = encodePath("/{api_version}/voices/{voicesId}", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -78172,7 +80093,7 @@ async function $do$9(client, id, api_version, options) {
     security: requestSecurity,
     method: "DELETE",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path16,
+    path: path17,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -78216,7 +80137,11 @@ async function $do$8(client, id, api_version, options) {
       charEncoding: "percent"
     })
   };
-  const path16 = pathToFunc("/{api_version}/voices/{voicesId}")(pathParams);
+  const pathResult = encodePath("/{api_version}/voices/{voicesId}", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -78246,7 +80171,7 @@ async function $do$8(client, id, api_version, options) {
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path16,
+    path: path17,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -78296,7 +80221,11 @@ async function $do$7(client, api_version, accent, contexts, gender, language_cod
   const pathParams = {
     api_version: encodeSimple("api_version", (_a2 = payload === null || payload === void 0 ? void 0 : payload.api_version) !== null && _a2 !== void 0 ? _a2 : client._options.api_version, { explode: false, charEncoding: "percent" })
   };
-  const path16 = pathToFunc("/{api_version}/voices")(pathParams);
+  const pathResult = encodePath("/{api_version}/voices", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
   const query2 = encodeFormQuery({
     "accent": payload === null || payload === void 0 ? void 0 : payload.accent,
     "context": payload === null || payload === void 0 ? void 0 : payload.contexts,
@@ -78339,7 +80268,7 @@ async function $do$7(client, api_version, accent, contexts, gender, language_cod
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path16,
+    path: path17,
     headers,
     query: query2,
     body,
@@ -78391,8 +80320,8 @@ var Voices = class extends ClientSDK {
   }
   /**
    * Gets a custom stored voice (`store = true`) by resource name.
-   * Prebuilt catalog voices (`VOICE_TYPE_PREBUILT`) cannot be retrieved via
-   * `GetVoice`; use `ListVoices` instead.
+   * Prebuilt catalog voices (`VOICE_TYPE_PREBUILT`) can't be retrieved this
+   * way; list voices instead.
    */
   get(id, params, options) {
     return unwrapAsAPIPromise(voicesGet(this, id, params === null || params === void 0 ? void 0 : params.api_version, options));
@@ -78412,7 +80341,11 @@ async function $do$6(client, body, api_version, options) {
   const pathParams = {
     api_version: encodeSimple("api_version", (_a2 = payload.api_version) !== null && _a2 !== void 0 ? _a2 : client._options.api_version, { explode: false, charEncoding: "percent" })
   };
-  const path16 = pathToFunc("/{api_version}/webhooks")(pathParams);
+  const pathResult = encodePath("/{api_version}/webhooks", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
     Accept: "application/json"
@@ -78443,7 +80376,7 @@ async function $do$6(client, body, api_version, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path16,
+    path: path17,
     headers,
     body: body$,
     userAgent: client._options.user_agent,
@@ -78487,7 +80420,11 @@ async function $do$5(client, id, api_version, options) {
       charEncoding: "percent"
     })
   };
-  const path16 = pathToFunc("/{api_version}/webhooks/{id}")(pathParams);
+  const pathResult = encodePath("/{api_version}/webhooks/{id}", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -78517,7 +80454,7 @@ async function $do$5(client, id, api_version, options) {
     security: requestSecurity,
     method: "DELETE",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path16,
+    path: path17,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -78561,7 +80498,11 @@ async function $do$4(client, id, api_version, options) {
       charEncoding: "percent"
     })
   };
-  const path16 = pathToFunc("/{api_version}/webhooks/{id}")(pathParams);
+  const pathResult = encodePath("/{api_version}/webhooks/{id}", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -78591,7 +80532,7 @@ async function $do$4(client, id, api_version, options) {
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path16,
+    path: path17,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -78632,7 +80573,11 @@ async function $do$3(client, api_version, page_size, page_token, options) {
   const pathParams = {
     api_version: encodeSimple("api_version", (_a2 = payload === null || payload === void 0 ? void 0 : payload.api_version) !== null && _a2 !== void 0 ? _a2 : client._options.api_version, { explode: false, charEncoding: "percent" })
   };
-  const path16 = pathToFunc("/{api_version}/webhooks")(pathParams);
+  const pathResult = encodePath("/{api_version}/webhooks", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
   const query2 = encodeFormQuery({
     "page_size": payload === null || payload === void 0 ? void 0 : payload.page_size,
     "page_token": payload === null || payload === void 0 ? void 0 : payload.page_token
@@ -78666,7 +80611,7 @@ async function $do$3(client, api_version, page_size, page_token, options) {
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path16,
+    path: path17,
     headers,
     query: query2,
     body,
@@ -78712,7 +80657,11 @@ async function $do$2(client, id, api_version, body, options) {
       charEncoding: "percent"
     })
   };
-  const path16 = pathToFunc("/{api_version}/webhooks/{id}:ping")(pathParams);
+  const pathResult = encodePath("/{api_version}/webhooks/{id}:ping", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
     Accept: "application/json"
@@ -78743,7 +80692,7 @@ async function $do$2(client, id, api_version, body, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path16,
+    path: path17,
     headers,
     body: body$,
     userAgent: client._options.user_agent,
@@ -78788,7 +80737,11 @@ async function $do$1(client, id, body, api_version, options) {
       charEncoding: "percent"
     })
   };
-  const path16 = pathToFunc("/{api_version}/webhooks/{id}:rotateSigningSecret")(pathParams);
+  const pathResult = encodePath("/{api_version}/webhooks/{id}:rotateSigningSecret", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
     Accept: "application/json"
@@ -78819,7 +80772,7 @@ async function $do$1(client, id, body, api_version, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path16,
+    path: path17,
     headers,
     body: body$,
     userAgent: client._options.user_agent,
@@ -78865,7 +80818,11 @@ async function $do(client, id, body, api_version, update_mask, options) {
       charEncoding: "percent"
     })
   };
-  const path16 = pathToFunc("/{api_version}/webhooks/{id}")(pathParams);
+  const pathResult = encodePath("/{api_version}/webhooks/{id}", pathParams);
+  if (!pathResult.ok) {
+    return [pathResult, { status: "invalid" }];
+  }
+  const path17 = pathResult.value;
   const query2 = encodeFormQuery({
     "update_mask": payload.update_mask
   });
@@ -78899,7 +80856,7 @@ async function $do(client, id, body, api_version, update_mask, options) {
     security: requestSecurity,
     method: "PATCH",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path16,
+    path: path17,
     headers,
     query: query2,
     body: body$,
@@ -79174,20 +81131,48 @@ var GeminiNextGenInteractions = class {
     return this.sdk;
   }
 };
+var GeminiNextGenAgentTemplates = class {
+  constructor(resolveClient) {
+    this.resolveClient = resolveClient;
+  }
+  async create(params = {}, options) {
+    const _a2 = params !== null && params !== void 0 ? params : {}, { api_version } = _a2, body = __rest(_a2, ["api_version"]);
+    return unwrapWithSdkHttpResponse(agentsTemplatesCreate(this.resolveClient(api_version), body, api_version, toGoogleGenAIRequestOptions(options)));
+  }
+  async list(params = {}, options) {
+    const { api_version, page_size, page_token } = params !== null && params !== void 0 ? params : {};
+    return unwrapWithSdkHttpResponse(agentsTemplatesList(this.resolveClient(api_version), api_version, page_size, page_token, toGoogleGenAIRequestOptions(options)));
+  }
+  async get(id, params = {}, options) {
+    return unwrapWithSdkHttpResponse(agentsTemplatesGet(this.resolveClient(params === null || params === void 0 ? void 0 : params.api_version), id, params === null || params === void 0 ? void 0 : params.api_version, toGoogleGenAIRequestOptions(options)));
+  }
+  async update(id, params = {}, options) {
+    const _a2 = params !== null && params !== void 0 ? params : {}, { api_version, update_mask } = _a2, body = __rest(_a2, ["api_version", "update_mask"]);
+    return unwrapWithSdkHttpResponse(agentsTemplatesUpdate(this.resolveClient(api_version), id, body, api_version, update_mask, toGoogleGenAIRequestOptions(options)));
+  }
+  async delete(id, params = {}, options) {
+    return unwrapWithSdkHttpResponse(agentsTemplatesDelete(this.resolveClient(params === null || params === void 0 ? void 0 : params.api_version), id, params === null || params === void 0 ? void 0 : params.api_version, toGoogleGenAIRequestOptions(options)));
+  }
+};
 var GeminiNextGenAgents = class {
   constructor(parentClient) {
     this.parentClient = parentClient;
+    this.templates = new GeminiNextGenAgentTemplates((apiVersion) => this.getClient(apiVersion));
   }
   async create(params = {}, options) {
     const _a2 = params !== null && params !== void 0 ? params : {}, { api_version } = _a2, body = __rest(_a2, ["api_version"]);
     return unwrapWithSdkHttpResponse(agentsCreate(this.getClient(api_version), body, api_version, toGoogleGenAIRequestOptions(options)));
   }
   async list(params = {}, options) {
-    const { api_version, page_size, page_token, parent } = params !== null && params !== void 0 ? params : {};
-    return unwrapWithSdkHttpResponse(agentsList(this.getClient(api_version), api_version, page_size, page_token, parent, toGoogleGenAIRequestOptions(options)));
+    const { api_version, page_size, page_token, template } = params !== null && params !== void 0 ? params : {};
+    return unwrapWithSdkHttpResponse(agentsList(this.getClient(api_version), api_version, page_size, page_token, template, toGoogleGenAIRequestOptions(options)));
   }
   async get(id, params = {}, options) {
     return unwrapWithSdkHttpResponse(agentsGet(this.getClient(params === null || params === void 0 ? void 0 : params.api_version), id, params === null || params === void 0 ? void 0 : params.api_version, toGoogleGenAIRequestOptions(options)));
+  }
+  async update(id, params = {}, options) {
+    const _a2 = params !== null && params !== void 0 ? params : {}, { api_version, update_mask } = _a2, body = __rest(_a2, ["api_version", "update_mask"]);
+    return unwrapWithSdkHttpResponse(agentsUpdate(this.getClient(api_version), id, body, api_version, update_mask, toGoogleGenAIRequestOptions(options)));
   }
   async delete(id, params = {}, options) {
     return unwrapWithSdkHttpResponse(agentsDelete(this.getClient(params === null || params === void 0 ? void 0 : params.api_version), id, params === null || params === void 0 ? void 0 : params.api_version, toGoogleGenAIRequestOptions(options)));
@@ -79613,8 +81598,8 @@ var GeminiNextGenEnvironmentFiles = class {
       try {
         const req = globalThis.require;
         if (req) {
-          const fs18 = req("fs");
-          buffer = fs18.readFileSync(params.file);
+          const fs19 = req("fs");
+          buffer = fs19.readFileSync(params.file);
         }
       } catch (_j) {
       }
@@ -79622,8 +81607,8 @@ var GeminiNextGenEnvironmentFiles = class {
         try {
           const mod = (_b = (_a2 = globalThis.process.mainModule) === null || _a2 === void 0 ? void 0 : _a2.require) !== null && _b !== void 0 ? _b : globalThis.require;
           if (mod) {
-            const fs18 = mod("fs");
-            buffer = fs18.readFileSync(params.file);
+            const fs19 = mod("fs");
+            buffer = fs19.readFileSync(params.file);
           }
         } catch (_k) {
         }
@@ -79897,84 +81882,6 @@ function functionCallToMldev$2(fromObject) {
   }
   if (getValueByPath(fromObject, ["willContinue"]) !== void 0) {
     throw new Error("willContinue parameter is only supported in Gemini Enterprise Agent Platform mode, not in Gemini Developer API mode.");
-  }
-  return toObject;
-}
-function functionResponsePartToVertex$2(fromObject) {
-  const toObject = {};
-  const fromFileData = getValueByPath(fromObject, ["fileData"]);
-  if (fromFileData != null) {
-    setValueByPath(toObject, ["fileData"], fromFileData);
-  }
-  const fromInlineData = getValueByPath(fromObject, ["inlineData"]);
-  if (fromInlineData != null) {
-    setValueByPath(toObject, ["inlineData"], fromInlineData);
-  }
-  if (getValueByPath(fromObject, ["mediaProcessing"]) !== void 0) {
-    throw new Error("mediaProcessing parameter is only supported in Gemini Developer API mode, not in Gemini Enterprise Agent Platform mode.");
-  }
-  const fromMediaResolution = getValueByPath(fromObject, [
-    "mediaResolution"
-  ]);
-  if (fromMediaResolution != null) {
-    setValueByPath(toObject, ["mediaResolution"], fromMediaResolution);
-  }
-  const fromVideoMetadata = getValueByPath(fromObject, [
-    "videoMetadata"
-  ]);
-  if (fromVideoMetadata != null) {
-    setValueByPath(toObject, ["videoMetadata"], fromVideoMetadata);
-  }
-  const fromDocumentMetadata = getValueByPath(fromObject, [
-    "documentMetadata"
-  ]);
-  if (fromDocumentMetadata != null) {
-    setValueByPath(toObject, ["documentMetadata"], fromDocumentMetadata);
-  }
-  const fromSpreadsheetMetadata = getValueByPath(fromObject, [
-    "spreadsheetMetadata"
-  ]);
-  if (fromSpreadsheetMetadata != null) {
-    setValueByPath(toObject, ["spreadsheetMetadata"], fromSpreadsheetMetadata);
-  }
-  const fromAudioMetadata = getValueByPath(fromObject, [
-    "audioMetadata"
-  ]);
-  if (fromAudioMetadata != null) {
-    setValueByPath(toObject, ["audioMetadata"], fromAudioMetadata);
-  }
-  return toObject;
-}
-function functionResponseToVertex$2(fromObject) {
-  const toObject = {};
-  const fromId = getValueByPath(fromObject, ["id"]);
-  if (fromId != null) {
-    setValueByPath(toObject, ["id"], fromId);
-  }
-  const fromName = getValueByPath(fromObject, ["name"]);
-  if (fromName != null) {
-    setValueByPath(toObject, ["name"], fromName);
-  }
-  const fromParts = getValueByPath(fromObject, ["parts"]);
-  if (fromParts != null) {
-    let transformedList = fromParts;
-    if (Array.isArray(transformedList)) {
-      transformedList = transformedList.map((item) => {
-        return functionResponsePartToVertex$2(item);
-      });
-    }
-    setValueByPath(toObject, ["parts"], transformedList);
-  }
-  const fromResponse = getValueByPath(fromObject, ["response"]);
-  if (fromResponse != null) {
-    setValueByPath(toObject, ["response"], fromResponse);
-  }
-  const fromScheduling = getValueByPath(fromObject, ["scheduling"]);
-  if (fromScheduling != null) {
-    setValueByPath(toObject, ["scheduling"], fromScheduling);
-  }
-  if (getValueByPath(fromObject, ["willContinue"]) !== void 0) {
-    throw new Error("willContinue parameter is only supported in Gemini Developer API mode, not in Gemini Enterprise Agent Platform mode.");
   }
   return toObject;
 }
@@ -80831,11 +82738,13 @@ function partToVertex$2(fromObject) {
   if (fromMediaResolution != null) {
     setValueByPath(toObject, ["mediaResolution"], fromMediaResolution);
   }
-  if (getValueByPath(fromObject, ["toolCall"]) !== void 0) {
-    throw new Error("toolCall parameter is only supported in Gemini Developer API mode, not in Gemini Enterprise Agent Platform mode.");
+  const fromToolCall = getValueByPath(fromObject, ["toolCall"]);
+  if (fromToolCall != null) {
+    setValueByPath(toObject, ["toolCall"], toolCallToVertex$2(fromToolCall));
   }
-  if (getValueByPath(fromObject, ["toolResponse"]) !== void 0) {
-    throw new Error("toolResponse parameter is only supported in Gemini Developer API mode, not in Gemini Enterprise Agent Platform mode.");
+  const fromToolResponse = getValueByPath(fromObject, ["toolResponse"]);
+  if (fromToolResponse != null) {
+    setValueByPath(toObject, ["toolResponse"], toolResponseToVertex$2(fromToolResponse));
   }
   const fromAudioTranscription = getValueByPath(fromObject, [
     "audioTranscription"
@@ -80867,7 +82776,7 @@ function partToVertex$2(fromObject) {
     "functionResponse"
   ]);
   if (fromFunctionResponse != null) {
-    setValueByPath(toObject, ["functionResponse"], functionResponseToVertex$2(fromFunctionResponse));
+    setValueByPath(toObject, ["functionResponse"], fromFunctionResponse);
   }
   const fromInlineData = getValueByPath(fromObject, ["inlineData"]);
   if (fromInlineData != null) {
@@ -81001,6 +82910,44 @@ function speechConfigToVertex$1(fromObject) {
   ]);
   if (fromMultiSpeakerVoiceConfig != null) {
     setValueByPath(toObject, ["multiSpeakerVoiceConfig"], multiSpeakerVoiceConfigToVertex$1(fromMultiSpeakerVoiceConfig));
+  }
+  if (getValueByPath(fromObject, ["textNormalization"]) !== void 0) {
+    throw new Error("textNormalization parameter is only supported in Gemini Developer API mode, not in Gemini Enterprise Agent Platform mode.");
+  }
+  return toObject;
+}
+function toolCallToVertex$2(fromObject) {
+  const toObject = {};
+  const fromId = getValueByPath(fromObject, ["id"]);
+  if (fromId != null) {
+    setValueByPath(toObject, ["id"], fromId);
+  }
+  const fromToolType = getValueByPath(fromObject, ["toolType"]);
+  if (fromToolType != null) {
+    setValueByPath(toObject, ["toolType"], fromToolType);
+  }
+  const fromArgs = getValueByPath(fromObject, ["args"]);
+  if (fromArgs != null) {
+    setValueByPath(toObject, ["args"], fromArgs);
+  }
+  if (getValueByPath(fromObject, ["toolName"]) !== void 0) {
+    throw new Error("toolName parameter is only supported in Gemini Developer API mode, not in Gemini Enterprise Agent Platform mode.");
+  }
+  return toObject;
+}
+function toolResponseToVertex$2(fromObject) {
+  const toObject = {};
+  const fromId = getValueByPath(fromObject, ["id"]);
+  if (fromId != null) {
+    setValueByPath(toObject, ["id"], fromId);
+  }
+  const fromToolType = getValueByPath(fromObject, ["toolType"]);
+  if (fromToolType != null) {
+    setValueByPath(toObject, ["toolType"], fromToolType);
+  }
+  const fromResponse = getValueByPath(fromObject, ["response"]);
+  if (fromResponse != null) {
+    setValueByPath(toObject, ["response"], fromResponse);
   }
   return toObject;
 }
@@ -81312,6 +83259,12 @@ function candidateFromMldev(fromObject, rootObject) {
   ]);
   if (fromCitationMetadata != null) {
     setValueByPath(toObject, ["citationMetadata"], citationMetadataFromMldev(fromCitationMetadata));
+  }
+  const fromFinishMessage = getValueByPath(fromObject, [
+    "finishMessage"
+  ]);
+  if (fromFinishMessage != null) {
+    setValueByPath(toObject, ["finishMessage"], fromFinishMessage);
   }
   const fromTokenCount = getValueByPath(fromObject, ["tokenCount"]);
   if (fromTokenCount != null) {
@@ -82221,84 +84174,6 @@ function functionCallingConfigToMldev(fromObject, _rootObject) {
   }
   return toObject;
 }
-function functionResponsePartToVertex$1(fromObject, _rootObject) {
-  const toObject = {};
-  const fromFileData = getValueByPath(fromObject, ["fileData"]);
-  if (fromFileData != null) {
-    setValueByPath(toObject, ["fileData"], fromFileData);
-  }
-  const fromInlineData = getValueByPath(fromObject, ["inlineData"]);
-  if (fromInlineData != null) {
-    setValueByPath(toObject, ["inlineData"], fromInlineData);
-  }
-  if (getValueByPath(fromObject, ["mediaProcessing"]) !== void 0) {
-    throw new Error("mediaProcessing parameter is only supported in Gemini Developer API mode, not in Gemini Enterprise Agent Platform mode.");
-  }
-  const fromMediaResolution = getValueByPath(fromObject, [
-    "mediaResolution"
-  ]);
-  if (fromMediaResolution != null) {
-    setValueByPath(toObject, ["mediaResolution"], fromMediaResolution);
-  }
-  const fromVideoMetadata = getValueByPath(fromObject, [
-    "videoMetadata"
-  ]);
-  if (fromVideoMetadata != null) {
-    setValueByPath(toObject, ["videoMetadata"], fromVideoMetadata);
-  }
-  const fromDocumentMetadata = getValueByPath(fromObject, [
-    "documentMetadata"
-  ]);
-  if (fromDocumentMetadata != null) {
-    setValueByPath(toObject, ["documentMetadata"], fromDocumentMetadata);
-  }
-  const fromSpreadsheetMetadata = getValueByPath(fromObject, [
-    "spreadsheetMetadata"
-  ]);
-  if (fromSpreadsheetMetadata != null) {
-    setValueByPath(toObject, ["spreadsheetMetadata"], fromSpreadsheetMetadata);
-  }
-  const fromAudioMetadata = getValueByPath(fromObject, [
-    "audioMetadata"
-  ]);
-  if (fromAudioMetadata != null) {
-    setValueByPath(toObject, ["audioMetadata"], fromAudioMetadata);
-  }
-  return toObject;
-}
-function functionResponseToVertex$1(fromObject, rootObject) {
-  const toObject = {};
-  const fromId = getValueByPath(fromObject, ["id"]);
-  if (fromId != null) {
-    setValueByPath(toObject, ["id"], fromId);
-  }
-  const fromName = getValueByPath(fromObject, ["name"]);
-  if (fromName != null) {
-    setValueByPath(toObject, ["name"], fromName);
-  }
-  const fromParts = getValueByPath(fromObject, ["parts"]);
-  if (fromParts != null) {
-    let transformedList = fromParts;
-    if (Array.isArray(transformedList)) {
-      transformedList = transformedList.map((item) => {
-        return functionResponsePartToVertex$1(item);
-      });
-    }
-    setValueByPath(toObject, ["parts"], transformedList);
-  }
-  const fromResponse = getValueByPath(fromObject, ["response"]);
-  if (fromResponse != null) {
-    setValueByPath(toObject, ["response"], fromResponse);
-  }
-  const fromScheduling = getValueByPath(fromObject, ["scheduling"]);
-  if (fromScheduling != null) {
-    setValueByPath(toObject, ["scheduling"], fromScheduling);
-  }
-  if (getValueByPath(fromObject, ["willContinue"]) !== void 0) {
-    throw new Error("willContinue parameter is only supported in Gemini Developer API mode, not in Gemini Enterprise Agent Platform mode.");
-  }
-  return toObject;
-}
 function generateContentConfigToMldev(apiClient, fromObject, parentObject, rootObject) {
   const toObject = {};
   const fromServiceTier = getValueByPath(fromObject, ["serviceTier"]);
@@ -82608,7 +84483,7 @@ function generateContentConfigToVertex(apiClient, fromObject, parentObject, root
   }
   const fromToolConfig = getValueByPath(fromObject, ["toolConfig"]);
   if (parentObject !== void 0 && fromToolConfig != null) {
-    setValueByPath(parentObject, ["toolConfig"], toolConfigToVertex(fromToolConfig));
+    setValueByPath(parentObject, ["toolConfig"], fromToolConfig);
   }
   const fromLabels = getValueByPath(fromObject, ["labels"]);
   if (parentObject !== void 0 && fromLabels != null) {
@@ -83886,11 +85761,13 @@ function partToVertex$1(fromObject, rootObject) {
   if (fromMediaResolution != null) {
     setValueByPath(toObject, ["mediaResolution"], fromMediaResolution);
   }
-  if (getValueByPath(fromObject, ["toolCall"]) !== void 0) {
-    throw new Error("toolCall parameter is only supported in Gemini Developer API mode, not in Gemini Enterprise Agent Platform mode.");
+  const fromToolCall = getValueByPath(fromObject, ["toolCall"]);
+  if (fromToolCall != null) {
+    setValueByPath(toObject, ["toolCall"], toolCallToVertex$1(fromToolCall));
   }
-  if (getValueByPath(fromObject, ["toolResponse"]) !== void 0) {
-    throw new Error("toolResponse parameter is only supported in Gemini Developer API mode, not in Gemini Enterprise Agent Platform mode.");
+  const fromToolResponse = getValueByPath(fromObject, ["toolResponse"]);
+  if (fromToolResponse != null) {
+    setValueByPath(toObject, ["toolResponse"], toolResponseToVertex$1(fromToolResponse));
   }
   const fromAudioTranscription = getValueByPath(fromObject, [
     "audioTranscription"
@@ -83922,7 +85799,7 @@ function partToVertex$1(fromObject, rootObject) {
     "functionResponse"
   ]);
   if (fromFunctionResponse != null) {
-    setValueByPath(toObject, ["functionResponse"], functionResponseToVertex$1(fromFunctionResponse));
+    setValueByPath(toObject, ["functionResponse"], fromFunctionResponse);
   }
   const fromInlineData = getValueByPath(fromObject, ["inlineData"]);
   if (fromInlineData != null) {
@@ -84326,6 +86203,28 @@ function speechConfigToVertex(fromObject, rootObject) {
   if (fromMultiSpeakerVoiceConfig != null) {
     setValueByPath(toObject, ["multiSpeakerVoiceConfig"], multiSpeakerVoiceConfigToVertex(fromMultiSpeakerVoiceConfig));
   }
+  if (getValueByPath(fromObject, ["textNormalization"]) !== void 0) {
+    throw new Error("textNormalization parameter is only supported in Gemini Developer API mode, not in Gemini Enterprise Agent Platform mode.");
+  }
+  return toObject;
+}
+function toolCallToVertex$1(fromObject, _rootObject) {
+  const toObject = {};
+  const fromId = getValueByPath(fromObject, ["id"]);
+  if (fromId != null) {
+    setValueByPath(toObject, ["id"], fromId);
+  }
+  const fromToolType = getValueByPath(fromObject, ["toolType"]);
+  if (fromToolType != null) {
+    setValueByPath(toObject, ["toolType"], fromToolType);
+  }
+  const fromArgs = getValueByPath(fromObject, ["args"]);
+  if (fromArgs != null) {
+    setValueByPath(toObject, ["args"], fromArgs);
+  }
+  if (getValueByPath(fromObject, ["toolName"]) !== void 0) {
+    throw new Error("toolName parameter is only supported in Gemini Developer API mode, not in Gemini Enterprise Agent Platform mode.");
+  }
   return toObject;
 }
 function toolConfigToMldev(fromObject, rootObject) {
@@ -84348,22 +86247,19 @@ function toolConfigToMldev(fromObject, rootObject) {
   }
   return toObject;
 }
-function toolConfigToVertex(fromObject, _rootObject) {
+function toolResponseToVertex$1(fromObject, _rootObject) {
   const toObject = {};
-  const fromFunctionCallingConfig = getValueByPath(fromObject, [
-    "functionCallingConfig"
-  ]);
-  if (fromFunctionCallingConfig != null) {
-    setValueByPath(toObject, ["functionCallingConfig"], fromFunctionCallingConfig);
+  const fromId = getValueByPath(fromObject, ["id"]);
+  if (fromId != null) {
+    setValueByPath(toObject, ["id"], fromId);
   }
-  const fromRetrievalConfig = getValueByPath(fromObject, [
-    "retrievalConfig"
-  ]);
-  if (fromRetrievalConfig != null) {
-    setValueByPath(toObject, ["retrievalConfig"], fromRetrievalConfig);
+  const fromToolType = getValueByPath(fromObject, ["toolType"]);
+  if (fromToolType != null) {
+    setValueByPath(toObject, ["toolType"], fromToolType);
   }
-  if (getValueByPath(fromObject, ["includeServerSideToolInvocations"]) !== void 0) {
-    throw new Error("includeServerSideToolInvocations parameter is only supported in Gemini Developer API mode, not in Gemini Enterprise Agent Platform mode.");
+  const fromResponse = getValueByPath(fromObject, ["response"]);
+  if (fromResponse != null) {
+    setValueByPath(toObject, ["response"], fromResponse);
   }
   return toObject;
 }
@@ -85128,7 +87024,7 @@ var CONTENT_TYPE_HEADER = "Content-Type";
 var SERVER_TIMEOUT_HEADER = "X-Server-Timeout";
 var USER_AGENT_HEADER = "User-Agent";
 var GOOGLE_API_CLIENT_HEADER = "x-goog-api-client";
-var SDK_VERSION = "3.6.1";
+var SDK_VERSION = "3.7.0";
 var LIBRARY_LABEL = `google-genai-sdk/${SDK_VERSION}`;
 var VERTEX_AI_API_DEFAULT_VERSION = "v1beta1";
 var defaultGoogleAiApiVersionOverride;
@@ -85326,15 +87222,15 @@ var ApiClient = class {
       throw new Error("HTTP options are not correctly set.");
     }
   }
-  resolveApiVersionInPath(path16, apiVersion) {
+  resolveApiVersionInPath(path17, apiVersion) {
     const placeholder = "{api_version}";
     if (apiVersion !== "") {
-      return path16.replaceAll(placeholder, apiVersion);
+      return path17.replaceAll(placeholder, apiVersion);
     }
-    return path16.replaceAll(`${placeholder}/`, "").replaceAll(`/${placeholder}`, "").replaceAll(placeholder, "");
+    return path17.replaceAll(`${placeholder}/`, "").replaceAll(`/${placeholder}`, "").replaceAll(placeholder, "");
   }
-  constructUrl(path16, httpOptions, prependProjectLocation) {
-    if (path16.includes("{api_version}")) {
+  constructUrl(path17, httpOptions, prependProjectLocation) {
+    if (path17.includes("{api_version}")) {
       if (!httpOptions || httpOptions.baseUrl === void 0 || httpOptions.apiVersion === void 0) {
         throw new Error("HTTP options are not correctly set.");
       }
@@ -85343,7 +87239,7 @@ var ApiClient = class {
       if (prependProjectLocation) {
         urlElement2.push(this.getBaseResourcePath());
       }
-      const resolvedPath = this.resolveApiVersionInPath(path16, httpOptions.apiVersion);
+      const resolvedPath = this.resolveApiVersionInPath(path17, httpOptions.apiVersion);
       if (resolvedPath !== "") {
         urlElement2.push(resolvedPath);
       }
@@ -85353,8 +87249,8 @@ var ApiClient = class {
     if (prependProjectLocation) {
       urlElement.push(this.getBaseResourcePath());
     }
-    if (path16 !== "") {
-      urlElement.push(path16);
+    if (path17 !== "") {
+      urlElement.push(path17);
     }
     const url = new URL(`${urlElement.join("/")}`);
     return url;
@@ -85656,13 +87552,13 @@ var ApiClient = class {
     if (mimeType === void 0 || mimeType === "") {
       throw new Error("Can not determine mimeType. Please provide mimeType in the config.");
     }
-    const path16 = `upload/{api_version}/${fileSearchStoreName}:uploadToFileSearchStore`;
+    const path17 = `upload/{api_version}/${fileSearchStoreName}:uploadToFileSearchStore`;
     const fileName = this.getFileName(file);
     const body = {};
     if (config != null) {
       uploadToFileSearchStoreConfigToMldev(config, body);
     }
-    const uploadUrl = await this.fetchUploadUrl(path16, sizeBytes, mimeType, fileName, body, config === null || config === void 0 ? void 0 : config.httpOptions);
+    const uploadUrl = await this.fetchUploadUrl(path17, sizeBytes, mimeType, fileName, body, config === null || config === void 0 ? void 0 : config.httpOptions);
     return uploader.uploadToFileSearchStore(file, uploadUrl, this);
   }
   /**
@@ -85675,11 +87571,11 @@ var ApiClient = class {
     const downloader = this.clientOptions.downloader;
     await downloader.download(params, this);
   }
-  async fetchUploadUrl(path16, sizeBytes, mimeType, fileName, body, configHttpOptions) {
+  async fetchUploadUrl(path17, sizeBytes, mimeType, fileName, body, configHttpOptions) {
     var _a2;
     const httpOptions = Object.assign(Object.assign({}, configHttpOptions), { headers: Object.assign(Object.assign(Object.assign({}, configHttpOptions === null || configHttpOptions === void 0 ? void 0 : configHttpOptions.headers), { "Content-Type": "application/json", "X-Goog-Upload-Protocol": "resumable", "X-Goog-Upload-Command": "start", "X-Goog-Upload-Header-Content-Length": `${sizeBytes}`, "X-Goog-Upload-Header-Content-Type": `${mimeType}` }), fileName ? { "X-Goog-Upload-File-Name": fileName } : {}) });
     const httpResponse = await this.request({
-      path: path16,
+      path: path17,
       body: JSON.stringify(body),
       httpMethod: "POST",
       httpOptions
@@ -87472,16 +89368,16 @@ var Models = class _Models extends BaseModule {
   async generateContentInternal(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       const body = generateContentParametersToVertex(this.apiClient, params);
-      path16 = formatMap("{model}:generateContent", body["_url"]);
+      path17 = formatMap("{model}:generateContent", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -87504,12 +89400,12 @@ var Models = class _Models extends BaseModule {
       });
     } else {
       const body = generateContentParametersToMldev(this.apiClient, params);
-      path16 = formatMap("{model}:generateContent", body["_url"]);
+      path17 = formatMap("{model}:generateContent", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -87535,17 +89431,17 @@ var Models = class _Models extends BaseModule {
   async generateContentStreamInternal(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       const body = generateContentParametersToVertex(this.apiClient, params);
-      path16 = formatMap("{model}:streamGenerateContent?alt=sse", body["_url"]);
+      path17 = formatMap("{model}:streamGenerateContent?alt=sse", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       const apiClient = this.apiClient;
       response = apiClient.requestStream({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -87581,13 +89477,13 @@ var Models = class _Models extends BaseModule {
       });
     } else {
       const body = generateContentParametersToMldev(this.apiClient, params);
-      path16 = formatMap("{model}:streamGenerateContent?alt=sse", body["_url"]);
+      path17 = formatMap("{model}:streamGenerateContent?alt=sse", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       const apiClient = this.apiClient;
       response = apiClient.requestStream({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -87647,7 +89543,7 @@ var Models = class _Models extends BaseModule {
   async embedContentInternal(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       const body = embedContentParametersPrivateToVertex(this.apiClient, params, params);
@@ -87657,12 +89553,12 @@ var Models = class _Models extends BaseModule {
       } else if (params.embeddingApiType === EmbeddingApiType.EMBED_CONTENT) {
         endpointUrl = "{model}:embedContent";
       }
-      path16 = formatMap(endpointUrl, body["_url"]);
+      path17 = formatMap(endpointUrl, body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -87685,12 +89581,12 @@ var Models = class _Models extends BaseModule {
       });
     } else {
       const body = embedContentParametersPrivateToMldev(this.apiClient, params);
-      path16 = formatMap("{model}:batchEmbedContents", body["_url"]);
+      path17 = formatMap("{model}:batchEmbedContents", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -87719,16 +89615,16 @@ var Models = class _Models extends BaseModule {
   async generateImagesInternal(params) {
     var _a2, _b;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       const body = generateImagesParametersToVertex(this.apiClient, params);
-      path16 = formatMap("{model}:predict", body["_url"]);
+      path17 = formatMap("{model}:predict", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -87759,16 +89655,16 @@ var Models = class _Models extends BaseModule {
   async editImageInternal(params) {
     var _a2, _b;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       const body = editImageParametersInternalToVertex(this.apiClient, params);
-      path16 = formatMap("{model}:predict", body["_url"]);
+      path17 = formatMap("{model}:predict", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -87799,16 +89695,16 @@ var Models = class _Models extends BaseModule {
   async upscaleImageInternal(params) {
     var _a2, _b;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       const body = upscaleImageAPIParametersInternalToVertex(this.apiClient, params);
-      path16 = formatMap("{model}:predict", body["_url"]);
+      path17 = formatMap("{model}:predict", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -87860,16 +89756,16 @@ var Models = class _Models extends BaseModule {
   async recontextImage(params) {
     var _a2, _b;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       const body = recontextImageParametersToVertex(this.apiClient, params);
-      path16 = formatMap("{model}:predict", body["_url"]);
+      path17 = formatMap("{model}:predict", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -87911,16 +89807,16 @@ var Models = class _Models extends BaseModule {
   async segmentImage(params) {
     var _a2, _b;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       const body = segmentImageParametersToVertex(this.apiClient, params);
-      path16 = formatMap("{model}:predict", body["_url"]);
+      path17 = formatMap("{model}:predict", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -87950,16 +89846,16 @@ var Models = class _Models extends BaseModule {
   async get(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       const body = getModelParametersToVertex(this.apiClient, params);
-      path16 = formatMap("{name}", body["_url"]);
+      path17 = formatMap("{name}", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -87974,12 +89870,12 @@ var Models = class _Models extends BaseModule {
       });
     } else {
       const body = getModelParametersToMldev(this.apiClient, params);
-      path16 = formatMap("{name}", body["_url"]);
+      path17 = formatMap("{name}", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -87997,16 +89893,16 @@ var Models = class _Models extends BaseModule {
   async listInternal(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       const body = listModelsParametersToVertex(this.apiClient, params);
-      path16 = formatMap("{models_url}", body["_url"]);
+      path17 = formatMap("{models_url}", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -88029,12 +89925,12 @@ var Models = class _Models extends BaseModule {
       });
     } else {
       const body = listModelsParametersToMldev(this.apiClient, params);
-      path16 = formatMap("{models_url}", body["_url"]);
+      path17 = formatMap("{models_url}", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -88077,16 +89973,16 @@ var Models = class _Models extends BaseModule {
   async update(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       const body = updateModelParametersToVertex(this.apiClient, params);
-      path16 = formatMap("{model}", body["_url"]);
+      path17 = formatMap("{model}", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "PATCH",
@@ -88101,12 +89997,12 @@ var Models = class _Models extends BaseModule {
       });
     } else {
       const body = updateModelParametersToMldev(this.apiClient, params);
-      path16 = formatMap("{name}", body["_url"]);
+      path17 = formatMap("{name}", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "PATCH",
@@ -88135,16 +90031,16 @@ var Models = class _Models extends BaseModule {
   async delete(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       const body = deleteModelParametersToVertex(this.apiClient, params);
-      path16 = formatMap("{name}", body["_url"]);
+      path17 = formatMap("{name}", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "DELETE",
@@ -88167,12 +90063,12 @@ var Models = class _Models extends BaseModule {
       });
     } else {
       const body = deleteModelParametersToMldev(this.apiClient, params);
-      path16 = formatMap("{name}", body["_url"]);
+      path17 = formatMap("{name}", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "DELETE",
@@ -88214,16 +90110,16 @@ var Models = class _Models extends BaseModule {
   async countTokens(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       const body = countTokensParametersToVertex(this.apiClient, params);
-      path16 = formatMap("{model}:countTokens", body["_url"]);
+      path17 = formatMap("{model}:countTokens", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -88246,12 +90142,12 @@ var Models = class _Models extends BaseModule {
       });
     } else {
       const body = countTokensParametersToMldev(this.apiClient, params);
-      path16 = formatMap("{model}:countTokens", body["_url"]);
+      path17 = formatMap("{model}:countTokens", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -88295,16 +90191,16 @@ var Models = class _Models extends BaseModule {
   async computeTokens(params) {
     var _a2, _b;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       const body = computeTokensParametersToVertex(this.apiClient, params);
-      path16 = formatMap("{model}:computeTokens", body["_url"]);
+      path17 = formatMap("{model}:computeTokens", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -88335,16 +90231,16 @@ var Models = class _Models extends BaseModule {
   async generateVideosInternal(params) {
     var _a2, _b;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       const body = generateVideosParametersToVertex(this.apiClient, params);
-      path16 = formatMap("{model}:predictLongRunning", body["_url"]);
+      path17 = formatMap("{model}:predictLongRunning", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -88451,16 +90347,16 @@ var Operations = class extends BaseModule {
   async getVideosOperationInternal(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       const body = getOperationParametersToVertex(params);
-      path16 = formatMap("{operationName}", body["_url"]);
+      path17 = formatMap("{operationName}", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -88472,12 +90368,12 @@ var Operations = class extends BaseModule {
       return response;
     } else {
       const body = getOperationParametersToMldev(params);
-      path16 = formatMap("{operationName}", body["_url"]);
+      path17 = formatMap("{operationName}", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -88492,16 +90388,16 @@ var Operations = class extends BaseModule {
   async fetchPredictVideosOperationInternal(params) {
     var _a2, _b;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       const body = fetchPredictOperationParametersToVertex(params);
-      path16 = formatMap("{resourceName}:fetchPredictOperation", body["_url"]);
+      path17 = formatMap("{resourceName}:fetchPredictOperation", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -89182,20 +91078,20 @@ var Tokens = class extends BaseModule {
   async create(params) {
     var _a2, _b;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("The client.tokens.create method is only supported by the Gemini Developer API.");
     } else {
       const body = createAuthTokenParametersToMldev(this.apiClient, params);
-      path16 = formatMap("auth_tokens", body["_url"]);
+      path17 = formatMap("auth_tokens", body["_url"]);
       queryParams2 = body["_query"];
       delete body["config"];
       delete body["_url"];
       delete body["_query"];
       const transformedBody = convertBidiSetupToTokenSetup(body, params.config);
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(transformedBody),
         httpMethod: "POST",
@@ -89305,18 +91201,18 @@ var Documents = class extends BaseModule {
   async get(params) {
     var _a2, _b;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = getDocumentParametersToMldev(params);
-      path16 = formatMap("{name}", body["_url"]);
+      path17 = formatMap("{name}", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -89337,18 +91233,18 @@ var Documents = class extends BaseModule {
    */
   async delete(params) {
     var _a2, _b;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = deleteDocumentParametersToMldev(params);
-      path16 = formatMap("{name}", body["_url"]);
+      path17 = formatMap("{name}", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       await this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "DELETE",
@@ -89360,18 +91256,18 @@ var Documents = class extends BaseModule {
   async listInternal(params) {
     var _a2, _b;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = listDocumentsParametersToMldev(params);
-      path16 = formatMap("{parent}/documents", body["_url"]);
+      path17 = formatMap("{parent}/documents", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -89400,7 +91296,7 @@ var FileSearchStores = class extends BaseModule {
   }
   /**
    * Uploads a file asynchronously to a given File Search Store.
-   * This method is not available in Gemini Enterprise Agent Platform (previously known as Vertex AI).
+   * This method is not available in Gemini platform (previously known as Vertex AI).
    * Supported upload sources:
    * - Node.js: File path (string) or Blob object.
    * - Browser: Blob object (e.g., File).
@@ -89419,7 +91315,7 @@ var FileSearchStores = class extends BaseModule {
    *         @see {@link types.UploadToFileSearchStoreParameters#config} for the optional
    *         config in the parameters.
    * @return A promise that resolves to a long running operation.
-   * @throws An error if called on a Gemini Enterprise Agent Platform (previously known as Vertex AI) client.
+   * @throws An error if called on a Gemini platform (previously known as Vertex AI) client.
    * @throws An error if the `mimeType` is not provided and can not be inferred,
    * the `mimeType` can be provided in the `params.config` parameter.
    * @throws An error occurs if a suitable upload location cannot be established.
@@ -89488,18 +91384,18 @@ var FileSearchStores = class extends BaseModule {
   async create(params) {
     var _a2, _b;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = createFileSearchStoreParametersToMldev(this.apiClient, params);
-      path16 = formatMap("fileSearchStores", body["_url"]);
+      path17 = formatMap("fileSearchStores", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -89522,18 +91418,18 @@ var FileSearchStores = class extends BaseModule {
   async get(params) {
     var _a2, _b;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = getFileSearchStoreParametersToMldev(params);
-      path16 = formatMap("{name}", body["_url"]);
+      path17 = formatMap("{name}", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -89554,18 +91450,18 @@ var FileSearchStores = class extends BaseModule {
    */
   async delete(params) {
     var _a2, _b;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = deleteFileSearchStoreParametersToMldev(params);
-      path16 = formatMap("{name}", body["_url"]);
+      path17 = formatMap("{name}", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       await this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "DELETE",
@@ -89577,18 +91473,18 @@ var FileSearchStores = class extends BaseModule {
   async listInternal(params) {
     var _a2, _b;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = listFileSearchStoresParametersToMldev(params);
-      path16 = formatMap("fileSearchStores", body["_url"]);
+      path17 = formatMap("fileSearchStores", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -89608,18 +91504,18 @@ var FileSearchStores = class extends BaseModule {
   async uploadToFileSearchStoreInternal(params) {
     var _a2, _b;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = uploadToFileSearchStoreParametersToMldev(params);
-      path16 = formatMap("upload/{api_version}/{file_search_store_name}:uploadToFileSearchStore", body["_url"]);
+      path17 = formatMap("upload/{api_version}/{file_search_store_name}:uploadToFileSearchStore", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -89647,18 +91543,18 @@ var FileSearchStores = class extends BaseModule {
   async importFile(params) {
     var _a2, _b;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = importFileParametersToMldev(params);
-      path16 = formatMap("{file_search_store_name}:importFile", body["_url"]);
+      path17 = formatMap("{file_search_store_name}:importFile", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -90463,84 +92359,6 @@ function distillationSpecFromVertex(fromObject, rootObject) {
   }
   return toObject;
 }
-function functionResponsePartToVertex(fromObject, _rootObject) {
-  const toObject = {};
-  const fromFileData = getValueByPath(fromObject, ["fileData"]);
-  if (fromFileData != null) {
-    setValueByPath(toObject, ["fileData"], fromFileData);
-  }
-  const fromInlineData = getValueByPath(fromObject, ["inlineData"]);
-  if (fromInlineData != null) {
-    setValueByPath(toObject, ["inlineData"], fromInlineData);
-  }
-  if (getValueByPath(fromObject, ["mediaProcessing"]) !== void 0) {
-    throw new Error("mediaProcessing parameter is only supported in Gemini Developer API mode, not in Gemini Enterprise Agent Platform mode.");
-  }
-  const fromMediaResolution = getValueByPath(fromObject, [
-    "mediaResolution"
-  ]);
-  if (fromMediaResolution != null) {
-    setValueByPath(toObject, ["mediaResolution"], fromMediaResolution);
-  }
-  const fromVideoMetadata = getValueByPath(fromObject, [
-    "videoMetadata"
-  ]);
-  if (fromVideoMetadata != null) {
-    setValueByPath(toObject, ["videoMetadata"], fromVideoMetadata);
-  }
-  const fromDocumentMetadata = getValueByPath(fromObject, [
-    "documentMetadata"
-  ]);
-  if (fromDocumentMetadata != null) {
-    setValueByPath(toObject, ["documentMetadata"], fromDocumentMetadata);
-  }
-  const fromSpreadsheetMetadata = getValueByPath(fromObject, [
-    "spreadsheetMetadata"
-  ]);
-  if (fromSpreadsheetMetadata != null) {
-    setValueByPath(toObject, ["spreadsheetMetadata"], fromSpreadsheetMetadata);
-  }
-  const fromAudioMetadata = getValueByPath(fromObject, [
-    "audioMetadata"
-  ]);
-  if (fromAudioMetadata != null) {
-    setValueByPath(toObject, ["audioMetadata"], fromAudioMetadata);
-  }
-  return toObject;
-}
-function functionResponseToVertex(fromObject, rootObject) {
-  const toObject = {};
-  const fromId = getValueByPath(fromObject, ["id"]);
-  if (fromId != null) {
-    setValueByPath(toObject, ["id"], fromId);
-  }
-  const fromName = getValueByPath(fromObject, ["name"]);
-  if (fromName != null) {
-    setValueByPath(toObject, ["name"], fromName);
-  }
-  const fromParts = getValueByPath(fromObject, ["parts"]);
-  if (fromParts != null) {
-    let transformedList = fromParts;
-    if (Array.isArray(transformedList)) {
-      transformedList = transformedList.map((item) => {
-        return functionResponsePartToVertex(item);
-      });
-    }
-    setValueByPath(toObject, ["parts"], transformedList);
-  }
-  const fromResponse = getValueByPath(fromObject, ["response"]);
-  if (fromResponse != null) {
-    setValueByPath(toObject, ["response"], fromResponse);
-  }
-  const fromScheduling = getValueByPath(fromObject, ["scheduling"]);
-  if (fromScheduling != null) {
-    setValueByPath(toObject, ["scheduling"], fromScheduling);
-  }
-  if (getValueByPath(fromObject, ["willContinue"]) !== void 0) {
-    throw new Error("willContinue parameter is only supported in Gemini Developer API mode, not in Gemini Enterprise Agent Platform mode.");
-  }
-  return toObject;
-}
 function generationConfigFromVertex(fromObject, _rootObject) {
   const toObject = {};
   const fromModelSelectionConfig = getValueByPath(fromObject, [
@@ -90773,11 +92591,13 @@ function partToVertex(fromObject, rootObject) {
   if (fromMediaResolution != null) {
     setValueByPath(toObject, ["mediaResolution"], fromMediaResolution);
   }
-  if (getValueByPath(fromObject, ["toolCall"]) !== void 0) {
-    throw new Error("toolCall parameter is only supported in Gemini Developer API mode, not in Gemini Enterprise Agent Platform mode.");
+  const fromToolCall = getValueByPath(fromObject, ["toolCall"]);
+  if (fromToolCall != null) {
+    setValueByPath(toObject, ["toolCall"], toolCallToVertex(fromToolCall));
   }
-  if (getValueByPath(fromObject, ["toolResponse"]) !== void 0) {
-    throw new Error("toolResponse parameter is only supported in Gemini Developer API mode, not in Gemini Enterprise Agent Platform mode.");
+  const fromToolResponse = getValueByPath(fromObject, ["toolResponse"]);
+  if (fromToolResponse != null) {
+    setValueByPath(toObject, ["toolResponse"], toolResponseToVertex(fromToolResponse));
   }
   const fromAudioTranscription = getValueByPath(fromObject, [
     "audioTranscription"
@@ -90809,7 +92629,7 @@ function partToVertex(fromObject, rootObject) {
     "functionResponse"
   ]);
   if (fromFunctionResponse != null) {
-    setValueByPath(toObject, ["functionResponse"], functionResponseToVertex(fromFunctionResponse));
+    setValueByPath(toObject, ["functionResponse"], fromFunctionResponse);
   }
   const fromInlineData = getValueByPath(fromObject, ["inlineData"]);
   if (fromInlineData != null) {
@@ -90901,6 +92721,41 @@ function reinforcementTuningExampleToVertex(fromObject, rootObject) {
       });
     }
     setValueByPath(toObject, ["tools"], transformedList);
+  }
+  return toObject;
+}
+function toolCallToVertex(fromObject, _rootObject) {
+  const toObject = {};
+  const fromId = getValueByPath(fromObject, ["id"]);
+  if (fromId != null) {
+    setValueByPath(toObject, ["id"], fromId);
+  }
+  const fromToolType = getValueByPath(fromObject, ["toolType"]);
+  if (fromToolType != null) {
+    setValueByPath(toObject, ["toolType"], fromToolType);
+  }
+  const fromArgs = getValueByPath(fromObject, ["args"]);
+  if (fromArgs != null) {
+    setValueByPath(toObject, ["args"], fromArgs);
+  }
+  if (getValueByPath(fromObject, ["toolName"]) !== void 0) {
+    throw new Error("toolName parameter is only supported in Gemini Developer API mode, not in Gemini Enterprise Agent Platform mode.");
+  }
+  return toObject;
+}
+function toolResponseToVertex(fromObject, _rootObject) {
+  const toObject = {};
+  const fromId = getValueByPath(fromObject, ["id"]);
+  if (fromId != null) {
+    setValueByPath(toObject, ["id"], fromId);
+  }
+  const fromToolType = getValueByPath(fromObject, ["toolType"]);
+  if (fromToolType != null) {
+    setValueByPath(toObject, ["toolType"], fromToolType);
+  }
+  const fromResponse = getValueByPath(fromObject, ["response"]);
+  if (fromResponse != null) {
+    setValueByPath(toObject, ["response"], fromResponse);
   }
   return toObject;
 }
@@ -91320,6 +93175,12 @@ function tuningJobFromVertex(fromObject, rootObject) {
   if (fromGcsMetricsUri != null) {
     setValueByPath(toObject, ["gcsMetricsUri"], fromGcsMetricsUri);
   }
+  const fromOmniLoraTuningSpec = getValueByPath(fromObject, [
+    "omniLoraTuningSpec"
+  ]);
+  if (fromOmniLoraTuningSpec != null) {
+    setValueByPath(toObject, ["omniLoraTuningSpec"], fromOmniLoraTuningSpec);
+  }
   return toObject;
 }
 function tuningOperationFromMldev(fromObject, _rootObject) {
@@ -91465,16 +93326,16 @@ var Tunings = class extends BaseModule {
   async getInternal(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       const body = getTuningJobParametersToVertex(params);
-      path16 = formatMap("{name}", body["_url"]);
+      path17 = formatMap("{name}", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -91495,12 +93356,12 @@ var Tunings = class extends BaseModule {
       });
     } else {
       const body = getTuningJobParametersToMldev(params);
-      path16 = formatMap("{name}", body["_url"]);
+      path17 = formatMap("{name}", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -91524,16 +93385,16 @@ var Tunings = class extends BaseModule {
   async listInternal(params) {
     var _a2, _b;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       const body = listTuningJobsParametersToVertex(params);
-      path16 = formatMap("tuningJobs", body["_url"]);
+      path17 = formatMap("tuningJobs", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -91572,16 +93433,16 @@ var Tunings = class extends BaseModule {
   async cancel(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       const body = cancelTuningJobParametersToVertex(params);
-      path16 = formatMap("{name}:cancel", body["_url"]);
+      path17 = formatMap("{name}:cancel", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -91604,12 +93465,12 @@ var Tunings = class extends BaseModule {
       });
     } else {
       const body = cancelTuningJobParametersToMldev(params);
-      path16 = formatMap("{name}:cancel", body["_url"]);
+      path17 = formatMap("{name}:cancel", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -91635,16 +93496,16 @@ var Tunings = class extends BaseModule {
   async tuneInternal(params) {
     var _a2, _b;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       const body = createTuningJobParametersPrivateToVertex(params, params);
-      path16 = formatMap("tuningJobs", body["_url"]);
+      path17 = formatMap("tuningJobs", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -91670,18 +93531,18 @@ var Tunings = class extends BaseModule {
   async tuneMldevInternal(params) {
     var _a2, _b;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = createTuningJobParametersPrivateToMldev(params);
-      path16 = formatMap("tunedModels", body["_url"]);
+      path17 = formatMap("tunedModels", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -91705,16 +93566,16 @@ var Tunings = class extends BaseModule {
   async validateReward(params) {
     var _a2, _b;
     let response;
-    let path16 = "";
+    let path17 = "";
     let queryParams2 = {};
     if (this.apiClient.isVertexAI()) {
       const body = validateRewardParametersToVertex(params);
-      path16 = formatMap("{parent}/tuningJobs:validateReinforcementTuningReward", body["_url"]);
+      path17 = formatMap("{parent}/tuningJobs:validateReinforcementTuningReward", body["_url"]);
       queryParams2 = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path16,
+        path: path17,
         queryParams: queryParams2,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -91827,7 +93688,7 @@ var NodeUploader = class {
   async stat(file) {
     const fileStat = { size: 0, type: void 0 };
     if (typeof file === "string") {
-      const originalStat = await fs16.stat(file);
+      const originalStat = await fs17.stat(file);
       fileStat.size = originalStat.size;
       fileStat.type = this.inferMimeType(file);
       return fileStat;
@@ -91973,9 +93834,9 @@ var NodeUploader = class {
     let response = new HttpResponse(new Response());
     let uploadCommand = "upload";
     let fileHandle;
-    const fileName = path14.basename(file);
+    const fileName = path15.basename(file);
     try {
-      fileHandle = await fs16.open(file, "r");
+      fileHandle = await fs17.open(file, "r");
       if (!fileHandle) {
         throw new Error(`Failed to open file`);
       }
@@ -92667,6 +94528,7 @@ init_telemetry();
 init_storageService();
 init_uploadSecurity();
 init_email();
+init_errorMonitor();
 init_emailTemplateService();
 init_notificationService();
 init_supabaseRestFallback();
@@ -94571,9 +96433,10 @@ ${noteLine}` : noteLine;
       }
       const smtpCfg = await getEffectiveSmtpConfig();
       const memoryUsage = process.memoryUsage();
-      const [scanner, healthMatrix] = await Promise.all([
+      const [scanner, healthMatrix, errorMonitor] = await Promise.all([
         getMalwareScannerStatus(),
-        getFullHealthMatrix().catch(() => null)
+        getFullHealthMatrix().catch(() => null),
+        getErrorMonitorSummary().catch(() => null)
       ]);
       const storage = getStorageUtilizationStats();
       const telemetry = getTelemetrySnapshot();
@@ -94606,9 +96469,105 @@ ${noteLine}` : noteLine;
           storage,
           scanner,
           healthMatrix,
+          errorMonitor,
           timestamp: (/* @__PURE__ */ new Date()).toISOString()
         }
       });
+      return true;
+    }
+    if (pathname === "/api/admin/system/errors" && method === "GET") {
+      const auth = await verifyAdminAuth(req, res, "system.read");
+      if (!auth) return true;
+      const parsedQuery = parseUrl(req.url || "", true).query || {};
+      const severity = typeof parsedQuery.severity === "string" ? parsedQuery.severity : void 0;
+      const status = typeof parsedQuery.status === "string" ? parsedQuery.status : void 0;
+      const category = typeof parsedQuery.category === "string" ? parsedQuery.category : void 0;
+      const search = typeof parsedQuery.search === "string" ? parsedQuery.search : void 0;
+      const limit = typeof parsedQuery.limit === "string" ? parseInt(parsedQuery.limit, 10) : 100;
+      const [errors2, summary] = await Promise.all([
+        listSystemErrors({ severity, status, category, search, limit: Number.isFinite(limit) ? limit : 100 }),
+        getErrorMonitorSummary()
+      ]);
+      sendJson(res, 200, { success: true, errors: errors2, summary });
+      return true;
+    }
+    if (pathname === "/api/admin/system/errors/test" && method === "POST") {
+      const auth = await verifyAdminAuth(req, res, "system.manage");
+      if (!auth) return true;
+      const body = await parseJsonBody(req).catch(() => ({}));
+      const severity = body?.severity === "low" || body?.severity === "medium" || body?.severity === "high" || body?.severity === "critical" ? body.severity : "critical";
+      const created = await captureSystemError({
+        severity,
+        source: "backend",
+        category: "backend_api",
+        title: "Admin Alert Pipeline Verification Test",
+        message: `Manual system error verification triggered by ${auth.authUser.email} at ${(/* @__PURE__ */ new Date()).toISOString()}`,
+        errorCode: "ADMIN_MONITOR_TEST",
+        httpStatus: 500,
+        route: "/api/admin/system/errors/test",
+        method: "POST",
+        forceAlert: true,
+        metadata: { triggeredBy: auth.authUser.email, testRun: true }
+      });
+      await logSecurityEvent("ADMIN_SYSTEM_ERROR_TEST", {
+        userId: auth.authUser.id,
+        userEmail: auth.authUser.email,
+        actorRole: auth.role,
+        ipAddress: clientIp,
+        details: { referenceId: created?.referenceId || null, severity }
+      }).catch(() => {
+      });
+      sendJson(res, 200, {
+        success: true,
+        errorRecord: created,
+        message: created ? `Test error ${created.referenceId} logged and alert dispatch evaluated.` : "Test error recorded."
+      });
+      return true;
+    }
+    const errorResolveMatch = pathname.match(/^\/api\/admin\/system\/errors\/([a-zA-Z0-9_-]+)\/resolve$/);
+    if (errorResolveMatch && method === "POST") {
+      const auth = await verifyAdminAuth(req, res, "system.manage");
+      if (!auth) return true;
+      const body = await parseJsonBody(req).catch(() => ({}));
+      const notes = typeof body?.notes === "string" ? body.notes.trim() : void 0;
+      const updated = await resolveSystemError({
+        id: errorResolveMatch[1],
+        adminEmail: auth.authUser.email,
+        notes
+      });
+      if (!updated) {
+        sendJson(res, 404, { success: false, message: "Error record not found." });
+        return true;
+      }
+      await logSecurityEvent("ADMIN_SYSTEM_ERROR_RESOLVED", {
+        userId: auth.authUser.id,
+        userEmail: auth.authUser.email,
+        actorRole: auth.role,
+        ipAddress: clientIp,
+        details: { errorId: updated.id, referenceId: updated.referenceId }
+      }).catch(() => {
+      });
+      sendJson(res, 200, { success: true, errorRecord: updated });
+      return true;
+    }
+    const errorReopenMatch = pathname.match(/^\/api\/admin\/system\/errors\/([a-zA-Z0-9_-]+)\/reopen$/);
+    if (errorReopenMatch && method === "POST") {
+      const auth = await verifyAdminAuth(req, res, "system.manage");
+      if (!auth) return true;
+      const updated = await reopenSystemError({ id: errorReopenMatch[1] });
+      if (!updated) {
+        sendJson(res, 404, { success: false, message: "Error record not found." });
+        return true;
+      }
+      await logSecurityEvent("ADMIN_SYSTEM_ERROR_REOPENED", {
+        userId: auth.authUser.id,
+        userEmail: auth.authUser.email,
+        actorRole: auth.role,
+        ipAddress: clientIp,
+        details: { errorId: updated.id, referenceId: updated.referenceId }
+      }).catch(() => {
+      });
+      sendJson(res, 200, { success: true, errorRecord: updated });
       return true;
     }
     if (pathname === "/api/admin/system/backups" && method === "GET") {
@@ -97488,6 +99447,18 @@ ${noteLine}` : noteLine;
       return true;
     }
     console.error(`[Admin API Error] ${method} ${pathname}:`, err);
+    void captureSystemError({
+      severity: "high",
+      source: "backend",
+      category: "backend_api",
+      title: "Admin API Exception",
+      message: err?.message || String(err || "Admin API error"),
+      route: pathname,
+      method,
+      httpStatus: 500,
+      stack: err?.stack || null
+    }).catch(() => {
+    });
     sendJson(res, 500, {
       success: false,
       message: "An internal server error occurred while processing administrative operation."
@@ -97497,24 +99468,24 @@ ${noteLine}` : noteLine;
 }
 
 // server/aiFinanceApi.ts
-import crypto27 from "crypto";
-import fs17 from "fs";
-import path15 from "path";
+import crypto28 from "crypto";
+import fs18 from "fs";
+import path16 from "path";
 init_db();
 init_security();
 
 // server/privacyConsentApi.ts
-import crypto26 from "crypto";
+import crypto27 from "crypto";
 init_db();
 init_security();
 
 // server/supabaseRestUdhar.ts
-import crypto25 from "crypto";
+import crypto26 from "crypto";
 init_supabaseRestFallback();
 
 // server/userAccountExtensions.ts
 init_db();
-import crypto24 from "crypto";
+import crypto25 from "crypto";
 init_email();
 init_notificationService();
 init_siteControlCenter();
@@ -97562,7 +99533,7 @@ function sanitizeUpiText(raw, maxLen) {
 }
 
 // server/webauthn.ts
-import crypto22 from "crypto";
+import crypto23 from "crypto";
 var CHALLENGE_TTL_MS = 5 * 60 * 1e3;
 var challengeStore = /* @__PURE__ */ new Map();
 function pruneChallenges() {
@@ -97581,8 +99552,8 @@ function bufferToBase64Url(buf) {
 }
 function issueWebAuthnChallenge(params) {
   pruneChallenges();
-  const challengeId = crypto22.randomBytes(16).toString("hex");
-  const challenge = bufferToBase64Url(crypto22.randomBytes(32));
+  const challengeId = crypto23.randomBytes(16).toString("hex");
+  const challenge = bufferToBase64Url(crypto23.randomBytes(32));
   const expiresAt = Date.now() + CHALLENGE_TTL_MS;
   challengeStore.set(challengeId, {
     challenge,
@@ -97703,7 +99674,7 @@ function coseKeyMapToSpkiPem(coseMap) {
     if (!Buffer.isBuffer(x2) || !Buffer.isBuffer(y)) {
       throw new Error("Invalid COSE EC2 public key coordinates");
     }
-    const keyObj = crypto22.createPublicKey({
+    const keyObj = crypto23.createPublicKey({
       key: {
         kty: "EC",
         crv: "P-256",
@@ -97723,7 +99694,7 @@ function coseKeyMapToSpkiPem(coseMap) {
     if (!Buffer.isBuffer(n) || !Buffer.isBuffer(e2)) {
       throw new Error("Invalid COSE RSA public key components");
     }
-    const keyObj = crypto22.createPublicKey({
+    const keyObj = crypto23.createPublicKey({
       key: {
         kty: "RSA",
         n: bufferToBase64Url(n),
@@ -97760,8 +99731,8 @@ function extractCredentialFromAttestation(params) {
     throw new Error("Invalid authenticatorData in attestationObject.");
   }
   const rpIdHash = authData.subarray(0, 32);
-  const expectedRpIdHash = crypto22.createHash("sha256").update(params.expectedRpId).digest();
-  if (!crypto22.timingSafeEqual(rpIdHash, expectedRpIdHash)) {
+  const expectedRpIdHash = crypto23.createHash("sha256").update(params.expectedRpId).digest();
+  if (!crypto23.timingSafeEqual(rpIdHash, expectedRpIdHash)) {
     throw new Error("WebAuthn RP ID hash verification failed.");
   }
   const flags = authData[32];
@@ -97787,7 +99758,7 @@ function extractCredentialFromAttestation(params) {
   } catch (err) {
     if (params.publicKeySpkiBase64) {
       const der = base64UrlToBuffer(params.publicKeySpkiBase64);
-      const pubKey = crypto22.createPublicKey({ key: der, format: "der", type: "spki" });
+      const pubKey = crypto23.createPublicKey({ key: der, format: "der", type: "spki" });
       publicKeySpki = pubKey.export({ type: "spki", format: "pem" }).toString();
       algorithm = pubKey.asymmetricKeyType === "rsa" ? -257 : -7;
     } else {
@@ -97817,8 +99788,8 @@ function verifyPasskeyAssertion(params) {
       return { valid: false, newCounter: params.previousCounter, error: "Malformed authenticatorData." };
     }
     const rpIdHash = authDataBuf.subarray(0, 32);
-    const expectedRpIdHash = crypto22.createHash("sha256").update(params.expectedRpId).digest();
-    if (!crypto22.timingSafeEqual(rpIdHash, expectedRpIdHash)) {
+    const expectedRpIdHash = crypto23.createHash("sha256").update(params.expectedRpId).digest();
+    if (!crypto23.timingSafeEqual(rpIdHash, expectedRpIdHash)) {
       return { valid: false, newCounter: params.previousCounter, error: "Passkey RP ID mismatch." };
     }
     const flags = authDataBuf[32];
@@ -97833,11 +99804,11 @@ function verifyPasskeyAssertion(params) {
         error: "Passkey signCount replay check failed. Please re-register this passkey."
       };
     }
-    const clientDataHash = crypto22.createHash("sha256").update(clientDataBuf).digest();
+    const clientDataHash = crypto23.createHash("sha256").update(clientDataBuf).digest();
     const signedData = Buffer.concat([authDataBuf, clientDataHash]);
     const sigBuf = base64UrlToBuffer(params.signature);
-    const publicKey = crypto22.createPublicKey(params.publicKeySpki);
-    const ok = crypto22.verify("sha256", signedData, publicKey, sigBuf);
+    const publicKey = crypto23.createPublicKey(params.publicKeySpki);
+    const ok = crypto23.verify("sha256", signedData, publicKey, sigBuf);
     if (!ok) {
       return { valid: false, newCounter: params.previousCounter, error: "Passkey cryptographic signature invalid." };
     }
@@ -97878,7 +99849,7 @@ function resolveRpContext(reqHeaders) {
 }
 
 // server/firebaseVerify.ts
-import crypto23 from "crypto";
+import crypto24 from "crypto";
 var GOOGLE_CERTS_URL = "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com";
 var cachedCerts = null;
 var cachedCertsExpiresAt = 0;
@@ -97921,7 +99892,7 @@ function verifyFirebaseJwtWithKey(idToken, publicKeyOrCert, expectedProjectId, n
   }
   const signingInput = Buffer.from(`${headerB64}.${payloadB64}`, "utf8");
   const signature = base64UrlToBuffer2(sigB64);
-  const verified = crypto23.verify("RSA-SHA256", signingInput, publicKeyOrCert, signature);
+  const verified = crypto24.verify("RSA-SHA256", signingInput, publicKeyOrCert, signature);
   if (!verified) {
     throw new Error("Firebase ID token signature verification failed.");
   }
@@ -97991,7 +99962,7 @@ function getSbConfig() {
   const key = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_ANON_KEY || "sb_publishable_RHVRSE_Z4R1Qit3djpOfCA_L93zsRjg";
   return { url, key };
 }
-async function sbRest(path16, opts = {}) {
+async function sbRest(path17, opts = {}) {
   const { url, key } = getSbConfig();
   const headers = {
     apikey: key,
@@ -98001,7 +99972,7 @@ async function sbRest(path16, opts = {}) {
   if (opts.body !== void 0) headers["Content-Type"] = "application/json";
   if (opts.prefer) headers["Prefer"] = opts.prefer;
   try {
-    const res = await fetch(`${url}/rest/v1/${path16}`, {
+    const res = await fetch(`${url}/rest/v1/${path17}`, {
       method: opts.method || "GET",
       headers,
       body: opts.body !== void 0 ? JSON.stringify(opts.body) : void 0
@@ -98214,7 +100185,7 @@ async function upsertSavedUpiProfileForUser(userId, payload) {
     };
   }
   let savedRecord = {
-    id: crypto24.randomUUID(),
+    id: crypto25.randomUUID(),
     userId,
     upiId: payload.upiId,
     payeeName: payload.payeeName,
@@ -98225,7 +100196,7 @@ async function upsertSavedUpiProfileForUser(userId, payload) {
   await setUserPrivateMeta(userId, (prev) => {
     const existing = prev.__upi_profile;
     savedRecord = {
-      id: existing?.id || crypto24.randomUUID(),
+      id: existing?.id || crypto25.randomUUID(),
       userId,
       upiId: payload.upiId,
       payeeName: payload.payeeName,
@@ -98478,7 +100449,7 @@ async function saveIdentityForUser(userId, provider, providerUid, providerEmail,
     };
   }
   const record = {
-    id: crypto24.randomUUID(),
+    id: crypto25.randomUUID(),
     userId,
     provider,
     providerUid,
@@ -98674,7 +100645,7 @@ async function savePasskeyForUser(pk) {
   }
   const created = {
     ...pk,
-    id: crypto24.randomUUID(),
+    id: crypto25.randomUUID(),
     createdAt: nowIso,
     lastUsedAt: null
   };
@@ -99103,7 +101074,7 @@ async function handleUserAccountExtensions(req, res, pathname, method, clientIp,
       });
       return true;
     }
-    const placeholderPasswordHash = `OAUTH_NO_PASSWORD_${crypto24.randomBytes(24).toString("hex")}`;
+    const placeholderPasswordHash = `OAUTH_NO_PASSWORD_${crypto25.randomBytes(24).toString("hex")}`;
     const initialName = verified.name || verified.email.split("@")[0] || "User";
     const initialMeta = { __profile_completed: false };
     let createdUser = null;
@@ -99557,6 +101528,7 @@ async function handleUserAccountExtensions(req, res, pathname, method, clientIp,
 
 // server/supabaseRestUdhar.ts
 init_notificationService();
+init_email();
 
 // src/lib/sharedUdharEngine.ts
 function roundMoney(value) {
@@ -100638,7 +102610,7 @@ function getRestConfig() {
   const key = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_ANON_KEY || DEFAULT_SUPABASE_KEY3;
   return { url, key };
 }
-async function sbRest2(path16, options = {}) {
+async function sbRest2(path17, options = {}) {
   const { url, key } = getRestConfig();
   const headers = {
     apikey: key,
@@ -100651,7 +102623,7 @@ async function sbRest2(path16, options = {}) {
   if (options.prefer) {
     headers["Prefer"] = options.prefer;
   }
-  const response = await fetch(`${url}/rest/v1/${path16}`, {
+  const response = await fetch(`${url}/rest/v1/${path17}`, {
     method: options.method || "GET",
     headers,
     body: options.body !== void 0 ? JSON.stringify(options.body) : void 0
@@ -100671,12 +102643,12 @@ async function sbRest2(path16, options = {}) {
   }
   return { ok: true, status: response.status, data: parsed };
 }
-function enrichTransactionRow(row, userMap2, repayments, editHistory) {
+function enrichTransactionRow(row, userMap, repayments, editHistory) {
   const orig = parseFloat(row.original_amount) || 0;
   const cur = parseFloat(row.current_balance) || 0;
   const computedPaid = Math.max(0, roundMoney(orig - cur));
   const { note, meta } = unpackStructuredNote(row.notes);
-  const counterpart = row.counterpart_user_id ? userMap2.get(row.counterpart_user_id) : null;
+  const counterpart = row.counterpart_user_id ? userMap.get(row.counterpart_user_id) : null;
   const lifecycleStatus = normalizeUdharLifecycleStatus(row);
   return {
     ...row,
@@ -100700,7 +102672,7 @@ function enrichTransactionRow(row, userMap2, repayments, editHistory) {
     attachment_url: row.attachment_url || meta.attachment_url || null,
     repayments: repayments.filter((rep) => isActiveRepayment(rep)).map((rep) => {
       const { note: repNote, meta: repMeta } = unpackStructuredNote(rep.notes);
-      const recorder = rep.recorded_by_user_id ? userMap2.get(rep.recorded_by_user_id) : null;
+      const recorder = rep.recorded_by_user_id ? userMap.get(rep.recorded_by_user_id) : null;
       return {
         ...rep,
         recorded_by_name: recorder?.full_name || rep.recorded_by_name || null,
@@ -100711,7 +102683,7 @@ function enrichTransactionRow(row, userMap2, repayments, editHistory) {
       };
     }),
     edit_history: editHistory.map((h2) => {
-      const editor = h2.edited_by_user_id ? userMap2.get(h2.edited_by_user_id) : null;
+      const editor = h2.edited_by_user_id ? userMap.get(h2.edited_by_user_id) : null;
       return {
         ...h2,
         edited_by_name: editor?.full_name || h2.edited_by_name || null
@@ -101101,7 +103073,7 @@ async function searchUsersRest(authUser, rawQuery) {
     };
   }
   let activeUsers = (usersRes.data || []).filter((u) => isDiscoverableNormalUser(u));
-  if (classified.mode === "name_or_username") {
+  if (classified.mode === "name") {
     const { url, key } = getRestConfig();
     const serviceKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "";
     if (serviceKey && key === serviceKey) {
@@ -101461,9 +103433,9 @@ async function getConnectionRequestsRest(authUser) {
     }
   }
   const otherIds = rows.map((r2) => r2.user_a_id === authUser.id ? r2.user_b_id : r2.user_a_id).filter(Boolean);
-  const userMap2 = await fetchUsersByIds(otherIds);
-  const incoming2 = [];
-  const outgoing2 = [];
+  const userMap = await fetchUsersByIds(otherIds);
+  const incoming = [];
+  const outgoing = [];
   const seenIncomingUsers = /* @__PURE__ */ new Set();
   const seenOutgoingUsers = /* @__PURE__ */ new Set();
   const connectedMap = /* @__PURE__ */ new Map();
@@ -101472,8 +103444,8 @@ async function getConnectionRequestsRest(authUser) {
       if (r2.user_b_id === authUser.id) {
         if (seenIncomingUsers.has(r2.user_a_id)) continue;
         seenIncomingUsers.add(r2.user_a_id);
-        const u = userMap2.get(r2.user_a_id);
-        incoming2.push({
+        const u = userMap.get(r2.user_a_id);
+        incoming.push({
           id: r2.id,
           direction: "incoming",
           requesterUserId: r2.user_a_id,
@@ -101489,8 +103461,8 @@ async function getConnectionRequestsRest(authUser) {
       } else if (r2.user_a_id === authUser.id) {
         if (seenOutgoingUsers.has(r2.user_b_id)) continue;
         seenOutgoingUsers.add(r2.user_b_id);
-        const u = userMap2.get(r2.user_b_id);
-        outgoing2.push({
+        const u = userMap.get(r2.user_b_id);
+        outgoing.push({
           id: r2.id,
           direction: "outgoing",
           targetUserId: r2.user_b_id,
@@ -101507,7 +103479,7 @@ async function getConnectionRequestsRest(authUser) {
     } else if (r2.status === "connected") {
       const otherId = r2.user_a_id === authUser.id ? r2.user_b_id : r2.user_a_id;
       if (otherId && !connectedMap.has(otherId)) {
-        const u = userMap2.get(otherId);
+        const u = userMap.get(otherId);
         connectedMap.set(otherId, {
           id: r2.id,
           userId: otherId,
@@ -101526,8 +103498,8 @@ async function getConnectionRequestsRest(authUser) {
     status: 200,
     body: {
       success: true,
-      incoming: incoming2,
-      outgoing: outgoing2,
+      incoming,
+      outgoing,
       connected: Array.from(connectedMap.values())
     }
   };
@@ -101563,8 +103535,8 @@ async function acceptConnectionRequestRest(authUser, requestIdOrUserId) {
   }
   fallbackPendingRequests.delete(`${pendingRow.user_a_id}:${authUser.id}`);
   const requesterId = pendingRow.user_a_id;
-  const userMap2 = await fetchUsersByIds([requesterId]);
-  const requester = userMap2.get(requesterId);
+  const userMap = await fetchUsersByIds([requesterId]);
+  const requester = userMap.get(requesterId);
   if (!requester || requester.status !== "active") {
     return { status: 404, body: { success: false, message: "Requester account is no longer active." } };
   }
@@ -102185,7 +104157,7 @@ async function buildMergedDirectoryForUserRest(authUser, activeTxs = []) {
       ...Array.from(connectedPeerIds)
     ])
   );
-  const userMap2 = await fetchUsersByIds(allUserIds);
+  const userMap = await fetchUsersByIds(allUserIds);
   const deduped = [];
   const seenLinkedIds = /* @__PURE__ */ new Set();
   const seenUnlinkedNames = /* @__PURE__ */ new Set();
@@ -102203,7 +104175,7 @@ async function buildMergedDirectoryForUserRest(authUser, activeTxs = []) {
   }
   for (const peerId of connectedPeerIds) {
     if (seenLinkedIds.has(peerId)) continue;
-    const u = userMap2.get(peerId);
+    const u = userMap.get(peerId);
     if (!u || !isDiscoverableNormalUser(u)) continue;
     seenLinkedIds.add(peerId);
     deduped.push({
@@ -102221,7 +104193,7 @@ async function buildMergedDirectoryForUserRest(authUser, activeTxs = []) {
     });
   }
   deduped.sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
-  return { ok: true, contacts: deduped, userMap: userMap2 };
+  return { ok: true, contacts: deduped, userMap };
 }
 async function getContactsRest(authUser) {
   const txRes = await sbRest2(
@@ -102331,11 +104303,12 @@ async function saveContactRest(authUser, body) {
   const relationshipType = (body.relationship_type || body.relationshipType || "Friend").trim();
   const notes = (body.notes || "").trim();
   const photoUrl = (body.photo_url || body.photoUrl || "").trim() || null;
-  const requestedLinkedUserId = (body.linked_user_id || body.linkedUserId || "").trim() || null;
+  const isLocalOnly = Boolean(body.is_local_only ?? body.isLocalOnly ?? body.mode === "local");
+  const requestedLinkedUserId = isLocalOnly ? null : (body.linked_user_id || body.linkedUserId || "").trim() || null;
   if (!name2) {
     return { status: 400, body: { success: false, message: "Person's name is required." } };
   }
-  if (requestedLinkedUserId) {
+  if (!isLocalOnly && requestedLinkedUserId) {
     if (requestedLinkedUserId === authUser.id) {
       return { status: 400, body: { success: false, message: "You cannot add yourself as a contact." } };
     }
@@ -102384,7 +104357,7 @@ async function saveContactRest(authUser, body) {
       }
     };
   }
-  if (!requestedLinkedUserId && (email || phone.replace(/\D/g, "").length >= 10)) {
+  if (!isLocalOnly && !requestedLinkedUserId && (email || phone.replace(/\D/g, "").length >= 10)) {
     let matchedUser = null;
     if (email) {
       const emailRes = await sbRest2(
@@ -102625,8 +104598,8 @@ async function getMyQrRest(authUser) {
     pairingCode = existing.data[0].pairing_code;
     expiresAt = existing.data[0].expires_at || expiresAt;
   } else {
-    pairingToken = crypto25.randomBytes(32).toString("hex");
-    pairingCode = `MM-${crypto25.randomBytes(3).toString("hex").toUpperCase()}`;
+    pairingToken = crypto26.randomBytes(32).toString("hex");
+    pairingCode = `MM-${crypto26.randomBytes(3).toString("hex").toUpperCase()}`;
     const ins = await sbRest2("qr_pairing_tokens", {
       method: "POST",
       prefer: "return=representation",
@@ -102672,8 +104645,8 @@ async function regenerateQrRest(authUser) {
     method: "PATCH",
     body: { used: true }
   });
-  const pairingToken = crypto25.randomBytes(32).toString("hex");
-  const pairingCode = `MM-${crypto25.randomBytes(3).toString("hex").toUpperCase()}`;
+  const pairingToken = crypto26.randomBytes(32).toString("hex");
+  const pairingCode = `MM-${crypto26.randomBytes(3).toString("hex").toUpperCase()}`;
   const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1e3).toISOString();
   const ins = await sbRest2("qr_pairing_tokens", {
     method: "POST",
@@ -102993,7 +104966,7 @@ async function getUdharTransactionsRest(authUser) {
     ...repaymentsRows.map((r2) => r2.recorded_by_user_id),
     ...historyRows.map((h2) => h2.edited_by_user_id)
   ].filter(Boolean);
-  const userMap2 = await fetchUsersByIds(allUserIds);
+  const userMap = await fetchUsersByIds(allUserIds);
   const repByLink = /* @__PURE__ */ new Map();
   const repByTx = /* @__PURE__ */ new Map();
   for (const r2 of repaymentsRows) {
@@ -103014,7 +104987,7 @@ async function getUdharTransactionsRest(authUser) {
   const transactions = rawTxs.map((row) => {
     const reps = row.link_id && repByLink.get(row.link_id) || repByTx.get(row.id) || [];
     const hist = row.link_id && histByLink.get(row.link_id) || [];
-    return enrichTransactionRow(row, userMap2, reps, hist);
+    return enrichTransactionRow(row, userMap, reps, hist);
   });
   const contacts = contactsRes.ok && Array.isArray(contactsRes.data) ? contactsRes.data : [];
   const summary = calculatePeopleDashboardSummary(transactions, contacts);
@@ -103029,11 +105002,12 @@ async function getUdharTransactionsRest(authUser) {
   };
 }
 async function createUdharTransactionRest(authUser, body) {
+  const isLocalOnly = Boolean(body.is_local_only ?? body.isLocalOnly ?? body.mode === "local");
   let counterpartName = (body.counterpart_name || body.person_name || "").trim();
-  const counterpartUserId = (body.counterpart_user_id || body.counterpartUserId || "").trim() || null;
-  const qrToken = (body.qr_token || body.qrToken || body.pairingToken || "").trim();
-  const pairingCode = (body.pairing_code || body.pairingCode || "").replace(/\s+/g, "").trim().toUpperCase();
-  const qrDataRaw = (body.qrData || body.qr_data || "").trim();
+  const counterpartUserId = isLocalOnly ? null : (body.counterpart_user_id || body.counterpartUserId || "").trim() || null;
+  const qrToken = isLocalOnly ? "" : (body.qr_token || body.qrToken || body.pairingToken || "").trim();
+  const pairingCode = isLocalOnly ? "" : (body.pairing_code || body.pairingCode || "").replace(/\s+/g, "").trim().toUpperCase();
+  const qrDataRaw = isLocalOnly ? "" : (body.qrData || body.qr_data || "").trim();
   const direction = body.direction;
   const amount = roundMoney(parseFloat(body.amount));
   const txDate = body.transaction_date || body.date || (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
@@ -103075,7 +105049,7 @@ async function createUdharTransactionRest(authUser, body) {
   let registeredUser = null;
   let verifiedCreationMethod = "manual";
   let singleUseTokenRecordId = null;
-  if (qrToken || pairingCode || qrDataRaw) {
+  if (!isLocalOnly && (qrToken || pairingCode || qrDataRaw)) {
     const resolved = await resolveQrRest(authUser, {
       qrData: qrDataRaw || void 0,
       pairingToken: qrToken || void 0,
@@ -103128,7 +105102,7 @@ async function createUdharTransactionRest(authUser, body) {
   if (!counterpartName) {
     return { status: 400, body: { success: false, message: "Person's name is required." } };
   }
-  const linkId = crypto25.randomUUID();
+  const linkId = crypto26.randomUUID();
   const nowIso = (/* @__PURE__ */ new Date()).toISOString();
   if (registeredUser) {
     const isInstantQr = verifiedCreationMethod === "qr" || verifiedCreationMethod === "code";
@@ -103202,6 +105176,7 @@ async function createUdharTransactionRest(authUser, body) {
       });
     }
     const createdUserA = insertRes.data.find((r2) => r2.user_id === authUser.id) || insertRes.data[0];
+    const createdUserB = insertRes.data.find((r2) => r2.user_id === registeredUser.id) || insertRes.data[1] || createdUserA;
     await ensureConnectionAndReciprocalContactsRest(authUser, registeredUser, "Friend");
     if (isInstantQr) {
       const viaLabel = verifiedCreationMethod === "qr" ? "QR code" : "confirmation code";
@@ -103217,7 +105192,7 @@ async function createUdharTransactionRest(authUser, body) {
           metadata: {
             actionType: "udhar_qr_confirmed",
             linkId,
-            udharId: createdUserA.id,
+            udharId: createdUserB.id,
             senderName: authUser.full_name,
             amount,
             direction: counterpartDirection,
@@ -103256,7 +105231,7 @@ async function createUdharTransactionRest(authUser, body) {
         metadata: {
           actionType: "udhar_confirmation_request",
           linkId,
-          udharId: createdUserA.id,
+          udharId: createdUserB.id,
           requesterUserId: authUser.id,
           requesterName: authUser.full_name,
           requesterAvatar: authUser.avatar_url || null,
@@ -103264,11 +105239,28 @@ async function createUdharTransactionRest(authUser, body) {
           direction: counterpartDirection,
           description: description || plainNotes || null,
           transactionDate: txDate,
+          requestStatus: "pending",
           creationMethod: "manual"
         }
       });
     }
-    const userMap2 = /* @__PURE__ */ new Map([[registeredUser.id, registeredUser]]);
+    void sendUdharCreatedEmails({
+      transactionId: createdUserA.id,
+      linkId,
+      initiatorUserId: authUser.id,
+      initiatorName: authUser.full_name || "My Money User",
+      initiatorEmail: authUser.email,
+      counterpartUserId: registeredUser.id,
+      counterpartName: registeredUser.full_name,
+      counterpartEmail: registeredUser.email,
+      direction,
+      amount,
+      description: description || plainNotes || void 0,
+      transactionDate: txDate,
+      status: initialLifecycle
+    }).catch(() => {
+    });
+    const userMap = /* @__PURE__ */ new Map([[registeredUser.id, registeredUser]]);
     return {
       status: 201,
       body: {
@@ -103276,7 +105268,7 @@ async function createUdharTransactionRest(authUser, body) {
         requiresConfirmation: !isInstantQr,
         creationMethod: verifiedCreationMethod,
         message: isInstantQr ? `Udhaar added successfully.` : `Udhaar request sent to ${registeredUser.full_name}. Waiting for recipient confirmation.`,
-        transaction: enrichTransactionRow(createdUserA, userMap2, [], []),
+        transaction: enrichTransactionRow(createdUserA, userMap, [], []),
         isLinked: true
       }
     };
@@ -103329,6 +105321,34 @@ async function createUdharTransactionRest(authUser, body) {
       }
     }).catch(() => {
     });
+    void notifyUdharCreated({
+      initiatorUserId: authUser.id,
+      initiatorName: authUser.full_name || "Friend",
+      recipientUserId: null,
+      transactionId: insertRes.data[0].id,
+      contactName: counterpartName,
+      amount,
+      direction,
+      dueDate
+    }).catch(() => {
+    });
+    void sendUdharCreatedEmails({
+      transactionId: insertRes.data[0].id,
+      linkId,
+      initiatorUserId: authUser.id,
+      initiatorName: authUser.full_name || "My Money User",
+      initiatorEmail: authUser.email,
+      counterpartUserId: null,
+      counterpartName,
+      counterpartEmail: null,
+      isLocalOnly: true,
+      direction,
+      amount,
+      description: description || plainNotes || void 0,
+      transactionDate: txDate,
+      status: "confirmed"
+    }).catch(() => {
+    });
     return {
       status: 201,
       body: {
@@ -103356,7 +105376,7 @@ async function createUdharViaQrRest(authUser, body) {
 }
 async function confirmUdharTransactionRest(authUser, txId) {
   const txRes = await sbRest2(
-    `udhar_transactions?id=eq.${encodeURIComponent(txId)}&user_id=eq.${encodeURIComponent(authUser.id)}&limit=1`
+    `udhar_transactions?or=(id.eq.${encodeURIComponent(txId)},link_id.eq.${encodeURIComponent(txId)})&user_id=eq.${encodeURIComponent(authUser.id)}&limit=1`
   );
   if (!txRes.ok || !txRes.data || txRes.data.length === 0) {
     return { status: 404, body: { success: false, message: "Transaction not found." } };
@@ -103412,6 +105432,20 @@ async function confirmUdharTransactionRest(authUser, txId) {
         amount: parseFloat(tx.original_amount) || 0
       }
     });
+    void sendUdharAcceptedEmails({
+      transactionId: tx.id,
+      linkId: tx.link_id,
+      creatorUserId: tx.counterpart_user_id,
+      creatorName: tx.counterpart_name || void 0,
+      deciderUserId: authUser.id,
+      deciderName: authUser.full_name || "User",
+      deciderEmail: authUser.email,
+      amount: parseFloat(tx.original_amount) || 0,
+      directionForCreator: tx.direction === "gave" ? "took" : "gave",
+      description: meta.description || note || void 0,
+      transactionDate: tx.transaction_date
+    }).catch(() => {
+    });
   }
   return {
     status: 200,
@@ -103424,7 +105458,7 @@ async function confirmUdharTransactionRest(authUser, txId) {
 }
 async function rejectUdharTransactionRest(authUser, txId, reason) {
   const txRes = await sbRest2(
-    `udhar_transactions?id=eq.${encodeURIComponent(txId)}&user_id=eq.${encodeURIComponent(authUser.id)}&limit=1`
+    `udhar_transactions?or=(id.eq.${encodeURIComponent(txId)},link_id.eq.${encodeURIComponent(txId)})&user_id=eq.${encodeURIComponent(authUser.id)}&limit=1`
   );
   if (!txRes.ok || !txRes.data || txRes.data.length === 0) {
     return { status: 404, body: { success: false, message: "Transaction not found." } };
@@ -103500,6 +105534,21 @@ async function rejectUdharTransactionRest(authUser, txId, reason) {
         reason: cleanReason
       }
     });
+    void sendUdharRejectedEmails({
+      transactionId: tx.id,
+      linkId: tx.link_id,
+      creatorUserId: tx.counterpart_user_id,
+      creatorName: tx.counterpart_name || void 0,
+      deciderUserId: authUser.id,
+      deciderName: authUser.full_name || "User",
+      deciderEmail: authUser.email,
+      amount: parseFloat(tx.original_amount) || 0,
+      directionForCreator: tx.direction === "gave" ? "took" : "gave",
+      description: meta.description || note || void 0,
+      transactionDate: tx.transaction_date,
+      reason: cleanReason
+    }).catch(() => {
+    });
   }
   return {
     status: 200,
@@ -103512,7 +105561,7 @@ async function rejectUdharTransactionRest(authUser, txId, reason) {
 }
 async function cancelUdharRequestRest(authUser, txId, reason) {
   const txRes = await sbRest2(
-    `udhar_transactions?id=eq.${encodeURIComponent(txId)}&user_id=eq.${encodeURIComponent(authUser.id)}&limit=1`
+    `udhar_transactions?or=(id.eq.${encodeURIComponent(txId)},link_id.eq.${encodeURIComponent(txId)})&user_id=eq.${encodeURIComponent(authUser.id)}&limit=1`
   );
   if (!txRes.ok || !txRes.data || txRes.data.length === 0) {
     return { status: 404, body: { success: false, message: "Transaction not found." } };
@@ -103733,38 +105782,23 @@ async function repayUdharRest(authUser, txId, body) {
       });
     }
   }
-  for (const r2 of fallbackPendingRequests.values()) {
-    if (r2.user_b_id === authUser.id) {
-      const u = userMap.get(r2.user_a_id);
-      incoming.push({
-        id: r2.id,
-        direction: "incoming",
-        requesterUserId: r2.user_a_id,
-        displayName: u?.full_name || "My Money User",
-        avatarUrl: u?.avatar_url || null,
-        isVerified: Boolean(u?.is_verified ?? true),
-        status: "pending",
-        relationshipType: r2.relationship_type || "Friend",
-        requestedVia: r2.requested_via || "search",
-        connectionMethod: r2.connection_method || "SEARCH",
-        createdAt: r2.created_at
-      });
-    } else if (r2.user_a_id === authUser.id) {
-      const u = userMap.get(r2.user_b_id);
-      outgoing.push({
-        id: r2.id,
-        direction: "outgoing",
-        targetUserId: r2.user_b_id,
-        displayName: u?.full_name || "My Money User",
-        avatarUrl: u?.avatar_url || null,
-        isVerified: Boolean(u?.is_verified ?? true),
-        status: "pending",
-        relationshipType: r2.relationship_type || "Friend",
-        requestedVia: r2.requested_via || "search",
-        connectionMethod: r2.connection_method || "SEARCH",
-        createdAt: r2.created_at
-      });
-    }
+  if (calc.repaymentStatus === "confirmed" && calc.isSettled) {
+    const createdRep = insertRep.data[0];
+    void sendUdharSettledEmails({
+      transactionId: createdRep?.id || tx.id,
+      linkId: tx.link_id,
+      initiatorUserId: authUser.id,
+      initiatorName: authUser.full_name || "My Money User",
+      initiatorEmail: authUser.email,
+      counterpartUserId: tx.counterpart_user_id || null,
+      counterpartName: tx.counterpart_name,
+      isLocalOnly: !tx.counterpart_user_id,
+      amountSettled: repayAmount,
+      settlementDate: repayDate,
+      updatedBalance: calc.nextRemainingAmount ?? 0,
+      direction: tx.direction
+    }).catch(() => {
+    });
   }
   return {
     status: 200,
@@ -103833,6 +105867,23 @@ async function confirmRepaymentRest(authUser, repaymentId) {
       message: `${authUser.full_name} confirmed receiving \u20B9${parseFloat(rep.amount).toLocaleString("en-IN")}. Remaining balance: \u20B9${(isSettled ? 0 : newBalance).toLocaleString("en-IN")}.`,
       type: "repayment_confirmed",
       relatedEntityId: tx.link_id
+    });
+  }
+  if (isSettled) {
+    void sendUdharSettledEmails({
+      transactionId: repaymentId || tx.id,
+      linkId: tx.link_id,
+      initiatorUserId: authUser.id,
+      initiatorName: authUser.full_name || "My Money User",
+      initiatorEmail: authUser.email,
+      counterpartUserId: tx.counterpart_user_id || null,
+      counterpartName: tx.counterpart_name,
+      isLocalOnly: !tx.counterpart_user_id,
+      amountSettled: parseFloat(rep.amount) || 0,
+      settlementDate: rep.repayment_date || nowIso.split("T")[0],
+      updatedBalance: 0,
+      direction: tx.direction
+    }).catch(() => {
     });
   }
   return {
@@ -103995,6 +106046,23 @@ async function editUdharRest(authUser, txId, body) {
       relatedEntityId: tx.link_id
     });
   }
+  void sendUdharUpdatedEmails({
+    transactionId: tx.id,
+    linkId: tx.link_id,
+    updateRevision: `${tx.id}:${nowIso}`,
+    initiatorUserId: authUser.id,
+    initiatorName: authUser.full_name || "My Money User",
+    initiatorEmail: authUser.email,
+    counterpartUserId: tx.counterpart_user_id || null,
+    counterpartName: tx.counterpart_name,
+    isLocalOnly: !tx.counterpart_user_id,
+    amount: validation.nextOriginalAmount,
+    direction: tx.direction,
+    description: nextPlainNote || void 0,
+    transactionDate: nextDate,
+    status: lifecycle === "pending_confirmation" ? "pending_confirmation" : validation.nextStatus
+  }).catch(() => {
+  });
   return {
     status: 200,
     body: {
@@ -104104,6 +106172,21 @@ async function settleUdharRest(authUser, txId, body) {
       relatedEntityId: tx.link_id
     });
   }
+  void sendUdharSettledEmails({
+    transactionId: tx.id,
+    linkId: tx.link_id,
+    initiatorUserId: authUser.id,
+    initiatorName: authUser.full_name || "My Money User",
+    initiatorEmail: authUser.email,
+    counterpartUserId: tx.counterpart_user_id || null,
+    counterpartName: tx.counterpart_name,
+    isLocalOnly: !tx.counterpart_user_id,
+    amountSettled: currentBal,
+    settlementDate: settleDate,
+    updatedBalance: 0,
+    direction: tx.direction
+  }).catch(() => {
+  });
   return {
     status: 200,
     body: {
@@ -104399,8 +106482,8 @@ async function getUdharHistoryRest(authUser, txId) {
     ...reps.map((r2) => r2.recorded_by_user_id),
     ...hist.map((h2) => h2.edited_by_user_id)
   ].filter(Boolean);
-  const userMap2 = await fetchUsersByIds(userIds);
-  const enriched = enrichTransactionRow(tx, userMap2, reps, hist);
+  const userMap = await fetchUsersByIds(userIds);
+  const enriched = enrichTransactionRow(tx, userMap, reps, hist);
   return {
     status: 200,
     body: {
@@ -105048,7 +107131,7 @@ async function handlePrivacyConsentApi(req, res, pathname, method, meta) {
     const policyVersion = String(body.policyVersion || PRIVACY_POLICY_VERSION).trim().slice(0, 80);
     const source = sanitizeSource(body.source);
     const language = typeof body.language === "string" ? body.language.trim() : "en";
-    const batchId = sanitizeIdempotencyKey(body.idempotencyKey) || `batch_${Date.now()}_${crypto26.randomBytes(4).toString("hex")}`;
+    const batchId = sanitizeIdempotencyKey(body.idempotencyKey) || `batch_${Date.now()}_${crypto27.randomBytes(4).toString("hex")}`;
     const auditMetadata = sanitizeAuditMetadata(
       { ...body.auditMetadata || {}, batch_id: batchId },
       language
@@ -105177,7 +107260,7 @@ async function handlePrivacyConsentApi(req, res, pathname, method, meta) {
     const policyVersion = String(body.policyVersion || PRIVACY_POLICY_VERSION).trim().slice(0, 80);
     const source = sanitizeSource(body.source || "settings_manage_consent");
     const language = typeof body.language === "string" ? body.language.trim() : "en";
-    const batchId = sanitizeIdempotencyKey(body.idempotencyKey) || `withdraw_all_${Date.now()}_${crypto26.randomBytes(4).toString("hex")}`;
+    const batchId = sanitizeIdempotencyKey(body.idempotencyKey) || `withdraw_all_${Date.now()}_${crypto27.randomBytes(4).toString("hex")}`;
     const auditMetadata = sanitizeAuditMetadata(
       { ...body.auditMetadata || {}, via_withdraw_all: true, batch_id: batchId },
       language
@@ -105300,11 +107383,11 @@ function defaultUserStore() {
     receiptRecords: []
   };
 }
-var DATA_DIR = path15.resolve(process.cwd(), ".data", "ai-finance");
+var DATA_DIR = path16.resolve(process.cwd(), ".data", "ai-finance");
 function safeUserFilePath(userId) {
-  const hash2 = crypto27.createHash("sha256").update(String(userId)).digest("hex").slice(0, 32);
-  const resolved = path15.resolve(DATA_DIR, `u_${hash2}.json`);
-  if (!resolved.startsWith(DATA_DIR + path15.sep)) {
+  const hash2 = crypto28.createHash("sha256").update(String(userId)).digest("hex").slice(0, 32);
+  const resolved = path16.resolve(DATA_DIR, `u_${hash2}.json`);
+  if (!resolved.startsWith(DATA_DIR + path16.sep)) {
     throw new Error("PATH_CONFINEMENT_VIOLATION");
   }
   return resolved;
@@ -105312,8 +107395,8 @@ function safeUserFilePath(userId) {
 function readUserStore(userId) {
   try {
     const filePath = safeUserFilePath(userId);
-    if (!fs17.existsSync(filePath)) return defaultUserStore();
-    const raw = fs17.readFileSync(filePath, "utf8");
+    if (!fs18.existsSync(filePath)) return defaultUserStore();
+    const raw = fs18.readFileSync(filePath, "utf8");
     const parsed = JSON.parse(raw);
     return {
       ...defaultUserStore(),
@@ -105341,11 +107424,11 @@ function readUserStore(userId) {
 }
 function writeUserStore(userId, store) {
   try {
-    if (!fs17.existsSync(DATA_DIR)) {
-      fs17.mkdirSync(DATA_DIR, { recursive: true });
+    if (!fs18.existsSync(DATA_DIR)) {
+      fs18.mkdirSync(DATA_DIR, { recursive: true });
     }
     const filePath = safeUserFilePath(userId);
-    fs17.writeFileSync(filePath, JSON.stringify(store, null, 2), "utf8");
+    fs18.writeFileSync(filePath, JSON.stringify(store, null, 2), "utf8");
   } catch (err) {
     console.warn("[AI Finance Store] Persistence warning:", err?.message);
   }
@@ -105445,7 +107528,7 @@ async function handleAiFinanceRequest(req, res, pathname, method) {
       const title = String(body.title || "New Financial Chat").trim().slice(0, 120) || "New Financial Chat";
       const now = (/* @__PURE__ */ new Date()).toISOString();
       const conv = {
-        id: `conv_${Date.now()}_${crypto27.randomBytes(4).toString("hex")}`,
+        id: `conv_${Date.now()}_${crypto28.randomBytes(4).toString("hex")}`,
         user_id: userId,
         title,
         created_at: now,
@@ -105653,7 +107736,7 @@ async function handleAiFinanceRequest(req, res, pathname, method) {
       const now = (/* @__PURE__ */ new Date()).toISOString();
       if (!conv) {
         conv = {
-          id: convId || `conv_${Date.now()}_${crypto27.randomBytes(4).toString("hex")}`,
+          id: convId || `conv_${Date.now()}_${crypto28.randomBytes(4).toString("hex")}`,
           user_id: userId,
           title: question.slice(0, 64),
           created_at: now,
@@ -105911,7 +107994,7 @@ async function handleAiFinanceRequest(req, res, pathname, method) {
         return true;
       }
       const cleanBase64 = scanRes.cleanBytes.toString("base64");
-      const fileHash = scanRes.sha256 || crypto27.createHash("sha256").update(cleanBase64).digest("hex");
+      const fileHash = scanRes.sha256 || crypto28.createHash("sha256").update(cleanBase64).digest("hex");
       try {
         const extraction = await extractReceiptWithOcr({ base64Image: cleanBase64, mimeType: scanRes.mimeType });
         const store = readUserStore(userId);
@@ -105957,7 +108040,7 @@ async function handleAiFinanceRequest(req, res, pathname, method) {
       const body = await parseJsonBody4(req);
       const store = readUserStore(userId);
       const record = {
-        id: `rcpt_${Date.now()}_${crypto27.randomBytes(3).toString("hex")}`,
+        id: `rcpt_${Date.now()}_${crypto28.randomBytes(3).toString("hex")}`,
         user_id: userId,
         transaction_id: body.transaction_id || null,
         file_hash: String(body.file_hash || ""),
@@ -106005,7 +108088,7 @@ async function handleAiFinanceRequest(req, res, pathname, method) {
       const store = readUserStore(userId);
       const now = (/* @__PURE__ */ new Date()).toISOString();
       const asset = {
-        id: body.id || `asset_${Date.now()}_${crypto27.randomBytes(3).toString("hex")}`,
+        id: body.id || `asset_${Date.now()}_${crypto28.randomBytes(3).toString("hex")}`,
         name: name2,
         category: body.category || "other",
         current_value: Math.round(currentValue * 100) / 100,
@@ -106061,7 +108144,7 @@ async function handleAiFinanceRequest(req, res, pathname, method) {
       const store = readUserStore(userId);
       const now = (/* @__PURE__ */ new Date()).toISOString();
       const liability = {
-        id: body.id || `liab_${Date.now()}_${crypto27.randomBytes(3).toString("hex")}`,
+        id: body.id || `liab_${Date.now()}_${crypto28.randomBytes(3).toString("hex")}`,
         name: name2,
         category: body.category || "other",
         current_balance: Math.round(currentBalance * 100) / 100,
@@ -106282,7 +108365,7 @@ async function handleAiFinanceRequest(req, res, pathname, method) {
 
 // server/upiDetectionApi.ts
 init_db();
-import crypto28 from "crypto";
+import crypto29 from "crypto";
 init_security();
 
 // src/lib/upiDetectionEngine.ts
@@ -106778,60 +108861,60 @@ function parseUpiNotification(input, enabledApps) {
   const parser = PARSER_REGISTRY[appConfig.parserKey] || GenericUpiNotificationParser;
   return parser.parse(input, appConfig);
 }
-function deduplicateDetectedTransaction(incoming2, existingList) {
-  const incomingTime = new Date(incoming2.notificationTimestamp).getTime();
-  const incomingMerchant = (incoming2.merchantName || "").trim().toLowerCase();
+function deduplicateDetectedTransaction(incoming, existingList) {
+  const incomingTime = new Date(incoming.notificationTimestamp).getTime();
+  const incomingMerchant = (incoming.merchantName || "").trim().toLowerCase();
   for (const existing of existingList) {
-    if (incoming2.upiTransactionId && existing.upiTransactionId) {
-      if (incoming2.upiTransactionId.toLowerCase() === existing.upiTransactionId.toLowerCase()) {
+    if (incoming.upiTransactionId && existing.upiTransactionId) {
+      if (incoming.upiTransactionId.toLowerCase() === existing.upiTransactionId.toLowerCase()) {
         return {
           isDuplicate: true,
           matchReason: "upi_transaction_id",
           matchedRecord: existing,
-          mergedRecord: mergeDetectedMetadata(existing, incoming2)
+          mergedRecord: mergeDetectedMetadata(existing, incoming)
         };
       }
       continue;
     }
-    if (incoming2.utrNumber && existing.utrNumber) {
-      if (incoming2.utrNumber.toLowerCase() === existing.utrNumber.toLowerCase()) {
+    if (incoming.utrNumber && existing.utrNumber) {
+      if (incoming.utrNumber.toLowerCase() === existing.utrNumber.toLowerCase()) {
         return {
           isDuplicate: true,
           matchReason: "utr_number",
           matchedRecord: existing,
-          mergedRecord: mergeDetectedMetadata(existing, incoming2)
+          mergedRecord: mergeDetectedMetadata(existing, incoming)
         };
       }
       continue;
     }
-    if (incoming2.rrn && existing.rrn) {
-      if (incoming2.rrn.toLowerCase() === existing.rrn.toLowerCase()) {
+    if (incoming.rrn && existing.rrn) {
+      if (incoming.rrn.toLowerCase() === existing.rrn.toLowerCase()) {
         return {
           isDuplicate: true,
           matchReason: "rrn",
           matchedRecord: existing,
-          mergedRecord: mergeDetectedMetadata(existing, incoming2)
+          mergedRecord: mergeDetectedMetadata(existing, incoming)
         };
       }
       continue;
     }
     const existingTime = new Date(existing.notificationTimestamp).getTime();
     const diffMs = Math.abs(incomingTime - existingTime);
-    if (incoming2.rawDataHash === existing.rawDataHash && diffMs <= 12e4) {
+    if (incoming.rawDataHash === existing.rawDataHash && diffMs <= 12e4) {
       return {
         isDuplicate: true,
         matchReason: "exact_notification_hash",
         matchedRecord: existing,
-        mergedRecord: mergeDetectedMetadata(existing, incoming2)
+        mergedRecord: mergeDetectedMetadata(existing, incoming)
       };
     }
-    const hasConflictingRef = incoming2.upiTransactionId && existing.upiTransactionId && incoming2.upiTransactionId !== existing.upiTransactionId || incoming2.utrNumber && existing.utrNumber && incoming2.utrNumber !== existing.utrNumber || incoming2.rrn && existing.rrn && incoming2.rrn !== existing.rrn;
-    if (!hasConflictingRef && diffMs <= 15e3 && incoming2.sourcePackage === existing.sourcePackage && incoming2.amountPaise === existing.amountPaise && incomingMerchant === (existing.merchantName || "").trim().toLowerCase()) {
+    const hasConflictingRef = incoming.upiTransactionId && existing.upiTransactionId && incoming.upiTransactionId !== existing.upiTransactionId || incoming.utrNumber && existing.utrNumber && incoming.utrNumber !== existing.utrNumber || incoming.rrn && existing.rrn && incoming.rrn !== existing.rrn;
+    if (!hasConflictingRef && diffMs <= 15e3 && incoming.sourcePackage === existing.sourcePackage && incoming.amountPaise === existing.amountPaise && incomingMerchant === (existing.merchantName || "").trim().toLowerCase()) {
       return {
         isDuplicate: true,
         matchReason: "short_window_fingerprint",
         matchedRecord: existing,
-        mergedRecord: mergeDetectedMetadata(existing, incoming2)
+        mergedRecord: mergeDetectedMetadata(existing, incoming)
       };
     }
   }
@@ -106839,19 +108922,19 @@ function deduplicateDetectedTransaction(incoming2, existingList) {
     isDuplicate: false,
     matchReason: null,
     matchedRecord: null,
-    mergedRecord: incoming2
+    mergedRecord: incoming
   };
 }
-function mergeDetectedMetadata(existing, incoming2) {
+function mergeDetectedMetadata(existing, incoming) {
   return {
     ...existing,
-    merchantName: existing.merchantName || incoming2.merchantName,
-    upiId: existing.upiId || incoming2.upiId,
-    upiTransactionId: existing.upiTransactionId || incoming2.upiTransactionId,
-    utrNumber: existing.utrNumber || incoming2.utrNumber,
-    rrn: existing.rrn || incoming2.rrn,
-    detectionConfidence: Math.max(existing.detectionConfidence, incoming2.detectionConfidence),
-    verificationStatus: existing.verificationStatus === "verified" || incoming2.verificationStatus === "verified" ? "verified" : existing.verificationStatus,
+    merchantName: existing.merchantName || incoming.merchantName,
+    upiId: existing.upiId || incoming.upiId,
+    upiTransactionId: existing.upiTransactionId || incoming.upiTransactionId,
+    utrNumber: existing.utrNumber || incoming.utrNumber,
+    rrn: existing.rrn || incoming.rrn,
+    detectionConfidence: Math.max(existing.detectionConfidence, incoming.detectionConfidence),
+    verificationStatus: existing.verificationStatus === "verified" || incoming.verificationStatus === "verified" ? "verified" : existing.verificationStatus,
     updatedAt: (/* @__PURE__ */ new Date()).toISOString()
   };
 }
@@ -107041,7 +109124,7 @@ async function listUserDetected(userId) {
 async function appendDetectionEvent(userId, event) {
   const fullEvent = {
     ...event,
-    id: `upi_evt_${crypto28.randomBytes(6).toString("hex")}`,
+    id: `upi_evt_${crypto29.randomBytes(6).toString("hex")}`,
     createdAt: (/* @__PURE__ */ new Date()).toISOString()
   };
   if (!isDatabaseAvailable()) {
@@ -107523,7 +109606,7 @@ init_db();
 init_supabaseRestFallback();
 init_firebaseDb();
 init_dbFailover();
-import crypto29 from "crypto";
+import crypto30 from "crypto";
 function normalizeTxRow(row) {
   return {
     id: String(row.id),
@@ -107666,7 +109749,7 @@ async function upsertUserTransactionViaProvider(params) {
     };
   }
   const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-  const txId = params.tx.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(params.tx.id) ? params.tx.id : crypto29.randomUUID();
+  const txId = params.tx.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(params.tx.id) ? params.tx.id : crypto30.randomUUID();
   const syncVersion = Date.now();
   const idempotencyKey = params.idempotencyKey || `tx_upsert_${txId}_${syncVersion}`;
   const record = normalizeTxRow({
@@ -107937,6 +110020,7 @@ async function mutateUserTransactionDeleteStateViaProvider(params) {
 init_dbFailover();
 init_healthMonitor();
 ensurePeriodicHealthMonitorStarted();
+installGlobalProcessErrorHandlers();
 async function syncSupabaseAuthPassword(email, newPassword) {
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || "";
   const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || "").replace(/\/+$/, "");
@@ -108242,7 +110326,7 @@ async function handleApiRequest(req, res) {
   if (!pathname.startsWith("/api/") && pathname !== "/robots.txt" && pathname !== "/sitemap.xml") {
     return false;
   }
-  if (pathname !== "/api/public/site-config/stream" && !res.__mmTelemetryHooked) {
+  if (pathname !== "/api/public/site-config/stream" && !res.__mmTelemetryHooked && typeof res.on === "function") {
     res.__mmTelemetryHooked = true;
     const reqStart = Date.now();
     res.on("finish", () => {
@@ -108326,6 +110410,32 @@ async function handleApiRequest(req, res) {
     });
     return true;
   }
+  if (pathname === "/api/system/client-error" && method === "POST") {
+    const rate = await checkRateLimitAsync(`client_error:${clientIp}`, 30, 6e4, "CLIENT_ERROR_REPORT");
+    if (!rate.allowed) {
+      sendJson6(res, 429, { success: false, captured: false, message: "Too many error reports." });
+      return true;
+    }
+    try {
+      const body = await parseJsonBody6(req, 64 * 1024).catch(() => ({}));
+      const authUser = await authenticateRequest(req).catch(() => null);
+      const outcome = await captureFrontendClientError({
+        ip: clientIp,
+        userId: authUser?.id || null,
+        userAgent,
+        payload: body && typeof body === "object" ? body : {}
+      });
+      sendJson6(res, 200, {
+        success: true,
+        captured: outcome.captured,
+        ignoredReason: outcome.ignoredReason || null,
+        referenceId: outcome.error?.referenceId || null
+      });
+    } catch {
+      sendJson6(res, 200, { success: true, captured: false });
+    }
+    return true;
+  }
   if (pathname === "/api/cron/health-check" && (method === "GET" || method === "POST")) {
     const cronSecret = (process.env.CRON_SECRET || "").trim();
     const authHeader = String(req.headers.authorization || "");
@@ -108333,7 +110443,7 @@ async function handleApiRequest(req, res) {
     let authorized = false;
     if (cronSecret && bearer2 && bearer2.length === cronSecret.length) {
       try {
-        authorized = crypto30.timingSafeEqual(Buffer.from(bearer2, "utf8"), Buffer.from(cronSecret, "utf8"));
+        authorized = crypto31.timingSafeEqual(Buffer.from(bearer2, "utf8"), Buffer.from(cronSecret, "utf8"));
       } catch {
         authorized = false;
       }
@@ -109072,7 +111182,7 @@ async function handleApiRequest(req, res) {
         const handled = await handleAdminApiRequest(req, res, pathname, method);
         if (handled) return true;
       }
-      const isMaintenanceExemptPath = pathname === "/api/health" || pathname === "/api/public/site-config" || pathname === "/api/public/site-config/stream" || pathname.startsWith("/api/branding/assets/") || pathname.startsWith("/api/pwa/") || pathname === "/api/robots.txt" || pathname === "/api/sitemap.xml" || pathname === "/robots.txt" || pathname === "/sitemap.xml" || pathname.startsWith("/api/admin/") || pathname === "/api/staff/auth/login" || pathname === "/api/auth/me" || pathname === "/api/auth/logout" || pathname === "/api/auth/logout-all-devices";
+      const isMaintenanceExemptPath = pathname === "/api/health" || pathname === "/api/system/client-error" || pathname === "/api/public/site-config" || pathname === "/api/public/site-config/stream" || pathname.startsWith("/api/branding/assets/") || pathname.startsWith("/api/pwa/") || pathname === "/api/robots.txt" || pathname === "/api/sitemap.xml" || pathname === "/robots.txt" || pathname === "/sitemap.xml" || pathname.startsWith("/api/admin/") || pathname === "/api/staff/auth/login" || pathname === "/api/auth/me" || pathname === "/api/auth/logout" || pathname === "/api/auth/logout-all-devices";
       if (!isMaintenanceExemptPath && await isMaintenanceModeEnabled()) {
         const maint = await getMaintenanceSettings();
         const reqUser = await authenticateRequest(req);
@@ -111226,7 +113336,7 @@ async function handleApiRequest(req, res) {
       if (pathname === "/api/account/deletion/process-expired" && method === "POST") {
         const cronSecret = process.env.CRON_SECRET || "";
         const providedCron = String(req.headers["x-cron-secret"] || "").trim();
-        const validCron = cronSecret.length >= 16 && providedCron.length === cronSecret.length && crypto30.timingSafeEqual(Buffer.from(providedCron), Buffer.from(cronSecret));
+        const validCron = cronSecret.length >= 16 && providedCron.length === cronSecret.length && crypto31.timingSafeEqual(Buffer.from(providedCron), Buffer.from(cronSecret));
         if (!validCron) {
           const authUser = await authenticateRequest(req);
           if (!authUser || authUser.role !== "admin" && authUser.role !== "superadmin") {
@@ -112035,7 +114145,8 @@ async function handleApiRequest(req, res) {
         const relationshipType = (body.relationship_type || body.relationshipType || "Friend").trim();
         const notes = (body.notes || "").trim();
         const photoUrl = (body.photo_url || body.photoUrl || "").trim() || null;
-        let linkedUserId = (body.linked_user_id || body.linkedUserId || "").trim() || null;
+        const isLocalOnly = Boolean(body.is_local_only ?? body.isLocalOnly ?? body.mode === "local");
+        let linkedUserId = isLocalOnly ? null : (body.linked_user_id || body.linkedUserId || "").trim() || null;
         if (!name2) {
           sendJson6(res, 400, { success: false, message: "Person's name is required." });
           return true;
@@ -112078,7 +114189,7 @@ async function handleApiRequest(req, res) {
           [authUser.id, linkedUserId, name2]
         ) : await query(
           `SELECT * FROM public.udhar_contacts
-             WHERE user_id = $1 AND LOWER(TRIM(name)) = LOWER(TRIM($2))
+             WHERE user_id = $1 AND linked_user_id IS NULL AND LOWER(TRIM(name)) = LOWER(TRIM($2))
              LIMIT 1`,
           [authUser.id, name2]
         );
@@ -112404,8 +114515,8 @@ async function handleApiRequest(req, res) {
               [authUser.id]
             );
           }
-          const incoming2 = [];
-          const outgoing2 = [];
+          const incoming = [];
+          const outgoing = [];
           const seenIncomingUsers = /* @__PURE__ */ new Set();
           const seenOutgoingUsers = /* @__PURE__ */ new Set();
           const connectedMap = /* @__PURE__ */ new Map();
@@ -112414,7 +114525,7 @@ async function handleApiRequest(req, res) {
               if (r2.user_b_id === authUser.id) {
                 if (seenIncomingUsers.has(r2.user_a_id)) continue;
                 seenIncomingUsers.add(r2.user_a_id);
-                incoming2.push({
+                incoming.push({
                   id: r2.id,
                   direction: "incoming",
                   requesterUserId: r2.user_a_id,
@@ -112430,7 +114541,7 @@ async function handleApiRequest(req, res) {
               } else if (r2.user_a_id === authUser.id) {
                 if (seenOutgoingUsers.has(r2.user_b_id)) continue;
                 seenOutgoingUsers.add(r2.user_b_id);
-                outgoing2.push({
+                outgoing.push({
                   id: r2.id,
                   direction: "outgoing",
                   targetUserId: r2.user_b_id,
@@ -112464,8 +114575,8 @@ async function handleApiRequest(req, res) {
           }
           sendJson6(res, 200, {
             success: true,
-            incoming: incoming2,
-            outgoing: outgoing2,
+            incoming,
+            outgoing,
             connected: Array.from(connectedMap.values())
           });
           return true;
@@ -112647,7 +114758,7 @@ async function handleApiRequest(req, res) {
           });
           return true;
         }
-        const tokenHash = crypto30.randomBytes(32).toString("hex");
+        const tokenHash = crypto31.randomBytes(32).toString("hex");
         const expiresAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1e3);
         const appBaseUrl = APP_CONFIG.appBaseUrl || "https://mymoney.nileshbarela.site";
         const inviteLink = `${appBaseUrl}/#register?invite=${tokenHash}&email=${encodeURIComponent(contact.email)}`;
@@ -112837,8 +114948,8 @@ async function handleApiRequest(req, res) {
             if (tokenRes.rows[0].expires_at) expiresAt = tokenRes.rows[0].expires_at;
           }
           if (!pairingToken) {
-            pairingToken = crypto30.randomBytes(32).toString("hex");
-            pairingCode = `MM-${crypto30.randomBytes(3).toString("hex").toUpperCase()}`;
+            pairingToken = crypto31.randomBytes(32).toString("hex");
+            pairingCode = `MM-${crypto31.randomBytes(3).toString("hex").toUpperCase()}`;
             await query(
               `INSERT INTO public.qr_pairing_tokens (user_id, pairing_token, pairing_code, is_single_use, expires_at)
              VALUES ($1, $2, $3, FALSE, $4)`,
@@ -113024,8 +115135,8 @@ async function handleApiRequest(req, res) {
         }
         try {
           await query("UPDATE public.qr_pairing_tokens SET used = TRUE WHERE user_id = $1", [authUser.id]);
-          const pairingToken = crypto30.randomBytes(32).toString("hex");
-          const pairingCode = `MM-${crypto30.randomBytes(3).toString("hex").toUpperCase()}`;
+          const pairingToken = crypto31.randomBytes(32).toString("hex");
+          const pairingCode = `MM-${crypto31.randomBytes(3).toString("hex").toUpperCase()}`;
           const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1e3);
           await query(
             `INSERT INTO public.qr_pairing_tokens (user_id, pairing_token, pairing_code, is_single_use, expires_at)
@@ -113417,11 +115528,12 @@ async function handleApiRequest(req, res) {
           sendJson6(res, restRes.status, restRes.body);
           return true;
         }
+        const isLocalOnly = !isExplicitQrEndpoint && Boolean(body.is_local_only ?? body.isLocalOnly ?? body.mode === "local");
         let counterpartName = (body.counterpart_name || body.person_name || "").trim();
-        const counterpartUserId = (body.counterpart_user_id || body.counterpartUserId || "").trim() || null;
-        let qrToken = (body.qr_token || body.qrToken || body.pairingToken || "").trim();
-        let pairingCode = (body.pairing_code || body.pairingCode || "").replace(/\s+/g, "").trim().toUpperCase();
-        const qrDataRaw = (body.qrData || body.qr_data || "").trim();
+        const counterpartUserId = isLocalOnly ? null : (body.counterpart_user_id || body.counterpartUserId || "").trim() || null;
+        let qrToken = isLocalOnly ? "" : (body.qr_token || body.qrToken || body.pairingToken || "").trim();
+        let pairingCode = isLocalOnly ? "" : (body.pairing_code || body.pairingCode || "").replace(/\s+/g, "").trim().toUpperCase();
+        const qrDataRaw = isLocalOnly ? "" : (body.qrData || body.qr_data || "").trim();
         const direction = body.direction;
         const amount = roundMoney(parseFloat(body.amount));
         const txDate = body.transaction_date || body.date || (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
@@ -113567,7 +115679,7 @@ async function handleApiRequest(req, res) {
           sendJson6(res, 400, { success: false, message: "Person's name is required." });
           return true;
         }
-        const linkId = crypto30.randomUUID();
+        const linkId = crypto31.randomUUID();
         const nowIso = (/* @__PURE__ */ new Date()).toISOString();
         const client = await pool.connect();
         try {
@@ -113595,11 +115707,12 @@ async function handleApiRequest(req, res) {
               [linkId, authUser.id, registeredUser.id, registeredUser.full_name, direction, amount, amount, txDate, dueDate, packedNotes, attachmentUrl, initialLifecycle, initialConfirmStatus, idempotencyKey]
             );
             const counterpartDirection = direction === "gave" ? "took" : "gave";
-            await client.query(
+            const userBRes = await client.query(
               `INSERT INTO public.udhar_transactions (
               link_id, user_id, counterpart_user_id, counterpart_name, direction, original_amount, current_balance, paid_amount,
               transaction_date, due_date, notes, attachment_url, status, confirmation_status, is_initiator, idempotency_key
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8, $9, $10, $11, $12, $13, FALSE, $14)`,
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8, $9, $10, $11, $12, $13, FALSE, $14)
+            RETURNING *`,
               [
                 linkId,
                 registeredUser.id,
@@ -113686,6 +115799,7 @@ async function handleApiRequest(req, res) {
               userEmail: authUser.email,
               details: { linkId, counterpartId: registeredUser.id, amount, direction, creationMethod: verifiedCreationMethod }
             });
+            const recipientUdharId = userBRes.rows[0]?.id || userARes.rows[0].id;
             if (isInstantQr) {
               const viaLabel = verifiedCreationMethod === "qr" ? "QR code" : "confirmation code";
               Promise.all([
@@ -113697,7 +115811,7 @@ async function handleApiRequest(req, res) {
                   type: "success",
                   deepLink: "people",
                   dedupeKey: `udhar_qr_rec_${linkId}`,
-                  metadata: { actionType: "udhar_qr_confirmed", linkId, udharId: userARes.rows[0].id, amount, creationMethod: verifiedCreationMethod },
+                  metadata: { actionType: "udhar_qr_confirmed", linkId, udharId: recipientUdharId, amount, creationMethod: verifiedCreationMethod },
                   channels: ["in_app", "push"]
                 }),
                 createNotification({
@@ -113726,10 +115840,12 @@ async function handleApiRequest(req, res) {
                 metadata: {
                   actionType: "udhar_confirmation_request",
                   linkId,
-                  udharId: userARes.rows[0].id,
+                  udharId: recipientUdharId,
                   requesterUserId: authUser.id,
                   requesterName: authUser.full_name,
+                  requesterAvatar: authUser.avatar_url || null,
                   amount,
+                  requestStatus: "pending",
                   creationMethod: "manual"
                 },
                 channels: ["in_app", "push"]
@@ -113816,6 +115932,22 @@ async function handleApiRequest(req, res) {
               direction,
               dueDate
             }).catch((e2) => console.warn("[Notify Udhar Created Error]:", e2));
+            sendUdharCreatedEmails({
+              transactionId: singleRes.rows[0].id,
+              linkId,
+              initiatorUserId: authUser.id,
+              initiatorName: authUser.full_name || "My Money User",
+              initiatorEmail: authUser.email,
+              counterpartUserId: null,
+              counterpartName,
+              counterpartEmail: null,
+              direction,
+              amount,
+              description: description || plainNotes || void 0,
+              transactionDate: txDate,
+              status: "confirmed",
+              isLocalOnly: true
+            }).catch((e2) => console.warn("[Udhar Local Created Email Error]:", e2));
             const createdRow = singleRes.rows[0];
             syncBusinessRecordToSecondary({
               collection: "udhar_transactions",
@@ -113865,7 +115997,7 @@ async function handleApiRequest(req, res) {
           sendJson6(res, restRes.status, restRes.body);
           return true;
         }
-        const txRes = await query("SELECT * FROM public.udhar_transactions WHERE id = $1 AND user_id = $2", [txId, authUser.id]);
+        const txRes = await query("SELECT * FROM public.udhar_transactions WHERE (id = $1 OR link_id = $1) AND user_id = $2 LIMIT 1", [txId, authUser.id]);
         if (txRes.rows.length === 0) {
           sendJson6(res, 404, { success: false, message: "Transaction not found." });
           return true;
@@ -113916,6 +116048,19 @@ async function handleApiRequest(req, res) {
             channels: ["in_app", "push"]
           }).catch(() => {
           });
+          sendUdharAcceptedEmails({
+            transactionId: tx.id,
+            linkId: tx.link_id,
+            creatorUserId: tx.counterpart_user_id,
+            creatorName: tx.counterpart_name || "Friend",
+            deciderUserId: authUser.id,
+            deciderName: authUser.full_name || "Recipient",
+            deciderEmail: authUser.email,
+            amount: parseFloat(tx.original_amount) || 0,
+            directionForCreator: tx.direction === "gave" ? "took" : "gave",
+            description: note || meta.description || void 0,
+            transactionDate: tx.transaction_date
+          }).catch((e2) => console.warn("[Udhar Accepted Email Error]:", e2));
         }
         await logSecurityEvent("UDHAR_CONFIRMED", {
           userId: authUser.id,
@@ -113940,7 +116085,7 @@ async function handleApiRequest(req, res) {
           sendJson6(res, restRes.status, restRes.body);
           return true;
         }
-        const txRes = await query("SELECT * FROM public.udhar_transactions WHERE id = $1 AND user_id = $2", [txId, authUser.id]);
+        const txRes = await query("SELECT * FROM public.udhar_transactions WHERE (id = $1 OR link_id = $1) AND user_id = $2 LIMIT 1", [txId, authUser.id]);
         if (txRes.rows.length === 0) {
           sendJson6(res, 404, { success: false, message: "Transaction not found." });
           return true;
@@ -114006,6 +116151,20 @@ async function handleApiRequest(req, res) {
             channels: ["in_app", "push"]
           }).catch(() => {
           });
+          sendUdharRejectedEmails({
+            transactionId: tx.id,
+            linkId: tx.link_id,
+            creatorUserId: tx.counterpart_user_id,
+            creatorName: tx.counterpart_name || "Friend",
+            deciderUserId: authUser.id,
+            deciderName: authUser.full_name || "Recipient",
+            deciderEmail: authUser.email,
+            amount: parseFloat(tx.original_amount) || 0,
+            directionForCreator: tx.direction === "gave" ? "took" : "gave",
+            description: note || meta.description || void 0,
+            transactionDate: tx.transaction_date,
+            reason: cleanReason
+          }).catch((e2) => console.warn("[Udhar Rejected Email Error]:", e2));
         }
         await logSecurityEvent("UDHAR_REJECTED", {
           userId: authUser.id,
@@ -114294,7 +116453,8 @@ async function handleApiRequest(req, res) {
                 amountSettled: repayAmount,
                 settlementDate: repayDate,
                 updatedBalance: newBalance,
-                direction: tx.direction
+                direction: tx.direction,
+                isLocalOnly: !tx.counterpart_user_id
               }).catch((e2) => console.warn("[Udhar Settled Email Error]:", e2));
             }
           }
@@ -114420,6 +116580,22 @@ async function handleApiRequest(req, res) {
               ]
             ).catch(() => {
             });
+          }
+          if (isSettled) {
+            sendUdharSettledEmails({
+              transactionId: tx.id,
+              linkId: tx.link_id,
+              initiatorUserId: authUser.id,
+              initiatorName: authUser.full_name || "My Money User",
+              initiatorEmail: authUser.email,
+              counterpartUserId: tx.counterpart_user_id || rep.recorded_by_user_id || null,
+              counterpartName: tx.counterpart_name,
+              amountSettled: parseFloat(rep.amount) || 0,
+              settlementDate: rep.repayment_date || (/* @__PURE__ */ new Date()).toISOString().split("T")[0],
+              updatedBalance: 0,
+              direction: tx.direction,
+              isLocalOnly: !tx.counterpart_user_id
+            }).catch((e2) => console.warn("[Udhar Settled Email Error]:", e2));
           }
           sendJson6(res, 200, {
             success: true,
@@ -114668,7 +116844,9 @@ async function handleApiRequest(req, res) {
             direction: tx.direction,
             description: nextPlainNote || void 0,
             transactionDate: updatedDate,
-            status: newStatus
+            status: newStatus,
+            updateRevision: `${updatedAmt}:${updatedDate}:${newStatus}:${editReason.slice(0, 32)}`,
+            isLocalOnly: !tx.counterpart_user_id
           }).catch((e2) => console.warn("[Udhar Updated Email Error]:", e2));
           sendJson6(res, 200, {
             success: true,
@@ -114801,7 +116979,8 @@ async function handleApiRequest(req, res) {
             amountSettled: currentBal,
             settlementDate: settleDate,
             updatedBalance: 0,
-            direction: tx.direction
+            direction: tx.direction,
+            isLocalOnly: !tx.counterpart_user_id
           }).catch((e2) => console.warn("[Udhar Settled Email Error]:", e2));
           await logSecurityEvent("UDHAR_SETTLED_IN_FULL", {
             userId: authUser.id,
@@ -117190,6 +119369,18 @@ async function handleApiRequest(req, res) {
         return true;
       }
       console.error(`[API Error] ${method} ${pathname}:`, err);
+      void captureSystemError({
+        severity: "critical",
+        source: "backend",
+        category: "backend_api",
+        title: "Unhandled API Route Exception",
+        message: err?.message || String(err || "Unhandled server error"),
+        route: pathname,
+        method,
+        httpStatus: 500,
+        stack: err?.stack || null
+      }).catch(() => {
+      });
       sendJson6(res, 500, {
         success: false,
         message: "An internal server security error occurred. Please try again later."
@@ -117202,6 +119393,7 @@ async function handleApiRequest(req, res) {
 }
 
 // server/apiEntry.ts
+init_errorMonitor();
 function sendSafeJson(res, statusCode, payload) {
   if (res.writableEnded || res.headersSent) return;
   if (typeof res.setHeader === "function") {
@@ -117247,6 +119439,18 @@ async function handler(req, res) {
     }
   } catch (error2) {
     console.error("[API Serverless Error]:", error2?.message || error2);
+    void captureSystemError({
+      severity: "critical",
+      source: "backend",
+      category: "backend_api",
+      title: "API Serverless Entry Exception",
+      message: error2?.message || String(error2 || "Unhandled serverless error"),
+      route: String(req?.url || "/api").split("?")[0],
+      method: req?.method || "GET",
+      httpStatus: 500,
+      stack: error2?.stack || null
+    }).catch(() => {
+    });
     sendSafeJson(res, 500, {
       success: false,
       code: "INTERNAL_SERVER_ERROR",

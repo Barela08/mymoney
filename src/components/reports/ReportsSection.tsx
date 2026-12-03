@@ -259,7 +259,7 @@ export const ReportsSection: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6 animate-fade-in pb-16 lg:pb-8">
+    <div className="space-y-6 animate-fade-in pb-24 lg:pb-8">
       {/* Date Range & Filter Bar */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 shadow-sm space-y-4">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">

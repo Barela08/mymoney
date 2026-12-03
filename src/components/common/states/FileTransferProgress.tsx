@@ -1,5 +1,6 @@
 import React from 'react';
 import { UploadCloud, DownloadCloud, X, CheckCircle2, AlertCircle } from 'lucide-react';
+import { ModalPortal } from '../ModalPortal';
 
 export interface FileTransferProgressProps {
   isOpen: boolean;
@@ -31,12 +32,13 @@ export const FileTransferProgress: React.FC<FileTransferProgressProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm animate-fade-in"
-    >
-      <div className="relative w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl p-6 overflow-hidden">
+    <ModalPortal>
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="fixed inset-0 z-[110] flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-sm animate-fade-in"
+      >
+        <div className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl p-6">
         {status !== 'active' && onClose && (
           <button
             onClick={onClose}
@@ -107,5 +109,6 @@ export const FileTransferProgress: React.FC<FileTransferProgressProps> = ({
         )}
       </div>
     </div>
+    </ModalPortal>
   );
 };

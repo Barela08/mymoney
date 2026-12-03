@@ -12,6 +12,7 @@ import {
   MoreVertical,
 } from 'lucide-react';
 import { usePwaInstall } from '../../context/PwaInstallContext';
+import { ModalPortal } from './ModalPortal';
 
 export const PwaInstallModal: React.FC = () => {
   const {
@@ -68,13 +69,14 @@ export const PwaInstallModal: React.FC = () => {
     : 'bg-emerald-600 hover:bg-emerald-700';
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fade-in"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="pwa-install-modal-title"
-    >
-      <div className="relative w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl overflow-hidden p-6 sm:p-7 space-y-5">
+    <ModalPortal>
+      <div
+        className="fixed inset-0 z-[95] flex items-center justify-center p-3 sm:p-4 bg-slate-950/70 backdrop-blur-sm animate-fade-in"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="pwa-install-modal-title"
+      >
+        <div className="relative w-full max-w-lg max-h-[92dvh] sm:max-h-[90dvh] overflow-y-auto overscroll-contain bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl p-5 sm:p-7 space-y-5">
         {/* Header */}
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-3">
@@ -289,5 +291,6 @@ export const PwaInstallModal: React.FC = () => {
         )}
       </div>
     </div>
+    </ModalPortal>
   );
 };

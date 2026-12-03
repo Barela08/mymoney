@@ -18,6 +18,7 @@ import { useToast } from '../../context/ToastContext';
 import { savingsGoalsApi, SavingsGoal } from '../../lib/financialFeaturesApi';
 import { formatINR, formatDisplayDate, getCurrentISTDate } from '../../lib/dateUtils';
 import { ConfirmModal } from '../common/ConfirmModal';
+import { ModalPortal } from '../common/ModalPortal';
 
 export const SavingsGoalsSection: React.FC = () => {
   const toast = useToast();
@@ -393,8 +394,18 @@ export const SavingsGoalsSection: React.FC = () => {
 
       {/* Add / Edit Goal Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fade-in">
-          <div className="relative w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-2xl space-y-4">
+        <ModalPortal>
+          <div
+            onClick={() => !isSaving && setIsModalOpen(false)}
+            className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/70 backdrop-blur-sm overscroll-contain animate-fade-in"
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Savings Goal"
+              onClick={(e) => e.stopPropagation()}
+              className="relative w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-3xl p-6 pb-[max(1.5rem,env(safe-area-inset-bottom,0px))] shadow-2xl space-y-4 max-h-[92dvh] sm:max-h-[90dvh] overflow-y-auto"
+            >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <div className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 flex items-center justify-center">
@@ -525,12 +536,23 @@ export const SavingsGoalsSection: React.FC = () => {
             </form>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {/* Contribute / Withdraw Modal */}
       {contributeGoal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fade-in">
-          <div className="relative w-full max-w-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-2xl space-y-4">
+        <ModalPortal>
+          <div
+            onClick={() => !isProcessingContribute && setContributeGoal(null)}
+            className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/70 backdrop-blur-sm overscroll-contain animate-fade-in"
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Goal Deposit or Withdrawal"
+              onClick={(e) => e.stopPropagation()}
+              className="relative w-full max-w-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-3xl p-6 pb-[max(1.5rem,env(safe-area-inset-bottom,0px))] shadow-2xl space-y-4 max-h-[92dvh] sm:max-h-[90dvh] overflow-y-auto"
+            >
             <div className="flex items-center justify-between">
               <h3 className="font-extrabold text-base text-slate-900 dark:text-slate-100">
                 {contributeAction === 'add' ? 'Add Deposit to Goal' : 'Withdraw from Goal'}
@@ -591,12 +613,22 @@ export const SavingsGoalsSection: React.FC = () => {
             </form>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {/* Goal Celebration Modal */}
       {celebrationGoal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-fade-in">
-          <div className="relative w-full max-w-sm bg-gradient-to-br from-emerald-600 via-teal-700 to-emerald-900 text-white rounded-3xl p-7 shadow-2xl text-center space-y-4">
+        <ModalPortal>
+          <div
+            onClick={() => setCelebrationGoal(null)}
+            className="fixed inset-0 z-[95] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm overscroll-contain animate-fade-in"
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              onClick={(e) => e.stopPropagation()}
+              className="relative w-full max-w-sm bg-gradient-to-br from-emerald-600 via-teal-700 to-emerald-900 text-white rounded-3xl p-7 shadow-2xl text-center space-y-4 max-h-[90dvh] overflow-y-auto"
+            >
             <div className="w-16 h-16 rounded-full bg-white/20 text-amber-300 flex items-center justify-center mx-auto text-3xl animate-bounce">
               🏆
             </div>
@@ -620,6 +652,7 @@ export const SavingsGoalsSection: React.FC = () => {
             </button>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       <ConfirmModal

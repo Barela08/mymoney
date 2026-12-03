@@ -94,7 +94,23 @@ function backendApiPlugin(): Plugin {
               next();
             }
             return;
-          } catch (err) {
+          } catch (err: any) {
+            try {
+              const monitor = await server.ssrLoadModule('./server/errorMonitor.ts');
+              void monitor.captureSystemError({
+                severity: 'critical',
+                source: 'backend',
+                category: 'backend_api',
+                title: 'API Middleware SSR Exception',
+                message: err?.message || String(err || 'Middleware error'),
+                route: cleanPath,
+                method: req.method || 'GET',
+                httpStatus: 500,
+                stack: err?.stack || null,
+              }).catch(() => {});
+            } catch {
+              // ignore monitor bootstrap error
+            }
             return next(err);
           }
         }

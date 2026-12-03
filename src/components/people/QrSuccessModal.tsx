@@ -7,6 +7,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { ModalPortal } from '../common/ModalPortal';
 
 interface QrSuccessModalProps {
   isOpen: boolean;
@@ -32,8 +33,18 @@ export const QrSuccessModal: React.FC<QrSuccessModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm animate-fade-in">
-      <div className="relative w-full max-w-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-7 shadow-2xl space-y-5 text-center">
+    <ModalPortal>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Connection Added Successfully"
+        onClick={onClose}
+        className="fixed inset-0 z-[95] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm overscroll-contain animate-fade-in"
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="relative w-full max-w-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-7 shadow-2xl space-y-5 text-center max-h-[90dvh] overflow-y-auto"
+        >
         {/* Close Button */}
         <button
           onClick={onClose}
@@ -132,5 +143,6 @@ export const QrSuccessModal: React.FC<QrSuccessModalProps> = ({
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 };

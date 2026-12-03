@@ -3,6 +3,7 @@
  * Securely communicates with /api/admin/* endpoints using session tokens & cookies
  */
 import { authApi, getStoredSessionToken } from './authApi';
+import { reportApiHttpError } from './errorReporter';
 
 function getHeaders(customHeaders: Record<string, string> = {}): Record<string, string> {
   const token = getStoredSessionToken() || localStorage.getItem('my_money_auth_token') || localStorage.getItem('my_money_session_token');
@@ -37,6 +38,14 @@ async function adminRequest<T = any>(endpoint: string, options: RequestInit = {}
   }
 
   if (!res.ok) {
+    if (res.status >= 500) {
+      reportApiHttpError({
+        endpoint,
+        method: options.method || 'GET',
+        status: res.status,
+        message: data?.message || `Admin request failed (${res.status})`,
+      });
+    }
     throw new Error(data.message || `Request failed with status ${res.status}`);
   }
   return data;
@@ -1013,6 +1022,45 @@ export const adminClient = {
     return adminRequest(`/api/admin/staff-tasks/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: JSON.stringify(data),
+    });
+  },
+
+  // 20. Production Error Monitoring & Alerting Console
+  async getSystemErrors(params?: {
+    severity?: string;
+    status?: string;
+    category?: string;
+    search?: string;
+    limit?: number;
+  }) {
+    const qs = new URLSearchParams();
+    if (params?.severity && params.severity !== 'all') qs.append('severity', params.severity);
+    if (params?.status && params.status !== 'all') qs.append('status', params.status);
+    if (params?.category && params.category !== 'all') qs.append('category', params.category);
+    if (params?.search) qs.append('search', params.search);
+    if (params?.limit) qs.append('limit', String(params.limit));
+    const q = qs.toString();
+    return adminRequest(`/api/admin/system/errors${q ? `?${q}` : ''}`, { method: 'GET' });
+  },
+
+  async resolveSystemError(id: string, notes?: string) {
+    return adminRequest(`/api/admin/system/errors/${encodeURIComponent(id)}/resolve`, {
+      method: 'POST',
+      body: JSON.stringify({ notes }),
+    });
+  },
+
+  async reopenSystemError(id: string) {
+    return adminRequest(`/api/admin/system/errors/${encodeURIComponent(id)}/reopen`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+  },
+
+  async triggerTestSystemError(severity: 'critical' | 'high' | 'medium' | 'low' = 'critical') {
+    return adminRequest('/api/admin/system/errors/test', {
+      method: 'POST',
+      body: JSON.stringify({ severity }),
     });
   },
 };

@@ -240,10 +240,10 @@ export const FoodSection: React.FC<FoodSectionProps> = ({ onOpenAddModal }) => {
         />
 
         <div className="sm:col-span-2 p-5 bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 dark:from-orange-950/30 dark:via-amber-950/30 dark:to-yellow-950/30 rounded-3xl border border-orange-200/60 dark:border-orange-900/40 flex flex-col justify-between">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
             <div>
               <h4 className="font-bold text-sm sm:text-base text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                <Utensils className="w-4 h-4 text-orange-600" />
+                <Utensils className="w-4 h-4 text-orange-600 shrink-0" />
                 Food & Dining Expense Log
               </h4>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-md">
@@ -252,7 +252,7 @@ export const FoodSection: React.FC<FoodSectionProps> = ({ onOpenAddModal }) => {
             </div>
             <button
               onClick={() => onOpenAddModal('food')}
-              className="px-3.5 py-2 bg-orange-600 hover:bg-orange-700 active:scale-95 text-white rounded-xl text-xs font-bold shadow-md shadow-orange-600/20 transition-all flex items-center gap-1.5 cursor-pointer shrink-0"
+              className="px-3.5 py-2 bg-orange-600 hover:bg-orange-700 active:scale-95 text-white rounded-xl text-xs font-bold shadow-md shadow-orange-600/20 transition-all flex items-center justify-center gap-1.5 cursor-pointer shrink-0 self-start sm:self-auto"
             >
               <PlusCircle className="w-3.5 h-3.5" />
               <span>+ Add Food Expense</span>

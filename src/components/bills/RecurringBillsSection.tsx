@@ -21,6 +21,7 @@ import { useToast } from '../../context/ToastContext';
 import { recurringBillsApi, RecurringBill } from '../../lib/financialFeaturesApi';
 import { formatINR, formatDisplayDate, getCurrentISTDate } from '../../lib/dateUtils';
 import { ConfirmModal } from '../common/ConfirmModal';
+import { ModalPortal } from '../common/ModalPortal';
 
 const BILL_CATEGORY_ICONS: Record<string, any> = {
   rent: Home,
@@ -370,8 +371,18 @@ export const RecurringBillsSection: React.FC = () => {
 
       {/* Add / Edit Bill Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fade-in">
-          <div className="relative w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-2xl space-y-4">
+        <ModalPortal>
+          <div
+            onClick={() => !isSaving && setIsModalOpen(false)}
+            className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/70 backdrop-blur-sm overscroll-contain animate-fade-in"
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Recurring Bill"
+              onClick={(e) => e.stopPropagation()}
+              className="relative w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-3xl p-6 pb-[max(1.5rem,env(safe-area-inset-bottom,0px))] shadow-2xl space-y-4 max-h-[92dvh] sm:max-h-[90dvh] overflow-y-auto"
+            >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <div className="w-9 h-9 rounded-xl bg-indigo-100 dark:bg-indigo-950/60 text-indigo-600 flex items-center justify-center">
@@ -504,6 +515,7 @@ export const RecurringBillsSection: React.FC = () => {
             </form>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       <ConfirmModal

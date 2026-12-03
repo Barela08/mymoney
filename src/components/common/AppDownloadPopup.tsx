@@ -539,7 +539,7 @@ export const AppDownloadPopup: React.FC<AppDownloadPopupProps> = ({
       data-testid="pwa-auto-install-popup"
       className={`fixed right-3 sm:right-6 z-40 w-[calc(100vw-1.5rem)] max-w-sm transition-all ${
         hasBottomMobileNav
-          ? 'bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] lg:bottom-6'
+          ? 'bottom-[calc(5.75rem+env(safe-area-inset-bottom,0px))] lg:bottom-6'
           : 'bottom-4 sm:bottom-6'
       }`}
     >

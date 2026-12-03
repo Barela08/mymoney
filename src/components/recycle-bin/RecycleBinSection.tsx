@@ -16,6 +16,7 @@ import { EmptyState } from '../common/EmptyState';
 import { SkeletonCardsGrid } from '../common/states';
 import { formatINR, formatDisplayDate } from '../../lib/dateUtils';
 import { Transaction } from '../../types';
+import { ModalPortal } from '../common/ModalPortal';
 
 export const RecycleBinSection: React.FC = () => {
   const { recycleBinTransactions, restoreTransaction, permanentDeleteTransaction, isLoading } = useExpense();
@@ -271,8 +272,18 @@ export const RecycleBinSection: React.FC = () => {
 
       {/* Confirmation Modal for Permanent Delete */}
       {selectedTxForPermanentDelete && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-6 border border-slate-200 dark:border-slate-800 shadow-2xl space-y-4">
+        <ModalPortal>
+          <div
+            onClick={() => !isDeleting && setSelectedTxForPermanentDelete(null)}
+            className="fixed inset-0 z-[100] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 overscroll-contain animate-fade-in"
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Permanently Purge Record"
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-6 border border-slate-200 dark:border-slate-800 shadow-2xl space-y-4 max-h-[90dvh] overflow-y-auto"
+            >
             <div className="w-12 h-12 rounded-2xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto">
               <ShieldAlert className="w-6 h-6" />
             </div>
@@ -308,12 +319,23 @@ export const RecycleBinSection: React.FC = () => {
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {/* Confirmation Modal for Empty Bin */}
       {showEmptyBinConfirm && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-6 border border-slate-200 dark:border-slate-800 shadow-2xl space-y-4">
+        <ModalPortal>
+          <div
+            onClick={() => !isEmptyingBin && setShowEmptyBinConfirm(false)}
+            className="fixed inset-0 z-[100] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 overscroll-contain animate-fade-in"
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Empty Recycle Bin"
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-6 border border-slate-200 dark:border-slate-800 shadow-2xl space-y-4 max-h-[90dvh] overflow-y-auto"
+            >
             <div className="w-12 h-12 rounded-2xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto">
               <Trash2 className="w-6 h-6" />
             </div>
@@ -345,6 +367,7 @@ export const RecycleBinSection: React.FC = () => {
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
     </div>
   );

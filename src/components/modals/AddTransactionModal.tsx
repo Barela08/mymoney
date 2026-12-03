@@ -56,6 +56,7 @@ import {
 import { getCurrentISTDate, getCurrentISTTime } from '../../lib/dateUtils';
 import { processImageAttachment, isSafeAttachmentUrl } from '../../lib/attachmentUtils';
 import { roundMoney } from '../../lib/financialIntelligenceEngine';
+import { ModalPortal } from '../common/ModalPortal';
 
 export interface AddTransactionModalProps {
   isOpen: boolean;
@@ -1251,13 +1252,14 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/65 backdrop-blur-sm animate-fade-in overflow-y-auto">
-      <div
-        className="w-full sm:max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[94vh] sm:max-h-[90vh] animate-slide-up"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Add Transaction"
-      >
+    <ModalPortal>
+      <div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/65 backdrop-blur-sm animate-fade-in overscroll-contain">
+        <div
+          className="w-full sm:max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] sm:max-h-[90dvh] animate-slide-up"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Add Transaction"
+        >
         {saveSuccess ? (
           <div className="p-10 flex flex-col items-center justify-center text-center space-y-3 animate-pop">
             <div
@@ -1387,7 +1389,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
 
             {/* ================= STEP 2A: RECEIVE MONEY FORM ================= */}
             {mode === 'receive' && (
-              <form onSubmit={handleSubmit} className="flex flex-col h-full max-h-[94vh] sm:max-h-[90vh]">
+              <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
                 {/* Header */}
                 <div className="px-4 sm:px-5 pt-4 pb-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
                   <button
@@ -1714,7 +1716,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                   {renderDateTimePaymentAttachment()}
                 </div>
 
-                <div className="p-4 bg-slate-50/90 dark:bg-slate-800/40 border-t border-slate-100 dark:border-slate-800 shrink-0">
+                <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom,0px))] bg-slate-50/90 dark:bg-slate-800/40 border-t border-slate-100 dark:border-slate-800 shrink-0">
                   <button
                     type="submit"
                     disabled={isSubmitting || !amount || parseFloat(amount) <= 0}
@@ -1739,7 +1741,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
 
             {/* ================= STEP 2B: EXPENSE MONEY (2-STEP CATEGORY HIERARCHY) ================= */}
             {mode === 'expense' && (
-              <div className="flex flex-col h-full max-h-[94vh] sm:max-h-[90vh]">
+              <div className="flex flex-col flex-1 min-h-0">
                 {/* Header */}
                 <div className="px-4 sm:px-5 pt-4 pb-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
                   <button
@@ -2142,7 +2144,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                       {renderDateTimePaymentAttachment()}
                     </div>
 
-                    <div className="p-4 bg-slate-50/90 dark:bg-slate-800/40 border-t border-slate-100 dark:border-slate-800 shrink-0">
+                    <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom,0px))] bg-slate-50/90 dark:bg-slate-800/40 border-t border-slate-100 dark:border-slate-800 shrink-0">
                       <button
                         type="submit"
                         disabled={isSubmitting || !amount || parseFloat(amount) <= 0}
@@ -2170,5 +2172,6 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
         )}
       </div>
     </div>
+    </ModalPortal>
   );
 };

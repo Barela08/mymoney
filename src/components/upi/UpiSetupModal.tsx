@@ -125,7 +125,7 @@ export const UpiSetupModal: React.FC<UpiSetupModalProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[80] bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+      className="fixed inset-0 z-[90] bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
       onClick={() => !saving && onClose()}
     >
       <div
@@ -133,11 +133,11 @@ export const UpiSetupModal: React.FC<UpiSetupModalProps> = ({
         aria-modal="true"
         aria-labelledby="upi-setup-title"
         data-testid="upi-setup-modal"
-        className="w-full max-w-lg bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden my-auto"
+        className="w-full max-w-lg max-h-[92dvh] sm:max-h-[90dvh] bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/50">
+        <div className="flex items-start justify-between gap-3 px-4 sm:px-5 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/50 shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
               <QrCode className="w-5 h-5" />
@@ -162,7 +162,8 @@ export const UpiSetupModal: React.FC<UpiSetupModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+        <form onSubmit={handleSubmit} className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          <div className="p-4 sm:p-5 flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-4">
           {error && (
             <div className="flex items-start gap-2.5 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -318,8 +319,10 @@ export const UpiSetupModal: React.FC<UpiSetupModalProps> = ({
             </div>
           </div>
 
-          {/* Actions */}
-          <div className="flex items-center justify-end gap-2.5 pt-2">
+          </div>
+
+          {/* Actions - pinned footer */}
+          <div className="flex items-center justify-end gap-2.5 px-4 sm:px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom,0px))] border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0">
             <button
               type="button"
               onClick={onClose}

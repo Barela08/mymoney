@@ -582,7 +582,7 @@ const MainContent: React.FC = () => {
   }
 
   return (
-    <div className="flex flex-col min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
+    <div className="flex flex-col min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors overflow-x-clip">
       {/* State 11 & 12: Offline and Reconnecting Status Banner */}
       <OfflineBanner />
 
@@ -647,7 +647,7 @@ const MainContent: React.FC = () => {
               />
 
               {/* Dynamic Section Views */}
-              <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto pb-[calc(6rem+env(safe-area-inset-bottom,0px))] lg:pb-8">
+              <main className="flex-1 p-3.5 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto min-w-0 pb-[calc(7.5rem+env(safe-area-inset-bottom,0px))] lg:pb-8">
                 <Suspense fallback={<SectionFallback />}>
                   {currentTab === 'dashboard' && (
                     <DashboardView

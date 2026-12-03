@@ -22,6 +22,7 @@ import { useExpense } from '../../context/ExpenseContext';
 import { useToast } from '../../context/ToastContext';
 import { ConfirmModal } from '../common/ConfirmModal';
 import { EmptyState } from '../common/EmptyState';
+import { ModalPortal } from '../common/ModalPortal';
 import { SkeletonTable } from '../common/states/SkeletonLoaders';
 import { EditTransactionModal } from '../modals/EditTransactionModal';
 import { SearchVoiceBar } from '../common/SearchVoiceBar';
@@ -347,7 +348,7 @@ export const AllTransactionsSection: React.FC<AllTransactionsSectionProps> = ({
 
   return (
     <>
-      <div className="space-y-5 animate-fade-in pb-16 lg:pb-8">
+      <div className="space-y-5 animate-fade-in pb-24 lg:pb-8">
         {/* Top Header Card */}
         <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
@@ -886,37 +887,39 @@ export const AllTransactionsSection: React.FC<AllTransactionsSectionProps> = ({
 
       {/* Receipt Lightbox Modal */}
       {receiptPreview && isSafeAttachmentUrl(receiptPreview.url) && (
-        <div
-          onClick={() => setReceiptPreview(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-fade-in"
-          role="dialog"
-          aria-modal="true"
-        >
+        <ModalPortal>
           <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-2xl"
+            onClick={() => setReceiptPreview(null)}
+            className="fixed inset-0 z-[95] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm overscroll-contain animate-fade-in"
+            role="dialog"
+            aria-modal="true"
           >
-            <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
-                Receipt · {receiptPreview.title}
-              </span>
-              <button
-                type="button"
-                onClick={() => setReceiptPreview(null)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="p-4 flex items-center justify-center bg-slate-100 dark:bg-slate-950 max-h-[75vh] overflow-auto">
-              <img
-                src={receiptPreview.url}
-                alt={receiptPreview.title}
-                className="max-w-full max-h-[68vh] rounded-xl object-contain"
-              />
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-lg bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-2xl max-h-[90dvh] flex flex-col"
+            >
+              <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between shrink-0">
+                <span className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                  Receipt · {receiptPreview.title}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setReceiptPreview(null)}
+                  className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="p-4 flex items-center justify-center bg-slate-100 dark:bg-slate-950 max-h-[75dvh] overflow-auto">
+                <img
+                  src={receiptPreview.url}
+                  alt={receiptPreview.title}
+                  className="max-w-full max-h-[68dvh] rounded-xl object-contain"
+                />
+              </div>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* Edit Modal */}

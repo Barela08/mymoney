@@ -19,6 +19,7 @@ import {
   EyeOff,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { ModalPortal } from './ModalPortal';
 
 interface ProfileDropdownProps {
   variant?: 'dashboard-header' | 'navbar';
@@ -409,14 +410,17 @@ export const ProfileDropdown: React.FC<ProfileDropdownProps> = ({
 
       {/* Edit Profile Modal */}
       {editModalOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => !editLoading && setEditModalOpen(false)}
-        >
+        <ModalPortal>
           <div
-            className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-[95] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
+            onClick={() => !editLoading && setEditModalOpen(false)}
           >
+            <div
+              role="dialog"
+              aria-modal="true"
+              className="w-full max-w-md max-h-[92dvh] sm:max-h-[90dvh] bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xl overflow-y-auto overscroll-contain"
+              onClick={(e) => e.stopPropagation()}
+            >
             <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800">
               <div>
                 <h2 className="text-base font-bold text-slate-900 dark:text-white">Edit Profile</h2>
@@ -534,18 +538,22 @@ export const ProfileDropdown: React.FC<ProfileDropdownProps> = ({
             </form>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {/* Change Password Modal */}
       {passwordModalOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => !pwLoading && setPasswordModalOpen(false)}
-        >
+        <ModalPortal>
           <div
-            className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-[95] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
+            onClick={() => !pwLoading && setPasswordModalOpen(false)}
           >
+            <div
+              role="dialog"
+              aria-modal="true"
+              className="w-full max-w-md max-h-[92dvh] sm:max-h-[90dvh] bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xl overflow-y-auto overscroll-contain"
+              onClick={(e) => e.stopPropagation()}
+            >
             <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800">
               <div>
                 <h2 className="text-base font-bold text-slate-900 dark:text-white">Change Password</h2>
@@ -647,6 +655,7 @@ export const ProfileDropdown: React.FC<ProfileDropdownProps> = ({
             </form>
           </div>
         </div>
+        </ModalPortal>
       )}
     </div>
   );

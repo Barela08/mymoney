@@ -20,6 +20,7 @@ import { useToast } from '../../context/ToastContext';
 import { udharDeletionApi, DeletionStatusResponse } from '../../lib/udharDeletionApi';
 import { formatDisplayDate } from '../../lib/dateUtils';
 import { SUPPORT_CONTACT } from '../../config/contact';
+import { ModalPortal } from '../common/ModalPortal';
 
 interface AccountDeletionSectionProps {
   onDeletionCancelled?: () => void;
@@ -372,8 +373,13 @@ export const AccountDeletionSection: React.FC<AccountDeletionSectionProps> = ({
 
       {/* Step 3: Identity Verification & Final Confirmation Modal */}
       {isConfirmModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in">
-          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-lg w-full p-6 sm:p-7 border border-rose-200 dark:border-rose-900 shadow-2xl space-y-5">
+        <ModalPortal>
+          <div className="fixed inset-0 z-[95] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-fade-in">
+            <div
+              role="dialog"
+              aria-modal="true"
+              className="bg-white dark:bg-slate-900 rounded-3xl max-w-lg w-full max-h-[92dvh] sm:max-h-[90dvh] overflow-y-auto overscroll-contain p-5 sm:p-7 border border-rose-200 dark:border-rose-900 shadow-2xl space-y-5"
+            >
             {/* Modal Header */}
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-2.5">
@@ -468,6 +474,7 @@ export const AccountDeletionSection: React.FC<AccountDeletionSectionProps> = ({
             </form>
           </div>
         </div>
+        </ModalPortal>
       )}
     </div>
   );

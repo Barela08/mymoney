@@ -12,12 +12,13 @@ import {
   Paperclip,
   RefreshCw,
   Loader2,
-  Sparkles,
   UserCheck,
   Lock,
   ShieldCheck,
   Zap,
   Clock,
+  Users,
+  UserPlus,
 } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
 import {
@@ -39,6 +40,7 @@ import {
   normalizeSearchQuery,
   parseQrPayload,
 } from '../../lib/sharedUdharEngine';
+import { ModalPortal } from '../common/ModalPortal';
 
 interface AddUdharModalProps {
   isOpen: boolean;
@@ -47,6 +49,7 @@ interface AddUdharModalProps {
   onOpenScanner?: () => void;
   initialPersonName?: string;
   initialPersonUserId?: string | null;
+  initialPersonKind?: 'connected' | 'local';
   initialMode?: 'saved' | 'registered' | 'manual' | 'qr_code';
   initialQrCode?: string;
 }
@@ -65,19 +68,23 @@ export const AddUdharModal: React.FC<AddUdharModalProps> = ({
   onOpenScanner,
   initialPersonName,
   initialPersonUserId,
+  initialPersonKind,
   initialMode,
   initialQrCode,
 }) => {
   const toast = useToast();
 
-  // Core Form Fields (Amount FIRST!)
-  const [amount, setAmount] = useState<string>('');
+  // Core Form Fields (10-Step Fast Order)
   const [direction, setDirection] = useState<'gave' | 'took'>('gave');
+  const [personGroup, setPersonGroup] = useState<'connected' | 'local'>(
+    initialPersonKind || (initialPersonUserId || initialQrCode ? 'connected' : 'connected')
+  );
   const [personMode, setPersonMode] = useState<'saved' | 'registered' | 'manual' | 'qr_code'>('saved');
   const [personName, setPersonName] = useState<string>(initialPersonName || '');
   const [counterpartUserId, setCounterpartUserId] = useState<string | null>(
     initialPersonUserId || null
   );
+  const [amount, setAmount] = useState<string>('');
   const [txDate, setTxDate] = useState<string>(getCurrentISTDate());
   const [category, setCategory] = useState<string>('Personal Loan');
   const [paymentMethod, setPaymentMethod] = useState<string>('UPI');
@@ -234,10 +241,16 @@ export const AddUdharModal: React.FC<AddUdharModalProps> = ({
     setSearchError(null);
 
     if (initialMode === 'qr_code' || initialQrCode) {
+      setPersonGroup('connected');
       setPersonMode('qr_code');
       if (initialQrCode) {
         void resolveConfirmationCode(initialQrCode);
       }
+    } else if (initialPersonKind === 'local' || initialMode === 'manual') {
+      setPersonGroup('local');
+      setPersonMode('manual');
+    } else {
+      setPersonGroup('connected');
     }
 
     const loadContactsAndPreservePerson = async () => {
@@ -281,19 +294,40 @@ export const AddUdharModal: React.FC<AddUdharModalProps> = ({
               c.name.toLowerCase().trim() === initialPersonName.toLowerCase().trim()
           );
 
-          const resolvedUid = initialPersonUserId || matchedContact?.linked_user_id || null;
+          const resolvedUid =
+            initialPersonKind === 'local'
+              ? null
+              : initialPersonUserId || matchedContact?.linked_user_id || null;
           setCounterpartUserId(resolvedUid);
-          setPersonMode(initialMode || (matchedContact || resolvedUid ? 'saved' : 'manual'));
+          if (initialPersonKind === 'local' || (!resolvedUid && initialMode === 'manual')) {
+            setPersonGroup('local');
+            setPersonMode('manual');
+          } else if (resolvedUid) {
+            setPersonGroup('connected');
+            setPersonMode(initialMode || 'saved');
+          } else {
+            setPersonGroup('local');
+            setPersonMode('manual');
+          }
         } else {
           setPersonName('');
           setCounterpartUserId(null);
-          setPersonMode(initialMode || (contacts.length > 0 ? 'saved' : 'registered'));
+          if (initialPersonKind === 'local' || initialMode === 'manual') {
+            setPersonGroup('local');
+            setPersonMode('manual');
+          } else {
+            const hasConnected = contacts.some((c) => Boolean(c.linked_user_id));
+            setPersonGroup('connected');
+            setPersonMode(initialMode || (hasConnected ? 'saved' : 'registered'));
+          }
         }
       } catch {
         if (initialPersonName && initialMode !== 'qr_code') {
           setPersonName(initialPersonName);
-          setCounterpartUserId(initialPersonUserId || null);
-          setPersonMode(initialPersonUserId ? 'saved' : 'manual');
+          const resolvedUid = initialPersonKind === 'local' ? null : initialPersonUserId || null;
+          setCounterpartUserId(resolvedUid);
+          setPersonGroup(resolvedUid ? 'connected' : 'local');
+          setPersonMode(resolvedUid ? 'saved' : 'manual');
         }
       } finally {
         setIsLoadingContacts(false);
@@ -301,7 +335,7 @@ export const AddUdharModal: React.FC<AddUdharModalProps> = ({
     };
 
     void loadContactsAndPreservePerson();
-  }, [isOpen, initialPersonName, initialPersonUserId, initialMode, initialQrCode]);
+  }, [isOpen, initialPersonName, initialPersonUserId, initialPersonKind, initialMode, initialQrCode]);
 
   // Debounced live search for registered users
   useEffect(() => {
@@ -350,8 +384,11 @@ export const AddUdharModal: React.FC<AddUdharModalProps> = ({
 
   if (!isOpen) return null;
 
-  const isInstantMethodB = personMode === 'qr_code';
-  const isManualTwoWay = !isInstantMethodB && Boolean(counterpartUserId);
+  const isInstantMethodB = personGroup === 'connected' && personMode === 'qr_code';
+  const effectiveCounterpartUserId = personGroup === 'connected' ? counterpartUserId : null;
+  const isManualTwoWay = personGroup === 'connected' && !isInstantMethodB && Boolean(effectiveCounterpartUserId);
+  const connectedContacts = savedContacts.filter((c) => Boolean(c.linked_user_id));
+  const localContacts = savedContacts.filter((c) => !c.linked_user_id);
 
   const handleSelectRegisteredUser = (u: SearchUserResult) => {
     if (u.isSelf || u.connectionStatus === 'self') return;
@@ -470,10 +507,15 @@ export const AddUdharModal: React.FC<AddUdharModalProps> = ({
       return;
     }
 
-    if (counterpartUserId && !hasUdharSharingConsent) {
+    if (personGroup === 'connected' && !effectiveCounterpartUserId) {
+      setFormError('Please select a connected user, search an app user, or switch to Local Person.');
+      return;
+    }
+
+    if (effectiveCounterpartUserId && !hasUdharSharingConsent) {
       toast.info(
         'Two-way Udhar Sharing Consent Needed',
-        'Enable Two-way Udhar Sharing below to send this request, or click "Save Locally Only".'
+        'Enable Two-way Udhar Sharing below to send this request, or switch to Local Person.'
       );
       return;
     }
@@ -482,12 +524,13 @@ export const AddUdharModal: React.FC<AddUdharModalProps> = ({
       isSubmittingRef.current = true;
       setIsSubmitting(true);
       setSubmitStage(
-        counterpartUserId ? 'Sending Udhar confirmation request...' : 'Saving local Udhar...'
+        effectiveCounterpartUserId ? 'Sending Udhar confirmation request...' : 'Saving local Udhaar...'
       );
 
       const res = await udharDeletionApi.createUdharTransaction({
         counterpart_name: cleanName,
-        counterpart_user_id: counterpartUserId,
+        counterpart_user_id: effectiveCounterpartUserId,
+        is_local_only: personGroup === 'local' || !effectiveCounterpartUserId,
         direction,
         amount: amt,
         category,
@@ -536,111 +579,75 @@ export const AddUdharModal: React.FC<AddUdharModalProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in"
-      onClick={() => !isSubmitting && onClose()}
-    >
+    <ModalPortal>
       <div
-        role="dialog"
-        aria-modal="true"
-        onClick={(e) => e.stopPropagation()}
-        className="bg-white dark:bg-slate-900 rounded-3xl max-w-lg w-full p-5 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto"
+        className="fixed inset-0 z-[90] bg-slate-950/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overscroll-contain animate-fade-in"
+        onClick={() => !isSubmitting && onClose()}
       >
-        {/* Header */}
-        <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-          <div className="flex items-center gap-2.5">
-            <div
-              className={`w-9 h-9 rounded-xl flex items-center justify-center ${
-                direction === 'gave'
-                  ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400'
-                  : 'bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400'
-              }`}
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Add Udhar Entry"
+          onClick={(e) => e.stopPropagation()}
+          className="bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl max-w-lg w-full border border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col max-h-[92dvh] sm:max-h-[90dvh] overflow-hidden"
+        >
+          {/* Header (pinned) */}
+          <div className="shrink-0 flex items-center justify-between px-5 pt-4 pb-3 border-b border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900">
+            <div className="flex items-center gap-2.5">
+              <div
+                className={`w-9 h-9 rounded-xl flex items-center justify-center ${
+                  direction === 'gave'
+                    ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400'
+                    : 'bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400'
+                }`}
+              >
+                {direction === 'gave' ? (
+                  <ArrowUpRight className="w-5 h-5" />
+                ) : (
+                  <ArrowDownLeft className="w-5 h-5" />
+                )}
+              </div>
+              <div>
+                <h3 className="font-extrabold text-sm sm:text-base text-slate-900 dark:text-slate-100">
+                  Add Udhar Entry
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  {direction === 'gave'
+                    ? "I Gave Money (You'll Receive)"
+                    : "I Took Money (You'll Pay)"}
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={onClose}
+              aria-label="Close Add Udhar Modal"
+              className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50"
             >
-              {direction === 'gave' ? (
-                <ArrowUpRight className="w-5 h-5" />
-              ) : (
-                <ArrowDownLeft className="w-5 h-5" />
-              )}
-            </div>
-            <div>
-              <h3 className="font-extrabold text-sm sm:text-base text-slate-900 dark:text-slate-100">
-                Add Udhar Entry
-              </h3>
-              <p className="text-[11px] text-slate-500">
-                {direction === 'gave'
-                  ? "I Gave Money (You'll Receive)"
-                  : "I Took Money (You'll Pay)"}
-              </p>
-            </div>
+              <X className="w-5 h-5" />
+            </button>
           </div>
 
-          <button
-            type="button"
-            disabled={isSubmitting}
-            onClick={onClose}
-            aria-label="Close Add Udhar Modal"
-            className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        {formError && (
-          <div
-            role="alert"
-            className="p-3 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 flex items-start gap-2"
-          >
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>{formError}</span>
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {/* 1. Prominent Amount Field FIRST */}
-          <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
-            <label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Amount (₹ INR) <span className="text-rose-500">*</span>
-            </label>
-            <div className="relative">
-              <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xl font-black text-slate-400">
-                ₹
-              </span>
-              <input
-                type="number"
-                step="any"
-                min="0.01"
-                required
-                autoFocus
-                disabled={isSubmitting}
-                placeholder="0.00"
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-                className="w-full pl-9 pr-4 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-2xl font-black text-slate-900 dark:text-white focus:ring-2 focus:ring-emerald-500"
-              />
-            </div>
-
-            <div className="flex items-center gap-1.5 flex-wrap pt-1">
-              {[500, 1000, 2000, 5000, 10000].map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  disabled={isSubmitting}
-                  onClick={() => setAmount(String(preset))}
-                  className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white dark:bg-slate-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 transition-colors cursor-pointer"
+          <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-4 space-y-4">
+              {formError && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 flex items-start gap-2"
                 >
-                  {formatINR(preset)}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* 2. Direction Toggle */}
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{formError}</span>
+                </div>
+              )}
+              {/* 1. Direction Toggle: I Gave Money / I Took Money */}
           <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 dark:bg-slate-800 rounded-2xl">
             <button
               type="button"
               disabled={isSubmitting}
               onClick={() => setDirection('gave')}
-              className={`py-2.5 px-3 rounded-xl font-bold text-xs transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+              className={`min-h-[44px] py-2 px-3 rounded-xl font-bold text-xs transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
                 direction === 'gave'
                   ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -659,7 +666,7 @@ export const AddUdharModal: React.FC<AddUdharModalProps> = ({
               type="button"
               disabled={isSubmitting}
               onClick={() => setDirection('took')}
-              className={`py-2.5 px-3 rounded-xl font-bold text-xs transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+              className={`min-h-[44px] py-2 px-3 rounded-xl font-bold text-xs transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
                 direction === 'took'
                   ? 'bg-rose-600 text-white shadow-md shadow-rose-600/30'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -675,13 +682,13 @@ export const AddUdharModal: React.FC<AddUdharModalProps> = ({
             </button>
           </div>
 
-          {/* 3. Person & Method Selection */}
+          {/* 2. Connected User vs Local Person */}
           <div className="space-y-2">
             <div className="flex items-center justify-between text-xs">
               <span className="font-bold text-slate-700 dark:text-slate-300">
-                Person &amp; Confirmation Method <span className="text-rose-500">*</span>
+                Who is this Udhaar with? <span className="text-rose-500">*</span>
               </span>
-              {onOpenScanner && (
+              {personGroup === 'connected' && onOpenScanner && (
                 <button
                   type="button"
                   disabled={isSubmitting}
@@ -697,312 +704,359 @@ export const AddUdharModal: React.FC<AddUdharModalProps> = ({
               )}
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl text-[11px] font-bold">
+            <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 dark:bg-slate-800 rounded-2xl text-xs font-bold">
               <button
                 type="button"
                 disabled={isSubmitting}
                 onClick={() => {
-                  setPersonMode('saved');
+                  setPersonGroup('connected');
+                  setPersonMode(connectedContacts.length > 0 ? 'saved' : 'registered');
                   setFormError(null);
                 }}
-                className={`py-1.5 px-1 rounded-lg transition-all cursor-pointer truncate ${
-                  personMode === 'saved'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
-                    : 'text-slate-500'
+                className={`min-h-[42px] py-2 px-3 rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                  personGroup === 'connected'
+                    ? 'bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-sm'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
                 }`}
               >
-                Connected ({savedContacts.length})
+                <Users className="w-3.5 h-3.5 shrink-0" />
+                <span>Connected User</span>
               </button>
+
               <button
                 type="button"
                 disabled={isSubmitting}
                 onClick={() => {
-                  setPersonMode('registered');
-                  setFormError(null);
-                }}
-                className={`py-1.5 px-1 rounded-lg transition-all cursor-pointer truncate ${
-                  personMode === 'registered'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
-                    : 'text-slate-500'
-                }`}
-              >
-                Search User
-              </button>
-              <button
-                type="button"
-                disabled={isSubmitting}
-                onClick={() => {
-                  setPersonMode('qr_code');
-                  setFormError(null);
-                  if (resolvedQr?.owner) {
-                    setPersonName(resolvedQr.owner.displayName);
-                    setCounterpartUserId(resolvedQr.owner.id);
-                  }
-                }}
-                className={`py-1.5 px-1 rounded-lg transition-all cursor-pointer truncate flex items-center justify-center gap-1 ${
-                  personMode === 'qr_code'
-                    ? 'bg-emerald-600 text-white shadow-sm'
-                    : 'text-emerald-700 dark:text-emerald-400'
-                }`}
-              >
-                <Zap className="w-3 h-3 shrink-0" />
-                <span>QR / Code</span>
-              </button>
-              <button
-                type="button"
-                disabled={isSubmitting}
-                onClick={() => {
+                  setPersonGroup('local');
                   setPersonMode('manual');
                   setCounterpartUserId(null);
+                  setResolvedQr(null);
                   setFormError(null);
                 }}
-                className={`py-1.5 px-1 rounded-lg transition-all cursor-pointer truncate ${
-                  personMode === 'manual'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
-                    : 'text-slate-500'
+                className={`min-h-[42px] py-2 px-3 rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                  personGroup === 'local'
+                    ? 'bg-white dark:bg-slate-900 text-amber-600 dark:text-amber-400 shadow-sm'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
                 }`}
               >
-                Local Person
+                <UserPlus className="w-3.5 h-3.5 shrink-0" />
+                <span>Local Person</span>
               </button>
             </div>
 
-            {/* Mode A1: Saved & Connected Contacts */}
-            {personMode === 'saved' && (
-              <div className="space-y-2">
-                {isLoadingContacts ? (
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 text-xs text-slate-400 flex items-center gap-2">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Loading connected people...</span>
+            {/* 3A. Select Person — Connected User Workflow */}
+            {personGroup === 'connected' && (
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl text-[11px] font-bold">
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => {
+                      setPersonMode('saved');
+                      setFormError(null);
+                    }}
+                    className={`py-1.5 px-1 rounded-lg transition-all cursor-pointer truncate ${
+                      personMode === 'saved'
+                        ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                        : 'text-slate-500'
+                    }`}
+                  >
+                    Connected ({connectedContacts.length})
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => {
+                      setPersonMode('registered');
+                      setFormError(null);
+                    }}
+                    className={`py-1.5 px-1 rounded-lg transition-all cursor-pointer truncate ${
+                      personMode === 'registered'
+                        ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                        : 'text-slate-500'
+                    }`}
+                  >
+                    Search User
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => {
+                      setPersonMode('qr_code');
+                      setFormError(null);
+                      if (resolvedQr?.owner) {
+                        setPersonName(resolvedQr.owner.displayName);
+                        setCounterpartUserId(resolvedQr.owner.id);
+                      }
+                    }}
+                    className={`py-1.5 px-1 rounded-lg transition-all cursor-pointer truncate flex items-center justify-center gap-1 ${
+                      personMode === 'qr_code'
+                        ? 'bg-emerald-600 text-white shadow-sm'
+                        : 'text-emerald-700 dark:text-emerald-400'
+                    }`}
+                  >
+                    <Zap className="w-3 h-3 shrink-0" />
+                    <span>QR / Code</span>
+                  </button>
+                </div>
+
+                {personMode === 'saved' && (
+                  <div className="space-y-2">
+                    {isLoadingContacts ? (
+                      <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 text-xs text-slate-400 flex items-center gap-2">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>Loading connected users...</span>
+                      </div>
+                    ) : connectedContacts.length > 0 ? (
+                      <select
+                        value={personName}
+                        disabled={isSubmitting}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          const sel = connectedContacts.find((c) => c.name === val);
+                          if (sel) handleSelectSavedContact(sel);
+                          else {
+                            setPersonName(val);
+                            setCounterpartUserId(null);
+                          }
+                        }}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold focus:ring-2 focus:ring-emerald-500"
+                      >
+                        <option value="">-- Choose a connected user --</option>
+                        {connectedContacts.map((c) => (
+                          <option key={c.id} value={c.name}>
+                            {c.name} (Verified Connected User)
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <div className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl text-center text-xs text-slate-500">
+                        No connected users yet.{' '}
+                        <button
+                          type="button"
+                          onClick={() => setPersonMode('registered')}
+                          className="font-bold text-emerald-600 underline cursor-pointer"
+                        >
+                          Search app users
+                        </button>{' '}
+                        or{' '}
+                        <button
+                          type="button"
+                          onClick={() => setPersonMode('qr_code')}
+                          className="font-bold text-emerald-600 underline cursor-pointer"
+                        >
+                          use QR / Code
+                        </button>
+                        .
+                      </div>
+                    )}
                   </div>
-                ) : savedContacts.length > 0 ? (
+                )}
+
+                {personMode === 'registered' && (
+                  <div className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-2.5">
+                    <div className="relative">
+                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                      <input
+                        type="text"
+                        placeholder="Search by name, email, or phone..."
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        className="w-full pl-9 pr-8 py-2 rounded-xl text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:ring-2 focus:ring-emerald-500"
+                      />
+                      {isSearching && (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-500 absolute right-3 top-2.5" />
+                      )}
+                    </div>
+
+                    {searchError && (
+                      <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 flex items-center justify-between gap-2">
+                        <span className="flex items-center gap-1.5">
+                          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                          <span>{searchError}</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setRetryNonce((n) => n + 1)}
+                          className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                          <span>Retry</span>
+                        </button>
+                      </div>
+                    )}
+
+                    {!isSearching &&
+                      !searchError &&
+                      normalizeSearchQuery(searchQuery).length >= 2 &&
+                      searchResults.length === 0 && (
+                        <p className="text-[11px] text-slate-400 text-center py-2">
+                          No registered users found for &ldquo;{searchQuery}&rdquo;.
+                        </p>
+                      )}
+
+                    {searchResults.length > 0 && (
+                      <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                        {searchResults.map((su) => {
+                          const isSelf = su.isSelf || su.connectionStatus === 'self';
+                          return (
+                            <button
+                              key={su.id}
+                              type="button"
+                              disabled={isSelf}
+                              onClick={() => handleSelectRegisteredUser(su)}
+                              className={`w-full text-left flex items-center justify-between p-2 rounded-xl border transition-all ${
+                                isSelf
+                                  ? 'opacity-60 cursor-not-allowed bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
+                                  : counterpartUserId === su.id
+                                    ? 'bg-emerald-50 dark:bg-emerald-950 border-emerald-400 text-emerald-900 dark:text-emerald-200 cursor-pointer'
+                                    : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:border-emerald-300 cursor-pointer'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <div className="w-7 h-7 rounded-lg bg-emerald-600 text-white font-bold text-xs flex items-center justify-center shrink-0">
+                                  {su.displayName.charAt(0).toUpperCase()}
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="text-xs font-bold leading-tight truncate">
+                                    {su.displayName} {isSelf ? '(You)' : ''}
+                                  </p>
+                                  <p className="text-[10px] text-slate-400 font-mono truncate">
+                                    {su.emailMasked || su.phoneMasked || 'Verified My Money Manager account'}
+                                  </p>
+                                </div>
+                              </div>
+                              {isSelf ? (
+                                <span className="text-[10px] font-bold text-slate-400">Self</span>
+                              ) : counterpartUserId === su.id ? (
+                                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                              ) : (
+                                <span className="text-[10px] font-bold text-emerald-600 shrink-0">
+                                  Select
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {personMode === 'qr_code' && (
+                  <div className="p-3.5 bg-emerald-50/70 dark:bg-emerald-950/25 rounded-2xl border border-emerald-200 dark:border-emerald-800/70 space-y-2.5">
+                    <div>
+                      <p className="text-xs font-extrabold text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
+                        <Zap className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>Instant Verified Udhar (QR / Code)</span>
+                      </p>
+                      <p className="text-[11px] text-emerald-800/80 dark:text-emerald-300/80 mt-0.5">
+                        Enter the recipient&apos;s Confirmation Code (<span className="font-mono font-bold">MM-XXXXXX</span>) or scan their QR code.
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        placeholder="Enter code (e.g. MM-A1B2C3) or #pair link"
+                        value={qrCodeInput}
+                        disabled={isSubmitting || isVerifyingQr}
+                        onChange={(e) => {
+                          setQrCodeInput(e.target.value);
+                          if (resolvedQr) {
+                            setResolvedQr(null);
+                          }
+                          setQrVerifyError(null);
+                        }}
+                        className="flex-1 px-3 py-2 rounded-xl border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-900 text-xs font-mono font-bold focus:ring-2 focus:ring-emerald-500"
+                      />
+                      <button
+                        type="button"
+                        disabled={isVerifyingQr || isSubmitting || !qrCodeInput.trim()}
+                        onClick={() => void resolveConfirmationCode(qrCodeInput)}
+                        className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold shrink-0 cursor-pointer flex items-center gap-1"
+                      >
+                        {isVerifyingQr ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <span>Verify</span>
+                        )}
+                      </button>
+                    </div>
+
+                    {qrVerifyError && (
+                      <p className="text-[11px] text-rose-600 dark:text-rose-400 font-semibold flex items-center gap-1">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                        <span>{qrVerifyError}</span>
+                      </p>
+                    )}
+
+                    {resolvedQr?.owner && (
+                      <div className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-8 h-8 rounded-lg bg-emerald-600 text-white font-bold text-xs flex items-center justify-center shrink-0">
+                            {resolvedQr.owner.displayName.charAt(0).toUpperCase()}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-xs font-extrabold text-slate-900 dark:text-white truncate flex items-center gap-1">
+                              <span>{resolvedQr.owner.displayName}</span>
+                              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                            </p>
+                            <p className="text-[10px] text-slate-500 font-mono truncate">
+                              {resolvedQr.owner.emailMasked || resolvedQr.owner.phoneMasked || 'Verified User'}
+                            </p>
+                          </div>
+                        </div>
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 shrink-0">
+                          Instant Confirm
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* 3B. Select Person — Local People Workflow */}
+            {personGroup === 'local' && (
+              <div className="p-3.5 bg-amber-50/60 dark:bg-amber-950/20 rounded-2xl border border-amber-200/80 dark:border-amber-800/60 space-y-2.5">
+                <p className="text-[11px] font-medium text-amber-900 dark:text-amber-200">
+                  Add people who do not use My Money Manager. Saved privately without sending notifications.
+                </p>
+
+                {localContacts.length > 0 && (
                   <select
-                    value={personName}
+                    value={localContacts.some((c) => c.name === personName) ? personName : ''}
                     disabled={isSubmitting}
                     onChange={(e) => {
                       const val = e.target.value;
-                      const sel = savedContacts.find((c) => c.name === val);
-                      if (sel) handleSelectSavedContact(sel);
-                      else {
+                      if (val) {
                         setPersonName(val);
                         setCounterpartUserId(null);
                       }
                     }}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold focus:ring-2 focus:ring-emerald-500"
+                    className="w-full px-3.5 py-2 rounded-xl border border-amber-300/80 dark:border-amber-800 bg-white dark:bg-slate-900 text-xs font-bold focus:ring-2 focus:ring-amber-500"
                   >
-                    <option value="">-- Choose a person --</option>
-                    {savedContacts.map((c) => (
+                    <option value="">-- Quick pick from Local People ({localContacts.length}) --</option>
+                    {localContacts.map((c) => (
                       <option key={c.id} value={c.name}>
-                        {c.name}{' '}
-                        {c.linked_user_id
-                          ? '(Connected • Requires Confirmation)'
-                          : `(Local Contact • ${c.relationship_type || 'Manual'})`}
+                        {c.name} (Local Person)
                       </option>
                     ))}
                   </select>
-                ) : (
-                  <div className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl text-center text-xs text-slate-500">
-                    No saved people yet.{' '}
-                    <button
-                      type="button"
-                      onClick={() => setPersonMode('registered')}
-                      className="font-bold text-emerald-600 underline cursor-pointer"
-                    >
-                      Search users
-                    </button>{' '}
-                    or{' '}
-                    <button
-                      type="button"
-                      onClick={() => setPersonMode('qr_code')}
-                      className="font-bold text-emerald-600 underline cursor-pointer"
-                    >
-                      use QR / Code
-                    </button>
-                    .
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Mode A2: Live Registered User Search */}
-            {personMode === 'registered' && (
-              <div className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-2.5">
-                <div className="relative">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-                  <input
-                    type="text"
-                    placeholder="Type name, email, or phone..."
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className="w-full pl-9 pr-8 py-2 rounded-xl text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:ring-2 focus:ring-emerald-500"
-                  />
-                  {isSearching && (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-500 absolute right-3 top-2.5" />
-                  )}
-                </div>
-
-                {searchError && (
-                  <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-1.5">
-                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                      <span>{searchError}</span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setRetryNonce((n) => n + 1)}
-                      className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer shrink-0"
-                    >
-                      <RefreshCw className="w-3 h-3" />
-                      <span>Retry</span>
-                    </button>
-                  </div>
                 )}
 
-                {!isSearching &&
-                  !searchError &&
-                  normalizeSearchQuery(searchQuery).length >= 2 &&
-                  searchResults.length === 0 && (
-                    <p className="text-[11px] text-slate-400 text-center py-2">
-                      No registered users found for &ldquo;{searchQuery}&rdquo;.
-                    </p>
-                  )}
-
-                {searchResults.length > 0 && (
-                  <div className="space-y-1.5 max-h-40 overflow-y-auto">
-                    {searchResults.map((su) => {
-                      const isSelf = su.isSelf || su.connectionStatus === 'self';
-                      return (
-                        <button
-                          key={su.id}
-                          type="button"
-                          disabled={isSelf}
-                          onClick={() => handleSelectRegisteredUser(su)}
-                          className={`w-full text-left flex items-center justify-between p-2 rounded-xl border transition-all ${
-                            isSelf
-                              ? 'opacity-60 cursor-not-allowed bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
-                              : counterpartUserId === su.id
-                                ? 'bg-emerald-50 dark:bg-emerald-950 border-emerald-400 text-emerald-900 dark:text-emerald-200 cursor-pointer'
-                                : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:border-emerald-300 cursor-pointer'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <div className="w-7 h-7 rounded-lg bg-emerald-600 text-white font-bold text-xs flex items-center justify-center shrink-0">
-                              {su.displayName.charAt(0).toUpperCase()}
-                            </div>
-                            <div className="min-w-0">
-                              <p className="text-xs font-bold leading-tight truncate">
-                                {su.displayName} {isSelf ? '(You)' : ''}
-                              </p>
-                              <p className="text-[10px] text-slate-400 font-mono truncate">
-                                {su.emailMasked || su.phoneMasked || 'Verified My Money Manager account'}
-                              </p>
-                            </div>
-                          </div>
-                          {isSelf ? (
-                            <span className="text-[10px] font-bold text-slate-400">Self</span>
-                          ) : counterpartUserId === su.id ? (
-                            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                          ) : (
-                            <span className="text-[10px] font-bold text-emerald-600 shrink-0">
-                              Select
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Mode B: Instant Verified Udhar via QR or Confirmation Code */}
-            {personMode === 'qr_code' && (
-              <div className="p-3.5 bg-emerald-50/70 dark:bg-emerald-950/25 rounded-2xl border border-emerald-200 dark:border-emerald-800/70 space-y-2.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-extrabold text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
-                      <Zap className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>Method B: Instant Verified Udhar</span>
-                    </p>
-                    <p className="text-[11px] text-emerald-800/80 dark:text-emerald-300/80 mt-0.5">
-                      Enter the recipient&apos;s Confirmation Code (<span className="font-mono font-bold">MM-XXXXXX</span>) or scan their QR code for immediate confirmation.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    placeholder="Enter code (e.g. MM-A1B2C3) or #pair link"
-                    value={qrCodeInput}
-                    disabled={isSubmitting || isVerifyingQr}
-                    onChange={(e) => {
-                      setQrCodeInput(e.target.value);
-                      if (resolvedQr) {
-                        setResolvedQr(null);
-                      }
-                      setQrVerifyError(null);
-                    }}
-                    className="flex-1 px-3 py-2 rounded-xl border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-900 text-xs font-mono font-bold focus:ring-2 focus:ring-emerald-500"
-                  />
-                  <button
-                    type="button"
-                    disabled={isVerifyingQr || isSubmitting || !qrCodeInput.trim()}
-                    onClick={() => void resolveConfirmationCode(qrCodeInput)}
-                    className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold shrink-0 cursor-pointer flex items-center gap-1"
-                  >
-                    {isVerifyingQr ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <span>Verify</span>
-                    )}
-                  </button>
-                </div>
-
-                {qrVerifyError && (
-                  <p className="text-[11px] text-rose-600 dark:text-rose-400 font-semibold flex items-center gap-1">
-                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                    <span>{qrVerifyError}</span>
-                  </p>
-                )}
-
-                {resolvedQr?.owner && (
-                  <div className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-8 h-8 rounded-lg bg-emerald-600 text-white font-bold text-xs flex items-center justify-center shrink-0">
-                        {resolvedQr.owner.displayName.charAt(0).toUpperCase()}
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-xs font-extrabold text-slate-900 dark:text-white truncate flex items-center gap-1">
-                          <span>{resolvedQr.owner.displayName}</span>
-                          <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        </p>
-                        <p className="text-[10px] text-slate-500 font-mono truncate">
-                          {resolvedQr.owner.emailMasked || resolvedQr.owner.phoneMasked || 'Verified User'}
-                        </p>
-                      </div>
-                    </div>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 shrink-0">
-                      Instant Confirm
-                    </span>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Mode C: Local Manual Person Name */}
-            {personMode === 'manual' && (
-              <div className="space-y-1.5">
                 <input
                   type="text"
                   required
                   disabled={isSubmitting}
-                  placeholder="Enter local contact's name (e.g. Ramesh, Priya)"
+                  placeholder="Enter local person's name (e.g. Ramesh, Priya)"
                   value={personName}
                   onChange={(e) => {
                     setPersonName(e.target.value);
                     setCounterpartUserId(null);
                   }}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold focus:ring-2 focus:ring-emerald-500"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
             )}
@@ -1036,8 +1090,8 @@ export const AddUdharModal: React.FC<AddUdharModalProps> = ({
                   )}
                   <span className="truncate">
                     {isManualTwoWay
-                      ? `Method A: Request sent to ${personName} (Confirmed only after acceptance)`
-                      : `Local Entry: ${personName}`}
+                      ? `Connected User: Request & notification sent to ${personName}`
+                      : `Local Person: ${personName} (No notification sent)`}
                   </span>
                 </span>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 bg-white/80 dark:bg-slate-900/60">
@@ -1045,6 +1099,43 @@ export const AddUdharModal: React.FC<AddUdharModalProps> = ({
                 </span>
               </div>
             ) : null}
+          </div>
+
+          {/* 4. Prominent Amount Field */}
+          <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
+            <label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Amount (₹ INR) <span className="text-rose-500">*</span>
+            </label>
+            <div className="relative">
+              <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xl font-black text-slate-400">
+                ₹
+              </span>
+              <input
+                type="number"
+                step="any"
+                min="0.01"
+                required
+                disabled={isSubmitting}
+                placeholder="0.00"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                className="w-full pl-9 pr-4 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-2xl font-black tabular-nums text-slate-900 dark:text-white focus:ring-2 focus:ring-emerald-500"
+              />
+            </div>
+
+            <div className="flex items-center gap-1.5 flex-wrap pt-1">
+              {[500, 1000, 2000, 5000, 10000].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => setAmount(String(preset))}
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white dark:bg-slate-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 transition-colors cursor-pointer"
+                >
+                  {formatINR(preset)}
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* 4. Date, Category & Payment Method */}
@@ -1197,7 +1288,7 @@ export const AddUdharModal: React.FC<AddUdharModalProps> = ({
           </div>
 
           {/* Explicit Two-way Udhar Sharing Consent Notice when sharing with a connected user */}
-          {(counterpartUserId || isInstantMethodB) && !hasUdharSharingConsent && (
+          {(effectiveCounterpartUserId || isInstantMethodB) && !hasUdharSharingConsent && (
             <div className="p-3.5 rounded-2xl bg-amber-50/90 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/70 space-y-2.5 text-xs">
               <div className="flex items-start gap-2">
                 <Lock className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
@@ -1224,58 +1315,62 @@ export const AddUdharModal: React.FC<AddUdharModalProps> = ({
                     type="button"
                     onClick={() => {
                       setCounterpartUserId(null);
+                      setPersonGroup('local');
                       setPersonMode('manual');
                     }}
                     className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 font-semibold text-[11px] cursor-pointer"
                   >
-                    Save Locally Only (No Sharing)
+                    Switch to Local Person (No Sharing)
                   </button>
                 )}
               </div>
             </div>
           )}
 
-          {/* Action Buttons */}
-          <div className="flex items-center gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={isSubmitting}
-              className="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className={`flex-1 py-2.5 rounded-xl text-white text-xs font-bold shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 ${
-                direction === 'gave'
-                  ? 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-600/30'
-                  : 'bg-rose-600 hover:bg-rose-700 shadow-rose-600/30'
-              }`}
-            >
-              {isSubmitting ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>{submitStage || 'Saving...'}</span>
-                </>
-              ) : isInstantMethodB ? (
-                <span>
-                  Add Instant Udhar ({direction === 'gave' ? 'I Gave' : 'I Took'})
-                </span>
-              ) : isManualTwoWay ? (
-                <span>
-                  Send Request ({direction === 'gave' ? 'I Gave' : 'I Took'})
-                </span>
-              ) : (
-                <span>
-                  Save Udhar ({direction === 'gave' ? 'I Gave' : 'I Took'})
-                </span>
-              )}
-            </button>
-          </div>
-        </form>
+            </div>
+
+            {/* 10. Save Udhaar Action Buttons (pinned footer) */}
+            <div className="shrink-0 flex items-center gap-3 px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom,0px))] border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900">
+              <button
+                type="button"
+                onClick={onClose}
+                disabled={isSubmitting}
+                className="flex-1 min-h-[44px] py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className={`flex-1 min-h-[44px] py-2.5 rounded-xl text-white text-xs font-bold shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 ${
+                  direction === 'gave'
+                    ? 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-600/30'
+                    : 'bg-rose-600 hover:bg-rose-700 shadow-rose-600/30'
+                }`}
+              >
+                {isSubmitting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>{submitStage || 'Saving...'}</span>
+                  </>
+                ) : isInstantMethodB ? (
+                  <span>
+                    Save Instant Udhaar
+                  </span>
+                ) : isManualTwoWay ? (
+                  <span>
+                    Send Udhaar Request
+                  </span>
+                ) : (
+                  <span>
+                    Save Udhaar
+                  </span>
+                )}
+              </button>
+            </div>
+          </form>
+        </div>
       </div>
-    </div>
+    </ModalPortal>
   );
 };

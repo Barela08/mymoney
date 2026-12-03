@@ -1,5 +1,6 @@
 import React from 'react';
 import { ArrowUpCircle, RefreshCw, Sparkles } from 'lucide-react';
+import { ModalPortal } from '../ModalPortal';
 
 export interface UpdateRequiredModalProps {
   isOpen: boolean;
@@ -27,12 +28,13 @@ export const UpdateRequiredModal: React.FC<UpdateRequiredModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-md animate-fade-in"
-    >
-      <div className="relative w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl p-6 sm:p-8 overflow-hidden text-center">
+    <ModalPortal>
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="fixed inset-0 z-[110] flex items-center justify-center p-3 sm:p-4 bg-slate-950/70 backdrop-blur-md animate-fade-in"
+      >
+        <div className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl p-6 sm:p-8 text-center">
         <div className="p-3.5 bg-emerald-100 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 rounded-2xl w-fit mx-auto mb-4">
           <ArrowUpCircle className="w-8 h-8" />
         </div>
@@ -85,5 +87,6 @@ export const UpdateRequiredModal: React.FC<UpdateRequiredModalProps> = ({
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 };

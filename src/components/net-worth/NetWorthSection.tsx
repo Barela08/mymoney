@@ -36,6 +36,7 @@ import {
 } from '../../lib/financialIntelligenceEngine';
 import { formatINR, getCurrentISTDate, formatDisplayDate } from '../../lib/dateUtils';
 import { ConfirmModal } from '../common/ConfirmModal';
+import { ModalPortal } from '../common/ModalPortal';
 
 const ASSET_CATEGORIES: Array<{ id: AssetCategory; label: string }> = [
   { id: 'cash', label: 'Cash' },
@@ -715,8 +716,18 @@ export const NetWorthSection: React.FC = () => {
 
       {/* Add/Edit Asset or Liability Modal */}
       {modalMode && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
-          <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl overflow-hidden">
+        <ModalPortal>
+          <div
+            onClick={() => !isSavingItem && setModalMode(null)}
+            className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-sm overscroll-contain animate-fade-in"
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Asset or Liability"
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-2xl shadow-xl overflow-hidden max-h-[92dvh] sm:max-h-[90dvh] flex flex-col"
+            >
             <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
               <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
                 {editingId ? 'Update' : 'Add'} {modalMode === 'asset' ? 'Asset' : 'Liability'}
@@ -729,7 +740,7 @@ export const NetWorthSection: React.FC = () => {
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleSaveModal} className="p-5 space-y-4">
+            <form onSubmit={handleSaveModal} className="p-5 pb-[max(1.25rem,env(safe-area-inset-bottom,0px))] space-y-4 overflow-y-auto flex-1 min-h-0">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Name <span className="text-rose-500">*</span>
@@ -816,6 +827,7 @@ export const NetWorthSection: React.FC = () => {
             </form>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       <ConfirmModal

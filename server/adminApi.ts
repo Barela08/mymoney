@@ -78,6 +78,13 @@ import {
   sendAdminTestEmail,
 } from './email.js';
 import {
+  listSystemErrors,
+  resolveSystemError,
+  reopenSystemError,
+  getErrorMonitorSummary,
+  captureSystemError,
+} from './errorMonitor.js';
+import {
   listEmailTemplates,
   getEmailTemplateByIdOrSlug,
   saveEmailTemplate,
@@ -2335,9 +2342,10 @@ export async function handleAdminApiRequest(
 
       const smtpCfg = await getEffectiveSmtpConfig();
       const memoryUsage = process.memoryUsage();
-      const [scanner, healthMatrix] = await Promise.all([
+      const [scanner, healthMatrix, errorMonitor] = await Promise.all([
         getMalwareScannerStatus(),
         getFullHealthMatrix().catch(() => null),
+        getErrorMonitorSummary().catch(() => null),
       ]);
       const storage = getStorageUtilizationStats();
       const telemetry = getTelemetrySnapshot();
@@ -2371,9 +2379,127 @@ export async function handleAdminApiRequest(
           storage,
           scanner,
           healthMatrix,
+          errorMonitor,
           timestamp: new Date().toISOString(),
         },
       });
+      return true;
+    }
+
+    // System Error Monitoring: GET /api/admin/system/errors
+    if (pathname === '/api/admin/system/errors' && method === 'GET') {
+      const auth = await verifyAdminAuth(req, res, 'system.read');
+      if (!auth) return true;
+
+      const parsedQuery = parseUrl(req.url || '', true).query || {};
+      const severity = typeof parsedQuery.severity === 'string' ? parsedQuery.severity : undefined;
+      const status = typeof parsedQuery.status === 'string' ? parsedQuery.status : undefined;
+      const category = typeof parsedQuery.category === 'string' ? parsedQuery.category : undefined;
+      const search = typeof parsedQuery.search === 'string' ? parsedQuery.search : undefined;
+      const limit = typeof parsedQuery.limit === 'string' ? parseInt(parsedQuery.limit, 10) : 100;
+
+      const [errors, summary] = await Promise.all([
+        listSystemErrors({ severity, status, category, search, limit: Number.isFinite(limit) ? limit : 100 }),
+        getErrorMonitorSummary(),
+      ]);
+      sendJson(res, 200, { success: true, errors, summary });
+      return true;
+    }
+
+    // System Error Monitoring: POST /api/admin/system/errors/test
+    if (pathname === '/api/admin/system/errors/test' && method === 'POST') {
+      const auth = await verifyAdminAuth(req, res, 'system.manage');
+      if (!auth) return true;
+
+      const body = await parseJsonBody(req).catch(() => ({}));
+      const severity =
+        body?.severity === 'low' || body?.severity === 'medium' || body?.severity === 'high' || body?.severity === 'critical'
+          ? body.severity
+          : 'critical';
+
+      const created = await captureSystemError({
+        severity,
+        source: 'backend',
+        category: 'backend_api',
+        title: 'Admin Alert Pipeline Verification Test',
+        message: `Manual system error verification triggered by ${auth.authUser.email} at ${new Date().toISOString()}`,
+        errorCode: 'ADMIN_MONITOR_TEST',
+        httpStatus: 500,
+        route: '/api/admin/system/errors/test',
+        method: 'POST',
+        forceAlert: true,
+        metadata: { triggeredBy: auth.authUser.email, testRun: true },
+      });
+
+      await logSecurityEvent('ADMIN_SYSTEM_ERROR_TEST', {
+        userId: auth.authUser.id,
+        userEmail: auth.authUser.email,
+        actorRole: auth.role,
+        ipAddress: clientIp,
+        details: { referenceId: created?.referenceId || null, severity },
+      }).catch(() => {});
+
+      sendJson(res, 200, {
+        success: true,
+        errorRecord: created,
+        message: created
+          ? `Test error ${created.referenceId} logged and alert dispatch evaluated.`
+          : 'Test error recorded.',
+      });
+      return true;
+    }
+
+    // System Error Monitoring: POST /api/admin/system/errors/:id/resolve
+    const errorResolveMatch = pathname.match(/^\/api\/admin\/system\/errors\/([a-zA-Z0-9_-]+)\/resolve$/);
+    if (errorResolveMatch && method === 'POST') {
+      const auth = await verifyAdminAuth(req, res, 'system.manage');
+      if (!auth) return true;
+
+      const body = await parseJsonBody(req).catch(() => ({}));
+      const notes = typeof body?.notes === 'string' ? body.notes.trim() : undefined;
+      const updated = await resolveSystemError({
+        id: errorResolveMatch[1],
+        adminEmail: auth.authUser.email,
+        notes,
+      });
+      if (!updated) {
+        sendJson(res, 404, { success: false, message: 'Error record not found.' });
+        return true;
+      }
+
+      await logSecurityEvent('ADMIN_SYSTEM_ERROR_RESOLVED', {
+        userId: auth.authUser.id,
+        userEmail: auth.authUser.email,
+        actorRole: auth.role,
+        ipAddress: clientIp,
+        details: { errorId: updated.id, referenceId: updated.referenceId },
+      }).catch(() => {});
+
+      sendJson(res, 200, { success: true, errorRecord: updated });
+      return true;
+    }
+
+    // System Error Monitoring: POST /api/admin/system/errors/:id/reopen
+    const errorReopenMatch = pathname.match(/^\/api\/admin\/system\/errors\/([a-zA-Z0-9_-]+)\/reopen$/);
+    if (errorReopenMatch && method === 'POST') {
+      const auth = await verifyAdminAuth(req, res, 'system.manage');
+      if (!auth) return true;
+
+      const updated = await reopenSystemError({ id: errorReopenMatch[1] });
+      if (!updated) {
+        sendJson(res, 404, { success: false, message: 'Error record not found.' });
+        return true;
+      }
+
+      await logSecurityEvent('ADMIN_SYSTEM_ERROR_REOPENED', {
+        userId: auth.authUser.id,
+        userEmail: auth.authUser.email,
+        actorRole: auth.role,
+        ipAddress: clientIp,
+        details: { errorId: updated.id, referenceId: updated.referenceId },
+      }).catch(() => {});
+
+      sendJson(res, 200, { success: true, errorRecord: updated });
       return true;
     }
 
@@ -5756,6 +5882,17 @@ export async function handleAdminApiRequest(
       return true;
     }
     console.error(`[Admin API Error] ${method} ${pathname}:`, err);
+    void captureSystemError({
+      severity: 'high',
+      source: 'backend',
+      category: 'backend_api',
+      title: 'Admin API Exception',
+      message: err?.message || String(err || 'Admin API error'),
+      route: pathname,
+      method,
+      httpStatus: 500,
+      stack: err?.stack || null,
+    }).catch(() => {});
     sendJson(res, 500, {
       success: false,
       message: 'An internal server error occurred while processing administrative operation.',

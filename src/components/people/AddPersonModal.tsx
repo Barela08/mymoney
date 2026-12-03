@@ -4,10 +4,8 @@ import {
   UserPlus,
   User,
   Phone,
-  Mail,
   FileText,
   Search,
-  Sparkles,
   CheckCircle2,
   Loader2,
   Users,
@@ -17,12 +15,12 @@ import {
   ShieldCheck,
   ArrowLeft,
   Clock,
-  Image as ImageIcon,
   Info,
 } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
 import { udharDeletionApi, SearchUserResult } from '../../lib/udharDeletionApi';
 import { normalizeSearchQuery } from '../../lib/sharedUdharEngine';
+import { ModalPortal } from '../common/ModalPortal';
 
 interface AddPersonModalProps {
   isOpen: boolean;
@@ -31,6 +29,7 @@ interface AddPersonModalProps {
   onRequestSent?: () => void;
   onOpenScanner?: () => void;
   onOpenProfile?: (personName: string, linkedUserId?: string | null) => void;
+  initialTab?: 'search' | 'qr' | 'manual';
 }
 
 export const AddPersonModal: React.FC<AddPersonModalProps> = ({
@@ -40,10 +39,11 @@ export const AddPersonModal: React.FC<AddPersonModalProps> = ({
   onRequestSent,
   onOpenScanner,
   onOpenProfile,
+  initialTab = 'search',
 }) => {
   const toast = useToast();
 
-  const [activeTab, setActiveTab] = useState<'search' | 'qr' | 'manual'>('search');
+  const [activeTab, setActiveTab] = useState<'search' | 'qr' | 'manual'>(initialTab);
 
   // Instant Live Search state
   const [searchQuery, setSearchQuery] = useState('');
@@ -63,18 +63,17 @@ export const AddPersonModal: React.FC<AddPersonModalProps> = ({
   const requestSeqRef = useRef<number>(0);
   const lastFetchedQueryRef = useRef<string>('');
 
-  // Manual Local Contact form state
+  // Local Person form state
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
-  const [email, setEmail] = useState('');
-  const [relationship, setRelationship] = useState('Friend');
   const [notes, setNotes] = useState('');
-  const [photoUrl, setPhotoUrl] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Reset modal state on close/open
+  // Sync tab on open & reset modal state on close
   useEffect(() => {
-    if (!isOpen) {
+    if (isOpen) {
+      setActiveTab(initialTab || 'search');
+    } else {
       abortControllerRef.current?.abort();
       setSelectedCandidate(null);
       setSearchError(null);
@@ -82,7 +81,7 @@ export const AddPersonModal: React.FC<AddPersonModalProps> = ({
       setIsSubmitting(false);
       lastFetchedQueryRef.current = '';
     }
-  }, [isOpen]);
+  }, [isOpen, initialTab]);
 
   // Debounced instant live search (280ms) with AbortController, sequence guard, and query dedup
   useEffect(() => {
@@ -242,29 +241,13 @@ export const AddPersonModal: React.FC<AddPersonModalProps> = ({
     }
   };
 
-  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (file.size > 500 * 1024) {
-      toast.error('Image Too Large', 'Please choose an image smaller than 500 KB.');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setPhotoUrl(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
-  };
-
   const handleManualSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSubmitting) return;
 
     const cleanName = name.trim();
     if (!cleanName || cleanName.length < 2) {
-      toast.error('Validation Error', 'Full name must be at least 2 characters.');
+      toast.error('Validation Error', "Person's Name must be at least 2 characters.");
       return;
     }
 
@@ -273,36 +256,43 @@ export const AddPersonModal: React.FC<AddPersonModalProps> = ({
       const res = await udharDeletionApi.saveContact({
         name: cleanName,
         phone: phone.trim() || undefined,
-        email: email.trim() || undefined,
-        photo_url: photoUrl.trim() || undefined,
-        relationship_type: relationship.trim() || 'Friend',
+        relationship_type: 'Friend',
         notes: notes.trim() || undefined,
-        linked_user_id: null, // Explicitly local contact — never silently auto-link
+        linked_user_id: null,
+        is_local_only: true,
       });
 
       if (res.success) {
         toast.success(
           'Local Person Added',
-          `"${cleanName}" saved as a local contact (no 2-way sync).`
+          `"${cleanName}" saved to Local People (no app account or notification sent).`
         );
         onPersonAdded(cleanName, null);
         setName('');
         setPhone('');
-        setEmail('');
         setNotes('');
-        setPhotoUrl('');
         onClose();
       }
     } catch (err: any) {
-      toast.error('Failed to Add Person', err.message || 'Could not save contact.');
+      toast.error('Failed to Add Person', err.message || 'Could not save local contact.');
     } finally {
       setIsSubmitting(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm animate-fade-in">
-      <div className="relative w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+    <ModalPortal>
+      <div
+        className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/75 backdrop-blur-sm overscroll-contain animate-fade-in"
+        onClick={() => !isSubmitting && onClose()}
+      >
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Add Person"
+          onClick={(e) => e.stopPropagation()}
+          className="relative w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom,0px))] shadow-2xl space-y-4 max-h-[92dvh] sm:max-h-[90dvh] overflow-y-auto overscroll-contain"
+        >
         {/* Header */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
@@ -314,7 +304,7 @@ export const AddPersonModal: React.FC<AddPersonModalProps> = ({
                 Add Person
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Search registered users, scan QR, or add local contact
+                Connect with an app user, scan QR, or add a local person
               </p>
             </div>
           </div>
@@ -341,7 +331,7 @@ export const AddPersonModal: React.FC<AddPersonModalProps> = ({
               }`}
             >
               <Search className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">Search People</span>
+              <span className="truncate">Connected Users</span>
             </button>
             <button
               type="button"
@@ -365,7 +355,7 @@ export const AddPersonModal: React.FC<AddPersonModalProps> = ({
               }`}
             >
               <UserPlus className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">Add Manually</span>
+              <span className="truncate">Local People</span>
             </button>
           </div>
         )}
@@ -582,7 +572,7 @@ export const AddPersonModal: React.FC<AddPersonModalProps> = ({
                           className="mt-1 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
                         >
                           <UserPlus className="w-3.5 h-3.5" />
-                          <span>Add Person Manually</span>
+                          <span>Add as Local Person</span>
                         </button>
                       </div>
                     )}
@@ -769,21 +759,20 @@ export const AddPersonModal: React.FC<AddPersonModalProps> = ({
               </div>
             )}
 
-            {/* Tab 3: Manual Add Form (Explicitly Local Contact Only) */}
+            {/* Tab 3: Local People (Strictly Local Only — No Registration or App Notifications) */}
             {activeTab === 'manual' && (
               <form onSubmit={handleManualSubmit} className="space-y-3.5 text-xs animate-fade-in">
                 <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 flex items-start gap-2.5 text-amber-900 dark:text-amber-200">
                   <Info className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                   <div className="text-[11px] leading-relaxed">
-                    <span className="font-bold block">Local / Manual Contact (No 2-Way Sync)</span>
-                    This person is stored only in your personal ledger and will never be silently
-                    auto-linked to another account. You can invite or connect them later anytime.
+                    <span className="font-bold block">Local People</span>
+                    Add people who do not use My Money Manager. Records stay private in your local ledger with no account required and no notifications sent.
                   </div>
                 </div>
 
                 <div>
                   <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Full Name <span className="text-rose-500">*</span>
+                    Person&apos;s Name <span className="text-rose-500">*</span>
                   </label>
                   <div className="relative">
                     <User className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -793,85 +782,31 @@ export const AddPersonModal: React.FC<AddPersonModalProps> = ({
                       autoFocus
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      placeholder="e.g. Rahul Sharma, Priya Singh"
+                      placeholder="e.g. Rahul Sharma, Milkman, Shopkeeper"
                       className="w-full pl-9 pr-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs font-bold focus:ring-2 focus:ring-emerald-500"
                     />
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      Mobile (Optional)
-                    </label>
-                    <div className="relative">
-                      <Phone className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                      <input
-                        type="tel"
-                        value={phone}
-                        onChange={(e) => setPhone(e.target.value)}
-                        placeholder="e.g. 9876543210"
-                        className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs font-medium focus:ring-2 focus:ring-emerald-500"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      Email (Optional)
-                    </label>
-                    <div className="relative">
-                      <Mail className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                      <input
-                        type="email"
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="email@domain.com"
-                        className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs font-medium focus:ring-2 focus:ring-emerald-500"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      Relationship Tag
-                    </label>
-                    <select
-                      value={relationship}
-                      onChange={(e) => setRelationship(e.target.value)}
-                      className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs font-semibold focus:ring-2 focus:ring-emerald-500"
-                    >
-                      <option value="Friend">Friend</option>
-                      <option value="Roommate">Roommate</option>
-                      <option value="Colleague">Colleague</option>
-                      <option value="Family">Family</option>
-                      <option value="Business">Business</option>
-                      <option value="Other">Other</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      Profile Photo (Optional)
-                    </label>
-                    <label className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 hover:border-emerald-500 bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 font-semibold cursor-pointer">
-                      <ImageIcon className="w-3.5 h-3.5 text-slate-400" />
-                      <span className="truncate">{photoUrl ? 'Photo Attached' : 'Upload Image'}</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={handlePhotoUpload}
-                        className="hidden"
-                      />
-                    </label>
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Mobile Number <span className="text-slate-400 font-normal">(Optional)</span>
+                  </label>
+                  <div className="relative">
+                    <Phone className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="tel"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      placeholder="e.g. 9876543210"
+                      className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs font-medium focus:ring-2 focus:ring-emerald-500"
+                    />
                   </div>
                 </div>
 
                 <div>
                   <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Personal Note (Optional)
+                    Notes <span className="text-slate-400 font-normal">(Optional)</span>
                   </label>
                   <div className="relative">
                     <FileText className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
@@ -879,7 +814,7 @@ export const AddPersonModal: React.FC<AddPersonModalProps> = ({
                       rows={2}
                       value={notes}
                       onChange={(e) => setNotes(e.target.value)}
-                      placeholder="e.g. Flatmate for flat 402, shared grocery expense..."
+                      placeholder="e.g. Flatmate for 402, Kirana store..."
                       className="w-full pl-9 pr-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs font-medium focus:ring-2 focus:ring-emerald-500"
                     />
                   </div>
@@ -899,14 +834,15 @@ export const AddPersonModal: React.FC<AddPersonModalProps> = ({
                     disabled={isSubmitting}
                     className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 disabled:opacity-50 text-white text-xs font-bold transition-all cursor-pointer shadow-md shadow-emerald-600/30"
                   >
-                    {isSubmitting ? 'Saving...' : 'Save Local Contact'}
+                    {isSubmitting ? 'Saving...' : 'Add Local Person'}
                   </button>
                 </div>
               </form>
             )}
           </>
         )}
+        </div>
       </div>
-    </div>
+    </ModalPortal>
   );
 };

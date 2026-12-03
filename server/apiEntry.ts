@@ -1,4 +1,5 @@
 import { handleApiRequest } from './api.js';
+import { captureSystemError } from './errorMonitor.js';
 
 function sendSafeJson(res: any, statusCode: number, payload: Record<string, any>) {
   if (res.writableEnded || res.headersSent) return;
@@ -52,6 +53,17 @@ export default async function handler(req: any, res: any) {
     }
   } catch (error: any) {
     console.error('[API Serverless Error]:', error?.message || error);
+    void captureSystemError({
+      severity: 'critical',
+      source: 'backend',
+      category: 'backend_api',
+      title: 'API Serverless Entry Exception',
+      message: error?.message || String(error || 'Unhandled serverless error'),
+      route: String(req?.url || '/api').split('?')[0],
+      method: req?.method || 'GET',
+      httpStatus: 500,
+      stack: error?.stack || null,
+    }).catch(() => {});
     sendSafeJson(res, 500, {
       success: false,
       code: 'INTERNAL_SERVER_ERROR',

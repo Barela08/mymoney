@@ -48,6 +48,7 @@ export const NotificationBell: React.FC<Props> = ({
     markAllAsRead,
     deleteNotification,
     respondToConnectionNotification,
+    respondToUdharTransactionNotification,
   } = useNotifications();
   const toast = useToast();
 
@@ -108,6 +109,31 @@ export const NotificationBell: React.FC<Props> = ({
       );
     } catch (err: any) {
       toast.error('Action Failed', err?.message || 'Could not update connection request.');
+    } finally {
+      setActingNotifId(null);
+    }
+  };
+
+  const handleUdharNotifAction = async (
+    e: React.MouseEvent,
+    n: UserNotification,
+    udharId: string,
+    action: 'accept' | 'reject'
+  ) => {
+    e.stopPropagation();
+    if (actingNotifId) return;
+    try {
+      setActingNotifId(n.id);
+      const res = await respondToUdharTransactionNotification(n.id, udharId, action);
+      toast.success(
+        action === 'accept' ? 'Udhaar Accepted' : 'Udhaar Rejected',
+        res.message ||
+          (action === 'accept'
+            ? 'Udhaar entry confirmed and added to your ledger.'
+            : 'Udhaar request rejected.')
+      );
+    } catch (err: any) {
+      toast.error('Action Failed', err?.message || 'Could not update Udhaar request.');
     } finally {
       setActingNotifId(null);
     }
@@ -274,9 +300,14 @@ export const NotificationBell: React.FC<Props> = ({
               previewList.map((n) => {
                 const meta = (n.metadata && typeof n.metadata === 'object' ? n.metadata : {}) as Record<string, any>;
                 const isConnectionRequest = meta.actionType === 'udhar_connection_request';
+                const udharTxId = String(meta.udharId || meta.linkId || n.related_entity_id || '');
+                const isUdharConfirmRequest =
+                  meta.actionType === 'udhar_confirmation_request' && Boolean(udharTxId);
                 const requestStatus = String(meta.requestStatus || '').toLowerCase();
                 const isPendingRequestAction =
                   isConnectionRequest && (!requestStatus || requestStatus === 'pending');
+                const isPendingUdharAction =
+                  isUdharConfirmRequest && (!requestStatus || requestStatus === 'pending');
                 const isQrDirectConnected = meta.actionType === 'udhar_qr_connected';
                 const avatarSrc = meta.initiatorAvatar || meta.requesterAvatar || null;
                 const actorName = meta.initiatorName || meta.requesterName || '';
@@ -345,7 +376,7 @@ export const NotificationBell: React.FC<Props> = ({
                                 type="button"
                                 disabled={actingNotifId === n.id}
                                 onClick={(e) => void handleConnectionNotifAction(e, n, 'accept')}
-                                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[10px] font-bold cursor-pointer inline-flex items-center gap-1"
+                                className="min-h-[34px] px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[11px] font-bold cursor-pointer inline-flex items-center gap-1"
                               >
                                 {actingNotifId === n.id ? (
                                   <Loader2 className="w-3 h-3 animate-spin" />
@@ -358,7 +389,52 @@ export const NotificationBell: React.FC<Props> = ({
                                 type="button"
                                 disabled={actingNotifId === n.id}
                                 onClick={(e) => void handleConnectionNotifAction(e, n, 'reject')}
-                                className="px-2.5 py-1 rounded-lg bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 disabled:opacity-50 text-slate-700 dark:text-slate-200 text-[10px] font-bold cursor-pointer inline-flex items-center gap-1"
+                                className="min-h-[34px] px-3 py-1 rounded-lg bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 disabled:opacity-50 text-slate-700 dark:text-slate-200 text-[11px] font-bold cursor-pointer inline-flex items-center gap-1"
+                              >
+                                <X className="w-3 h-3" />
+                                <span>Reject</span>
+                              </button>
+                            </>
+                          ) : (
+                            <span
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-bold capitalize ${
+                                requestStatus === 'accepted'
+                                  ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              {requestStatus === 'accepted'
+                                ? 'Accepted'
+                                : requestStatus === 'cancelled'
+                                  ? 'Cancelled'
+                                  : 'Rejected'}
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      {isUdharConfirmRequest && (
+                        <div className="mt-2 flex items-center gap-1.5 flex-wrap">
+                          {isPendingUdharAction ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={actingNotifId === n.id}
+                                onClick={(e) => void handleUdharNotifAction(e, n, udharTxId, 'accept')}
+                                className="min-h-[34px] px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[11px] font-bold cursor-pointer inline-flex items-center gap-1"
+                              >
+                                {actingNotifId === n.id ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                ) : (
+                                  <Check className="w-3 h-3" />
+                                )}
+                                <span>Accept</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={actingNotifId === n.id}
+                                onClick={(e) => void handleUdharNotifAction(e, n, udharTxId, 'reject')}
+                                className="min-h-[34px] px-3 py-1 rounded-lg bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 disabled:opacity-50 text-slate-700 dark:text-slate-200 text-[11px] font-bold cursor-pointer inline-flex items-center gap-1"
                               >
                                 <X className="w-3 h-3" />
                                 <span>Reject</span>

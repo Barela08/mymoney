@@ -25,6 +25,7 @@ import { ProfileSecurityAndUpiCards } from './ProfileSecurityAndUpiCards';
 import { ConfirmModal } from '../common/ConfirmModal';
 import { AccountDeletionSection } from './AccountDeletionSection';
 import { ProfilePhotoUploadModal } from './ProfilePhotoUploadModal';
+import { ModalPortal } from '../common/ModalPortal';
 import { Camera } from 'lucide-react';
 
 interface UserProfileSectionProps {
@@ -463,8 +464,13 @@ export const UserProfileSection: React.FC<UserProfileSectionProps> = ({
 
       {/* Edit Profile Modal */}
       {isEditModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in">
-          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-6 border border-slate-200 dark:border-slate-800 shadow-2xl space-y-4">
+        <ModalPortal>
+          <div className="fixed inset-0 z-[90] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-fade-in">
+            <div
+              role="dialog"
+              aria-modal="true"
+              className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full max-h-[92dvh] sm:max-h-[90dvh] overflow-y-auto overscroll-contain p-5 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-2xl space-y-4"
+            >
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <h3 className="font-bold text-base text-slate-900 dark:text-slate-100">
                 Edit Profile Information
@@ -538,12 +544,18 @@ export const UserProfileSection: React.FC<UserProfileSectionProps> = ({
             </form>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {/* Change Password Modal */}
       {isPasswordModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in">
-          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-6 border border-slate-200 dark:border-slate-800 shadow-2xl space-y-4">
+        <ModalPortal>
+          <div className="fixed inset-0 z-[90] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-fade-in">
+            <div
+              role="dialog"
+              aria-modal="true"
+              className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full max-h-[92dvh] sm:max-h-[90dvh] overflow-y-auto overscroll-contain p-5 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-2xl space-y-4"
+            >
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <h3 className="font-bold text-base text-slate-900 dark:text-slate-100 flex items-center gap-2">
                 <KeyRound className="w-4 h-4 text-emerald-500" />
@@ -653,6 +665,7 @@ export const UserProfileSection: React.FC<UserProfileSectionProps> = ({
             </form>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {/* Logout All Devices Confirm Modal */}

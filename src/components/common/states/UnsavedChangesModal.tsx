@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertTriangle, X } from 'lucide-react';
+import { ModalPortal } from '../ModalPortal';
 
 export interface UnsavedChangesModalProps {
   isOpen: boolean;
@@ -27,13 +28,14 @@ export const UnsavedChangesModal: React.FC<UnsavedChangesModalProps> = ({
       : 'You have unsaved changes in this form. If you close now, your edits will be permanently lost.');
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="unsaved-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm animate-fade-in"
-    >
-      <div className="relative w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl p-6 overflow-hidden">
+    <ModalPortal>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="unsaved-modal-title"
+        className="fixed inset-0 z-[110] flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-sm animate-fade-in"
+      >
+        <div className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl p-6">
         <button
           onClick={onStay}
           className="absolute top-4 right-4 p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
@@ -74,5 +76,6 @@ export const UnsavedChangesModal: React.FC<UnsavedChangesModalProps> = ({
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 };

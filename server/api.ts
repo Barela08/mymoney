@@ -56,10 +56,17 @@ import {
   sendUdharCreatedEmails,
   sendUdharSettledEmails,
   sendUdharUpdatedEmails,
+  sendUdharAcceptedEmails,
+  sendUdharRejectedEmails,
   sendContactInvitationEmail,
   sendComplaintSubmissionEmails,
   sendSupportTicketSubmissionEmails,
 } from './email.js';
+import {
+  captureSystemError,
+  captureFrontendClientError,
+  installGlobalProcessErrorHandlers,
+} from './errorMonitor.js';
 import { APP_CONFIG } from './config.js';
 import {
   getMaintenanceSettings,
@@ -212,6 +219,7 @@ import {
 } from './healthMonitor.js';
 
 ensurePeriodicHealthMonitorStarted();
+installGlobalProcessErrorHandlers();
 
 async function syncSupabaseAuthPassword(email: string, newPassword: string): Promise<void> {
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '';
@@ -573,7 +581,11 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
   }
 
   // Real-time HTTP latency & status telemetry (skip long-lived SSE stream)
-  if (pathname !== '/api/public/site-config/stream' && !(res as any).__mmTelemetryHooked) {
+  if (
+    pathname !== '/api/public/site-config/stream' &&
+    !(res as any).__mmTelemetryHooked &&
+    typeof (res as any).on === 'function'
+  ) {
     (res as any).__mmTelemetryHooked = true;
     const reqStart = Date.now();
     res.on('finish', () => {
@@ -662,6 +674,34 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       cache: appCache.getStats(),
       timestamp: new Date().toISOString(),
     });
+    return true;
+  }
+
+  // Client runtime & 5xx API error intake (sanitized, rate-limited, excludes routine 4xx validation errors)
+  if (pathname === '/api/system/client-error' && method === 'POST') {
+    const rate = await checkRateLimitAsync(`client_error:${clientIp}`, 30, 60_000, 'CLIENT_ERROR_REPORT');
+    if (!rate.allowed) {
+      sendJson(res, 429, { success: false, captured: false, message: 'Too many error reports.' });
+      return true;
+    }
+    try {
+      const body = await parseJsonBody(req, 64 * 1024).catch(() => ({}));
+      const authUser = await authenticateRequest(req).catch(() => null);
+      const outcome = await captureFrontendClientError({
+        ip: clientIp,
+        userId: authUser?.id || null,
+        userAgent,
+        payload: body && typeof body === 'object' ? body : {},
+      });
+      sendJson(res, 200, {
+        success: true,
+        captured: outcome.captured,
+        ignoredReason: outcome.ignoredReason || null,
+        referenceId: outcome.error?.referenceId || null,
+      });
+    } catch {
+      sendJson(res, 200, { success: true, captured: false });
+    }
     return true;
   }
 
@@ -1516,6 +1556,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
     // ---------------------------------------------------------
     const isMaintenanceExemptPath =
       pathname === '/api/health' ||
+      pathname === '/api/system/client-error' ||
       pathname === '/api/public/site-config' ||
       pathname === '/api/public/site-config/stream' ||
       pathname.startsWith('/api/branding/assets/') ||
@@ -4989,7 +5030,8 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       const relationshipType = (body.relationship_type || body.relationshipType || 'Friend').trim();
       const notes = (body.notes || '').trim();
       const photoUrl = (body.photo_url || body.photoUrl || '').trim() || null;
-      let linkedUserId = (body.linked_user_id || body.linkedUserId || '').trim() || null;
+      const isLocalOnly = Boolean(body.is_local_only ?? body.isLocalOnly ?? body.mode === 'local');
+      let linkedUserId = isLocalOnly ? null : (body.linked_user_id || body.linkedUserId || '').trim() || null;
 
       if (!name) {
         sendJson(res, 400, { success: false, message: "Person's name is required." });
@@ -5039,7 +5081,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
           )
         : await query(
             `SELECT * FROM public.udhar_contacts
-             WHERE user_id = $1 AND LOWER(TRIM(name)) = LOWER(TRIM($2))
+             WHERE user_id = $1 AND linked_user_id IS NULL AND LOWER(TRIM(name)) = LOWER(TRIM($2))
              LIMIT 1`,
             [authUser.id, name]
           );
@@ -6601,11 +6643,12 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         return true;
       }
 
+      const isLocalOnly = !isExplicitQrEndpoint && Boolean(body.is_local_only ?? body.isLocalOnly ?? body.mode === 'local');
       let counterpartName = (body.counterpart_name || body.person_name || '').trim();
-      const counterpartUserId = (body.counterpart_user_id || body.counterpartUserId || '').trim() || null;
-      let qrToken = (body.qr_token || body.qrToken || body.pairingToken || '').trim();
-      let pairingCode = (body.pairing_code || body.pairingCode || '').replace(/\s+/g, '').trim().toUpperCase();
-      const qrDataRaw = (body.qrData || body.qr_data || '').trim();
+      const counterpartUserId = isLocalOnly ? null : (body.counterpart_user_id || body.counterpartUserId || '').trim() || null;
+      let qrToken = isLocalOnly ? '' : (body.qr_token || body.qrToken || body.pairingToken || '').trim();
+      let pairingCode = isLocalOnly ? '' : (body.pairing_code || body.pairingCode || '').replace(/\s+/g, '').trim().toUpperCase();
+      const qrDataRaw = isLocalOnly ? '' : (body.qrData || body.qr_data || '').trim();
       const direction = body.direction;
       const amount = roundMoney(parseFloat(body.amount));
       const txDate = body.transaction_date || body.date || new Date().toISOString().split('T')[0];
@@ -6794,11 +6837,12 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
           );
 
           const counterpartDirection = direction === 'gave' ? 'took' : 'gave';
-          await client.query(
+          const userBRes = await client.query(
             `INSERT INTO public.udhar_transactions (
               link_id, user_id, counterpart_user_id, counterpart_name, direction, original_amount, current_balance, paid_amount,
               transaction_date, due_date, notes, attachment_url, status, confirmation_status, is_initiator, idempotency_key
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8, $9, $10, $11, $12, $13, FALSE, $14)`,
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8, $9, $10, $11, $12, $13, FALSE, $14)
+            RETURNING *`,
             [
               linkId,
               registeredUser.id,
@@ -6889,6 +6933,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
             details: { linkId, counterpartId: registeredUser.id, amount, direction, creationMethod: verifiedCreationMethod },
           });
 
+          const recipientUdharId = userBRes.rows[0]?.id || userARes.rows[0].id;
           if (isInstantQr) {
             const viaLabel = verifiedCreationMethod === 'qr' ? 'QR code' : 'confirmation code';
             Promise.all([
@@ -6900,7 +6945,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
                 type: 'success',
                 deepLink: 'people',
                 dedupeKey: `udhar_qr_rec_${linkId}`,
-                metadata: { actionType: 'udhar_qr_confirmed', linkId, udharId: userARes.rows[0].id, amount, creationMethod: verifiedCreationMethod },
+                metadata: { actionType: 'udhar_qr_confirmed', linkId, udharId: recipientUdharId, amount, creationMethod: verifiedCreationMethod },
                 channels: ['in_app', 'push'],
               }),
               createNotification({
@@ -6928,10 +6973,12 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
               metadata: {
                 actionType: 'udhar_confirmation_request',
                 linkId,
-                udharId: userARes.rows[0].id,
+                udharId: recipientUdharId,
                 requesterUserId: authUser.id,
                 requesterName: authUser.full_name,
+                requesterAvatar: authUser.avatar_url || null,
                 amount,
+                requestStatus: 'pending',
                 creationMethod: 'manual',
               },
               channels: ['in_app', 'push'],
@@ -7027,6 +7074,23 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
             dueDate,
           }).catch((e) => console.warn('[Notify Udhar Created Error]:', e));
 
+          sendUdharCreatedEmails({
+            transactionId: singleRes.rows[0].id,
+            linkId,
+            initiatorUserId: authUser.id,
+            initiatorName: authUser.full_name || 'My Money User',
+            initiatorEmail: authUser.email,
+            counterpartUserId: null,
+            counterpartName,
+            counterpartEmail: null,
+            direction,
+            amount,
+            description: description || plainNotes || undefined,
+            transactionDate: txDate,
+            status: 'confirmed',
+            isLocalOnly: true,
+          }).catch((e) => console.warn('[Udhar Local Created Email Error]:', e));
+
           const createdRow = singleRes.rows[0];
           syncBusinessRecordToSecondary({
             collection: 'udhar_transactions',
@@ -7079,7 +7143,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         return true;
       }
 
-      const txRes = await query('SELECT * FROM public.udhar_transactions WHERE id = $1 AND user_id = $2', [txId, authUser.id]);
+      const txRes = await query('SELECT * FROM public.udhar_transactions WHERE (id = $1 OR link_id = $1) AND user_id = $2 LIMIT 1', [txId, authUser.id]);
       if (txRes.rows.length === 0) {
         sendJson(res, 404, { success: false, message: 'Transaction not found.' });
         return true;
@@ -7133,6 +7197,20 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
           metadata: { actionType: 'udhar_accepted', linkId: tx.link_id, udharId: tx.id, acceptedBy: authUser.id },
           channels: ['in_app', 'push'],
         }).catch(() => {});
+
+        sendUdharAcceptedEmails({
+          transactionId: tx.id,
+          linkId: tx.link_id,
+          creatorUserId: tx.counterpart_user_id,
+          creatorName: tx.counterpart_name || 'Friend',
+          deciderUserId: authUser.id,
+          deciderName: authUser.full_name || 'Recipient',
+          deciderEmail: authUser.email,
+          amount: parseFloat(tx.original_amount) || 0,
+          directionForCreator: tx.direction === 'gave' ? 'took' : 'gave',
+          description: note || meta.description || undefined,
+          transactionDate: tx.transaction_date,
+        }).catch((e) => console.warn('[Udhar Accepted Email Error]:', e));
       }
 
       await logSecurityEvent('UDHAR_CONFIRMED', {
@@ -7164,7 +7242,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         return true;
       }
 
-      const txRes = await query('SELECT * FROM public.udhar_transactions WHERE id = $1 AND user_id = $2', [txId, authUser.id]);
+      const txRes = await query('SELECT * FROM public.udhar_transactions WHERE (id = $1 OR link_id = $1) AND user_id = $2 LIMIT 1', [txId, authUser.id]);
       if (txRes.rows.length === 0) {
         sendJson(res, 404, { success: false, message: 'Transaction not found.' });
         return true;
@@ -7233,6 +7311,21 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
           metadata: { actionType: 'udhar_rejected', linkId: tx.link_id, udharId: tx.id, rejectedBy: authUser.id, reason: cleanReason },
           channels: ['in_app', 'push'],
         }).catch(() => {});
+
+        sendUdharRejectedEmails({
+          transactionId: tx.id,
+          linkId: tx.link_id,
+          creatorUserId: tx.counterpart_user_id,
+          creatorName: tx.counterpart_name || 'Friend',
+          deciderUserId: authUser.id,
+          deciderName: authUser.full_name || 'Recipient',
+          deciderEmail: authUser.email,
+          amount: parseFloat(tx.original_amount) || 0,
+          directionForCreator: tx.direction === 'gave' ? 'took' : 'gave',
+          description: note || meta.description || undefined,
+          transactionDate: tx.transaction_date,
+          reason: cleanReason,
+        }).catch((e) => console.warn('[Udhar Rejected Email Error]:', e));
       }
 
       await logSecurityEvent('UDHAR_REJECTED', {
@@ -7562,6 +7655,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
               settlementDate: repayDate,
               updatedBalance: newBalance,
               direction: tx.direction,
+              isLocalOnly: !tx.counterpart_user_id,
             }).catch((e) => console.warn('[Udhar Settled Email Error]:', e));
           }
         }
@@ -7703,6 +7797,23 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
               authUser.id,
             ]
           ).catch(() => {});
+        }
+
+        if (isSettled) {
+          sendUdharSettledEmails({
+            transactionId: tx.id,
+            linkId: tx.link_id,
+            initiatorUserId: authUser.id,
+            initiatorName: authUser.full_name || 'My Money User',
+            initiatorEmail: authUser.email,
+            counterpartUserId: tx.counterpart_user_id || rep.recorded_by_user_id || null,
+            counterpartName: tx.counterpart_name,
+            amountSettled: parseFloat(rep.amount) || 0,
+            settlementDate: rep.repayment_date || new Date().toISOString().split('T')[0],
+            updatedBalance: 0,
+            direction: tx.direction,
+            isLocalOnly: !tx.counterpart_user_id,
+          }).catch((e) => console.warn('[Udhar Settled Email Error]:', e));
         }
 
         sendJson(res, 200, {
@@ -7981,6 +8092,8 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
           description: nextPlainNote || undefined,
           transactionDate: updatedDate,
           status: newStatus,
+          updateRevision: `${updatedAmt}:${updatedDate}:${newStatus}:${editReason.slice(0, 32)}`,
+          isLocalOnly: !tx.counterpart_user_id,
         }).catch((e) => console.warn('[Udhar Updated Email Error]:', e));
 
         sendJson(res, 200, {
@@ -8129,6 +8242,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
           settlementDate: settleDate,
           updatedBalance: 0,
           direction: tx.direction,
+          isLocalOnly: !tx.counterpart_user_id,
         }).catch((e) => console.warn('[Udhar Settled Email Error]:', e));
 
         await logSecurityEvent('UDHAR_SETTLED_IN_FULL', {
@@ -10958,6 +11072,17 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       return true;
     }
     console.error(`[API Error] ${method} ${pathname}:`, err);
+    void captureSystemError({
+      severity: 'critical',
+      source: 'backend',
+      category: 'backend_api',
+      title: 'Unhandled API Route Exception',
+      message: err?.message || String(err || 'Unhandled server error'),
+      route: pathname,
+      method,
+      httpStatus: 500,
+      stack: err?.stack || null,
+    }).catch(() => {});
     sendJson(res, 500, {
       success: false,
       message: 'An internal server security error occurred. Please try again later.',
