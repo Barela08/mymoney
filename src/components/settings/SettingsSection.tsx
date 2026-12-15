@@ -125,12 +125,26 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
 
   useEffect(() => {
     if (!initialTab) return;
+    if (typeof window !== 'undefined' && window.location.hash && initialTab === 'appearance') {
+      return;
+    }
     if (initialTab === 'profile') {
       setActiveTab('security');
     } else {
       setActiveTab(initialTab as SettingsTabId);
     }
   }, [initialTab]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (activeTab === 'privacy' && window.location.hash === '#auto-detection') {
+      const t = window.setTimeout(() => {
+        document.getElementById('upi-auto-detection-settings')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 140);
+      return () => window.clearTimeout(t);
+    }
+    return undefined;
+  }, [activeTab]);
 
   // Language state & preference
   const [selectedLanguage, setSelectedLanguage] = useState<string>(() => {

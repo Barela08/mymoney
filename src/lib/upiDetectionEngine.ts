@@ -213,6 +213,9 @@ export interface ParseNotificationResult {
 export interface ExpenseDetectionSettings {
   enabled: boolean;
   autoPopupEnabled: boolean;
+  sideDockEnabled: boolean;
+  autoSaveOnReason: boolean;
+  overlayBubbleEnabled: boolean;
   onboardingCompleted: boolean;
   supportedApps: Record<string, boolean>;
   lastDetectionAt: string | null;
@@ -252,8 +255,11 @@ export function getDefaultSupportedAppsMap(): Record<string, boolean> {
 
 export function getDefaultDetectionSettings(): ExpenseDetectionSettings {
   return {
-    enabled: false,
+    enabled: true,
     autoPopupEnabled: true,
+    sideDockEnabled: true,
+    autoSaveOnReason: true,
+    overlayBubbleEnabled: true,
     onboardingCompleted: false,
     supportedApps: getDefaultSupportedAppsMap(),
     lastDetectionAt: null,
@@ -999,6 +1005,192 @@ export function mapUpiCategoryToExpensePayload(
       detection_confidence: detected.detectionConfidence,
       amount_paise: detected.amountPaise,
     },
+  };
+}
+
+// ============================================================================
+// SMART REASON -> CATEGORY AUTO-INFERENCE & QUICK PAYMENT TEXT PARSER
+// ============================================================================
+
+export const QUICK_ADD_AUTO_SAVE_DELAY_MS = 1350;
+
+export const QUICK_REASON_PRESETS: Array<{
+  label: string;
+  reason: string;
+  category: UpiExpenseCategoryId;
+}> = [
+  { label: 'Chai / Snacks', reason: 'Chai & snacks', category: 'Food' },
+  { label: 'Food / Khana', reason: 'Meal / Khana', category: 'Food' },
+  { label: 'Sabzi / Kirana', reason: 'Groceries & sabzi', category: 'Groceries' },
+  { label: 'Petrol / Diesel', reason: 'Petrol / Fuel', category: 'Fuel' },
+  { label: 'Auto / Travel', reason: 'Travel / Auto fare', category: 'Travel' },
+  { label: 'Recharge / Bill', reason: 'Mobile recharge / Bill', category: 'Recharge' },
+  { label: 'Dawai / Medical', reason: 'Medicine / Medical', category: 'Medical' },
+  { label: 'Shopping', reason: 'Shopping', category: 'Shopping' },
+];
+
+const REASON_CATEGORY_RULES: Array<{
+  category: UpiExpenseCategoryId;
+  pattern: RegExp;
+}> = [
+  {
+    category: 'Fuel',
+    pattern:
+      /\b(petrol|diesel|cng|fuel|pump|hpcl|bpcl|ioc|indian\s*oil|bharat\s*petroleum|shell|ev\s*charg|tanki)\b/i,
+  },
+  {
+    category: 'Medical',
+    pattern:
+      /\b(dawai|dawa|medicine|meds|pharmacy|chemist|apollo|medplus|1mg|pharmeasy|doctor|clinic|hospital|lab|test|xray|tablet|health|ilaj|checkup)\b/i,
+  },
+  {
+    category: 'Groceries',
+    pattern:
+      /\b(sabzi|sabji|vegetable|veggies|fruit|fal|doodh|milk|kirana|ration|grocery|groceries|dmart|blinkit|zepto|instamart|bigbasket|atta|chawal|dal|bread|anda|egg|paneer|supermarket|mart)\b/i,
+  },
+  {
+    category: 'Food',
+    pattern:
+      /\b(chai|tea|coffee|nashta|breakfast|lunch|dinner|khana|meal|roti|thali|tiffin|mess|canteen|samosa|kachori|poha|vada|maggi|momos|biryani|pizza|burger|swiggy|zomato|restaurant|cafe|dhaba|hotel|ice\s*cream|juice|mithai|sweets|snacks?|bakery)\b/i,
+  },
+  {
+    category: 'Rent',
+    pattern:
+      /\b(rent|kiraya|room\s*rent|flat\s*rent|pg\s*rent|hostel|maintenance|society\s*charge|landlord|makan\s*malik)\b/i,
+  },
+  {
+    category: 'Recharge',
+    pattern:
+      /\b(recharge|jio|airtel|vi|vodafone|bsnl|dth|tatasky|tata\s*play|dishtv|data\s*pack|prepaid|postpaid|broadband|wifi|fiber|internet)\b/i,
+  },
+  {
+    category: 'Bills',
+    pattern:
+      /\b(bill|bijli|electricity|light\s*bill|water\s*bill|pani|gas|cylinder|lpg|indane|hp\s*gas|bharat\s*gas|emi|loan|insurance|tax|fastag)\b/i,
+  },
+  {
+    category: 'Travel',
+    pattern:
+      /\b(auto|rickshaw|rikshaw|cab|uber|ola|rapido|metro|bus|train|irctc|ticket|flight|travel|safar|petrol\s*share|parking|toll|yatra|redbus)\b/i,
+  },
+  {
+    category: 'Education',
+    pattern:
+      /\b(fees?|tuition|school|college|coaching|book|books|kitab|copy|notebook|pen|stationery|exam|course|udemy|coursera|library|printout|xerox|photocopy)\b/i,
+  },
+  {
+    category: 'Entertainment',
+    pattern:
+      /\b(movie|cinema|pvr|inox|bookmyshow|netflix|prime|hotstar|spotify|youtube|game|gaming|party|outing|picnic|concert|fun)\b/i,
+  },
+  {
+    category: 'Shopping',
+    pattern:
+      /\b(shop|shopping|kapde|clothes|shirt|jeans|shoes|joota|amazon|flipkart|myntra|ajio|meesho|nykaa|gift|bag|watch|mobile\s*cover|electronics)\b/i,
+  },
+  {
+    category: 'Personal',
+    pattern:
+      /\b(haircut|salon|barber|parlour|parlor|shave|nai|laundry|dhobi|iron|press|gym|fitness|cosmetic|soap|shampoo|personal)\b/i,
+  },
+];
+
+/**
+ * Infers one of the 13 structured expense categories from a free-text user reason
+ * (supports Hindi/Hinglish/English words) and optional merchant name.
+ */
+export function inferCategoryFromReason(
+  reason: string,
+  merchantName?: string | null
+): UpiExpenseCategoryId {
+  const combined = `${reason || ''} ${merchantName || ''}`.trim();
+  if (!combined) return 'Other';
+
+  // Prefer explicit reason keywords before merchant name fallback
+  const reasonOnly = (reason || '').trim();
+  if (reasonOnly) {
+    for (const rule of REASON_CATEGORY_RULES) {
+      if (rule.pattern.test(reasonOnly)) {
+        return rule.category;
+      }
+    }
+  }
+
+  const merchantOnly = (merchantName || '').trim();
+  if (merchantOnly) {
+    for (const rule of REASON_CATEGORY_RULES) {
+      if (rule.pattern.test(merchantOnly)) {
+        return rule.category;
+      }
+    }
+  }
+
+  return 'Other';
+}
+
+export interface ParsedQuickPaymentText {
+  amountRupees: number;
+  amountPaise: number;
+  merchantName: string | null;
+  sourceApp: string;
+  upiId: string | null;
+  utrNumber: string | null;
+  rrn: string | null;
+  upiTransactionId: string | null;
+  inferredCategory: UpiExpenseCategoryId;
+}
+
+/**
+ * Parses a pasted UPI notification, bank debit SMS, or shared payment message.
+ * Strictly ignores incoming credits, OTP/PIN messages, and failed transfers.
+ * Never fabricates amounts or missing references.
+ */
+export function parseManualOrSmsPaymentText(rawText: string): ParsedQuickPaymentText | null {
+  const cleaned = String(rawText || '').replace(/\s+/g, ' ').trim();
+  if (!cleaned) return null;
+
+  if (SENSITIVE_OR_NON_PAYMENT_RE.test(cleaned)) return null;
+  if (FAILED_STATUS_RE.test(cleaned)) return null;
+  if (INCOMING_DIRECTION_RE.test(cleaned) && !OUTGOING_DIRECTION_RE.test(cleaned)) {
+    return null;
+  }
+
+  // If user pasted a plain positive amount ("250") or full text ("Paid ₹250 to Tea Stall")
+  let amountPaise = extractInrAmountPaise(cleaned);
+  if (amountPaise === null) {
+    const bareMatch = cleaned.match(/(?:^|\s)([0-9]+(?:\.[0-9]{1,2})?)(?:\s|$)/);
+    if (bareMatch?.[1]) {
+      const val = Math.round(Number(bareMatch[1]) * 100);
+      if (Number.isFinite(val) && val > 0 && val <= 10_000_000_000) {
+        amountPaise = val;
+      }
+    }
+  }
+
+  if (amountPaise === null || amountPaise <= 0) return null;
+
+  const merchantName = extractMerchantGeneric('', cleaned);
+  const upiId = extractExplicitUpiId(cleaned);
+  const { upiTransactionId, utrNumber, rrn } = extractPaymentReferences(cleaned);
+
+  let sourceApp = 'UPI';
+  if (/google\s*pay|gpay/i.test(cleaned)) sourceApp = 'Google Pay';
+  else if (/phonepe/i.test(cleaned)) sourceApp = 'PhonePe';
+  else if (/paytm/i.test(cleaned)) sourceApp = 'Paytm';
+  else if (/bhim/i.test(cleaned)) sourceApp = 'BHIM UPI';
+  else if (/amazon\s*pay/i.test(cleaned)) sourceApp = 'Amazon Pay UPI';
+  else if (/\bcred\b/i.test(cleaned)) sourceApp = 'CRED UPI';
+
+  return {
+    amountRupees: Math.round(amountPaise) / 100,
+    amountPaise,
+    merchantName,
+    sourceApp,
+    upiId,
+    utrNumber,
+    rrn,
+    upiTransactionId,
+    inferredCategory: inferCategoryFromReason(cleaned, merchantName),
   };
 }
 

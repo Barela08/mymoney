@@ -25,6 +25,8 @@ import crypto from 'crypto';
 import { query, isDatabaseAvailable } from './db.js';
 import { authenticateRequest, type AuthenticatedUser } from './auth.js';
 import { checkRateLimit, logSecurityEvent } from './security.js';
+import { upsertUserTransactionViaProvider } from './dbProvider.js';
+import { appCache } from './cache.js';
 import {
   PARSER_VERSION,
   UPI_EXPENSE_CATEGORIES,
@@ -33,6 +35,8 @@ import {
   deduplicateDetectedTransaction,
   maskSensitiveLogPayload,
   computeNotificationHash,
+  inferCategoryFromReason,
+  mapUpiCategoryToExpensePayload,
   type DetectedTransaction,
   type ExpenseDetectionSettings,
   type DetectionEventLog,
@@ -145,17 +149,64 @@ function mapRowToDetected(row: any): DetectedTransaction {
   };
 }
 
+function extractCleanSupportedAppsAndPrefs(rawSupported: any): {
+  supportedApps: Record<string, boolean>;
+  uiPrefs: {
+    sideDockEnabled?: boolean;
+    autoSaveOnReason?: boolean;
+    overlayBubbleEnabled?: boolean;
+  };
+} {
+  const defaults = getDefaultDetectionSettings();
+  if (!rawSupported || typeof rawSupported !== 'object') {
+    return { supportedApps: defaults.supportedApps, uiPrefs: {} };
+  }
+  const { __uiPrefs, ...appFlags } = rawSupported as Record<string, any>;
+  const cleanApps: Record<string, boolean> = { ...defaults.supportedApps };
+  for (const [k, v] of Object.entries(appFlags)) {
+    if (typeof v === 'boolean') {
+      cleanApps[k] = v;
+    }
+  }
+  const uiPrefs =
+    __uiPrefs && typeof __uiPrefs === 'object'
+      ? {
+          sideDockEnabled: typeof __uiPrefs.sideDockEnabled === 'boolean' ? __uiPrefs.sideDockEnabled : undefined,
+          autoSaveOnReason: typeof __uiPrefs.autoSaveOnReason === 'boolean' ? __uiPrefs.autoSaveOnReason : undefined,
+          overlayBubbleEnabled:
+            typeof __uiPrefs.overlayBubbleEnabled === 'boolean' ? __uiPrefs.overlayBubbleEnabled : undefined,
+        }
+      : {};
+  return { supportedApps: cleanApps, uiPrefs };
+}
+
 function mapRowToSettings(row: any): ExpenseDetectionSettings {
   const defaults = getDefaultDetectionSettings();
   if (!row) return defaults;
+  const { supportedApps, uiPrefs } = extractCleanSupportedAppsAndPrefs(row.supported_apps);
   return {
     enabled: Boolean(row.enabled),
     autoPopupEnabled: row.auto_popup_enabled !== undefined ? Boolean(row.auto_popup_enabled) : true,
+    sideDockEnabled:
+      row.side_dock_enabled !== undefined
+        ? Boolean(row.side_dock_enabled)
+        : uiPrefs.sideDockEnabled !== undefined
+          ? uiPrefs.sideDockEnabled
+          : defaults.sideDockEnabled,
+    autoSaveOnReason:
+      row.auto_save_on_reason !== undefined
+        ? Boolean(row.auto_save_on_reason)
+        : uiPrefs.autoSaveOnReason !== undefined
+          ? uiPrefs.autoSaveOnReason
+          : defaults.autoSaveOnReason,
+    overlayBubbleEnabled:
+      row.overlay_bubble_enabled !== undefined
+        ? Boolean(row.overlay_bubble_enabled)
+        : uiPrefs.overlayBubbleEnabled !== undefined
+          ? uiPrefs.overlayBubbleEnabled
+          : defaults.overlayBubbleEnabled,
     onboardingCompleted: Boolean(row.onboarding_completed),
-    supportedApps:
-      row.supported_apps && typeof row.supported_apps === 'object'
-        ? { ...defaults.supportedApps, ...row.supported_apps }
-        : defaults.supportedApps,
+    supportedApps,
     lastDetectionAt: row.last_detection_at ? new Date(row.last_detection_at).toISOString() : null,
     retentionDays: Number(row.retention_days) || 90,
     updatedAt: row.updated_at ? new Date(row.updated_at).toISOString() : defaults.updatedAt,
@@ -182,18 +233,27 @@ async function saveUserSettings(
   patch: Partial<ExpenseDetectionSettings>
 ): Promise<ExpenseDetectionSettings> {
   const current = await getUserSettings(userId);
+  const { supportedApps: cleanIncomingApps } = extractCleanSupportedAppsAndPrefs(patch.supportedApps);
   const next: ExpenseDetectionSettings = {
     ...current,
     enabled: patch.enabled !== undefined ? Boolean(patch.enabled) : current.enabled,
     autoPopupEnabled:
       patch.autoPopupEnabled !== undefined ? Boolean(patch.autoPopupEnabled) : current.autoPopupEnabled,
+    sideDockEnabled:
+      patch.sideDockEnabled !== undefined ? Boolean(patch.sideDockEnabled) : current.sideDockEnabled,
+    autoSaveOnReason:
+      patch.autoSaveOnReason !== undefined ? Boolean(patch.autoSaveOnReason) : current.autoSaveOnReason,
+    overlayBubbleEnabled:
+      patch.overlayBubbleEnabled !== undefined
+        ? Boolean(patch.overlayBubbleEnabled)
+        : current.overlayBubbleEnabled,
     onboardingCompleted:
       patch.onboardingCompleted !== undefined
         ? Boolean(patch.onboardingCompleted)
         : current.onboardingCompleted,
     supportedApps:
       patch.supportedApps && typeof patch.supportedApps === 'object'
-        ? { ...current.supportedApps, ...patch.supportedApps }
+        ? { ...current.supportedApps, ...cleanIncomingApps }
         : current.supportedApps,
     lastDetectionAt:
       patch.lastDetectionAt !== undefined ? patch.lastDetectionAt : current.lastDetectionAt,
@@ -210,6 +270,14 @@ async function saveUserSettings(
   }
 
   try {
+    const persistedJson = {
+      ...next.supportedApps,
+      __uiPrefs: {
+        sideDockEnabled: next.sideDockEnabled,
+        autoSaveOnReason: next.autoSaveOnReason,
+        overlayBubbleEnabled: next.overlayBubbleEnabled,
+      },
+    };
     await query(
       `INSERT INTO public.expense_detection_settings (
          user_id, enabled, auto_popup_enabled, onboarding_completed, supported_apps, last_detection_at, retention_days, updated_at
@@ -228,7 +296,7 @@ async function saveUserSettings(
         next.enabled,
         next.autoPopupEnabled,
         next.onboardingCompleted,
-        JSON.stringify(next.supportedApps),
+        JSON.stringify(persistedJson),
         next.lastDetectionAt,
         next.retentionDays,
       ]
@@ -417,11 +485,189 @@ export async function handleUpiDetectionRequest(
     const settings = await saveUserSettings(authUser.id, {
       enabled: body.enabled,
       autoPopupEnabled: body.autoPopupEnabled,
+      sideDockEnabled: body.sideDockEnabled,
+      autoSaveOnReason: body.autoSaveOnReason,
+      overlayBubbleEnabled: body.overlayBubbleEnabled,
       onboardingCompleted: body.onboardingCompleted,
       supportedApps: body.supportedApps,
       retentionDays: body.retentionDays,
     });
     sendJson(res, 200, { success: true, settings });
+    return true;
+  }
+
+  // 2B. POST /api/upi-detection/quick-add
+  // Atomic endpoint for Side-Edge Quick-Add, Reason Auto-Save, and Android Out-of-App Overlay/Notification Reply
+  if (pathname === '/api/upi-detection/quick-add' && method === 'POST') {
+    const rate = checkRateLimit(`upi_quick_add:${authUser.id}`, 60, 60 * 1000);
+    if (!rate.allowed) {
+      sendJson(res, 429, {
+        success: false,
+        code: 'RATE_LIMITED',
+        message: 'Too many quick-add requests. Please wait a moment.',
+      });
+      return true;
+    }
+
+    const body = await parseJsonBody(req);
+    const reason = String(body.reason || body.description || '').trim().slice(0, 240);
+    if (!reason) {
+      sendJson(res, 400, {
+        success: false,
+        code: 'REASON_REQUIRED',
+        message: 'Please enter what this expense was for.',
+      });
+      return true;
+    }
+
+    const detectedId = body.detectedId ? String(body.detectedId).trim() : '';
+    let existingDetected: DetectedTransaction | undefined;
+    if (detectedId) {
+      const allDetected = await listUserDetected(authUser.id);
+      existingDetected = allDetected.find((tx) => tx.id === detectedId);
+      if (existingDetected && existingDetected.categorizationStatus === 'categorized' && existingDetected.linkedExpenseId) {
+        sendJson(res, 200, {
+          success: true,
+          alreadyCategorized: true,
+          detected: existingDetected,
+          inferredCategory: existingDetected.selectedCategory || inferCategoryFromReason(reason, existingDetected.merchantName),
+        });
+        return true;
+      }
+    }
+
+    const parsedAmount = existingDetected
+      ? existingDetected.amountRupees
+      : Number(body.amount);
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0 || parsedAmount > 100_000_000) {
+      sendJson(res, 400, {
+        success: false,
+        code: 'INVALID_AMOUNT',
+        message: 'Valid positive amount is required.',
+      });
+      return true;
+    }
+
+    const merchantName = existingDetected?.merchantName || (body.merchantName ? String(body.merchantName).trim().slice(0, 120) : null);
+    const sourceApp = existingDetected?.sourceApp || String(body.sourceApp || 'UPI Quick Add').trim().slice(0, 60);
+    const requestedCategory = String(body.category || '').trim() as UpiExpenseCategoryId;
+    const validRequestedCategory = UPI_EXPENSE_CATEGORIES.some((c) => c.id === requestedCategory)
+      ? requestedCategory
+      : null;
+    const resolvedCategory: UpiExpenseCategoryId =
+      validRequestedCategory || inferCategoryFromReason(reason, merchantName);
+
+    const syntheticDetected: DetectedTransaction = existingDetected || {
+      id: detectedId || `upi_quick_${crypto.randomBytes(6).toString('hex')}`,
+      userId: authUser.id,
+      amountPaise: Math.round(parsedAmount * 100),
+      amountRupees: Math.round(parsedAmount * 100) / 100,
+      currency: 'INR',
+      sourceApp,
+      sourceAppId: String(body.sourceAppId || 'generic_upi'),
+      sourcePackage: String(body.sourcePackage || 'com.hackifypro.mymoney.quickadd'),
+      transactionDirection: 'outgoing',
+      merchantName,
+      upiId: body.upiId ? String(body.upiId).trim().slice(0, 100) : null,
+      upiTransactionId: body.upiTransactionId ? String(body.upiTransactionId).trim().slice(0, 80) : null,
+      utrNumber: body.utrNumber ? String(body.utrNumber).trim().slice(0, 80) : null,
+      rrn: body.rrn ? String(body.rrn).trim().slice(0, 80) : null,
+      transactionTimestamp: new Date().toISOString(),
+      notificationTimestamp: new Date().toISOString(),
+      paymentStatus: 'completed',
+      rawDataHash: computeNotificationHash({
+        packageName: String(body.sourcePackage || 'quickadd'),
+        title: reason,
+        text: `${parsedAmount}:${merchantName || ''}`,
+      }),
+      detectionConfidence: 1,
+      verificationStatus: body.utrNumber || body.rrn || body.upiTransactionId ? 'verified' : 'partial',
+      categorizationStatus: 'pending',
+      parserVersion: PARSER_VERSION,
+      parserUsed: 'QuickAddAutoCategorizer',
+      linkedExpenseId: null,
+      selectedCategory: null,
+      description: reason,
+      isTestSample: false,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    const ledgerPayload = mapUpiCategoryToExpensePayload(syntheticDetected, resolvedCategory, reason);
+    // Use the user's typed reason directly as concise primary title when merchant isn't set or append cleanly
+    const cleanTitle = merchantName ? `${reason} (${merchantName})`.slice(0, 120) : reason.slice(0, 120);
+
+    const idempotencyKey =
+      String(req.headers['idempotency-key'] || body.idempotencyKey || '').trim().slice(0, 128) ||
+      (existingDetected ? `upi_quick_cat_${existingDetected.id}` : undefined);
+
+    const dbResult = await upsertUserTransactionViaProvider({
+      idempotencyKey,
+      tx: {
+        user_id: authUser.id,
+        user_email: authUser.email,
+        category: ledgerPayload.category,
+        subcategory: ledgerPayload.subcategory,
+        transaction_type: 'expense',
+        amount: ledgerPayload.amount,
+        title: cleanTitle,
+        description: reason,
+        transaction_date: ledgerPayload.transaction_date,
+        transaction_time: ledgerPayload.transaction_time,
+        notes: ledgerPayload.notes,
+        metadata: {
+          ...(ledgerPayload.metadata || {}),
+          quick_add_reason: reason,
+          auto_categorized_from_reason: !validRequestedCategory,
+          auto_added: Boolean(body.autoAdded ?? true),
+        },
+      },
+    });
+
+    if (!dbResult.ok || !dbResult.data) {
+      sendJson(res, dbResult.status || 503, {
+        success: false,
+        code: dbResult.code || 'WRITE_FAILED',
+        message: dbResult.error || 'Unable to save quick expense.',
+      });
+      return true;
+    }
+
+    appCache.invalidateUser(authUser.id);
+
+    let updatedDetected: DetectedTransaction | null = null;
+    if (existingDetected) {
+      updatedDetected = {
+        ...existingDetected,
+        categorizationStatus: 'categorized',
+        selectedCategory: resolvedCategory,
+        description: reason,
+        linkedExpenseId: String(dbResult.data.id),
+        updatedAt: new Date().toISOString(),
+      };
+      await upsertDetectedTransaction(authUser.id, updatedDetected);
+      await appendDetectionEvent(authUser.id, {
+        detectedTransactionId: updatedDetected.id,
+        eventType: 'categorized',
+        sourcePackage: updatedDetected.sourcePackage,
+        parserUsed: updatedDetected.parserUsed,
+        parserVersion: updatedDetected.parserVersion,
+        rawDataHash: updatedDetected.rawDataHash,
+        metadata: {
+          category: resolvedCategory,
+          linkedExpenseId: dbResult.data.id,
+          quickAdd: true,
+        },
+      });
+    }
+
+    sendJson(res, 200, {
+      success: true,
+      alreadyCategorized: false,
+      inferredCategory: resolvedCategory,
+      transaction: dbResult.data,
+      detected: updatedDetected,
+    });
     return true;
   }
 

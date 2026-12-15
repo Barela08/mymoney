@@ -14,6 +14,10 @@ import {
   parseUpiNotification,
   deduplicateDetectedTransaction,
   mapUpiCategoryToExpensePayload,
+  inferCategoryFromReason,
+  parseManualOrSmsPaymentText,
+  PARSER_VERSION,
+  computeNotificationHash,
   type DetectedTransaction,
   type DetectionRuntimePlatform,
   type ExpenseDetectionSettings,
@@ -25,6 +29,8 @@ import {
   detectRuntimePlatform,
   verifyNotificationAccessStatus,
   openAndroidNotificationSettings,
+  verifyOverlayPermissionStatus,
+  openAndroidOverlaySettings,
   syncConfigToNativeBridge,
   drainNativePendingQueue,
   acknowledgeNativeQueueItem,
@@ -41,15 +47,34 @@ const SETTINGS_CACHE_PREFIX = 'mmm_upi_settings_v1_';
 const DETECTED_CACHE_PREFIX = 'mmm_upi_detected_v1_';
 const ONBOARDING_DISMISSED_PREFIX = 'mmm_upi_onboarding_seen_v1_';
 
+export interface QuickAutoAddParams {
+  detected?: DetectedTransaction | null;
+  amount?: number;
+  reason: string;
+  category?: UpiExpenseCategoryId;
+  sourceApp?: string;
+  merchantName?: string | null;
+  upiId?: string | null;
+  utrNumber?: string | null;
+  rrn?: string | null;
+  upiTransactionId?: string | null;
+  autoAdded?: boolean;
+}
+
 interface UpiDetectionContextValue {
   platform: DetectionRuntimePlatform;
   permissionStatus: NotificationAccessStatus;
+  overlayPermissionStatus: 'granted' | 'not_granted' | 'not_supported';
   serviceStatus: 'running' | 'paused' | 'stopped' | 'unavailable';
   settings: ExpenseDetectionSettings;
   pendingTransactions: DetectedTransaction[];
   categorizedTransactions: DetectedTransaction[];
   dismissedTransactions: DetectedTransaction[];
   activePopupTransaction: DetectedTransaction | null;
+  isSideDockOpen: boolean;
+  openSideDock: () => void;
+  closeSideDock: () => void;
+  toggleSideDockOpen: () => void;
   offlineQueueCount: number;
   isLoading: boolean;
   isOnboardingOpen: boolean;
@@ -57,10 +82,14 @@ interface UpiDetectionContextValue {
   closeOnboarding: (markCompleted?: boolean) => Promise<void>;
   refreshPermissionStatus: () => NotificationAccessStatus;
   openNotificationSettings: () => { opened: boolean; reason?: string };
+  openOverlaySettings: () => { opened: boolean; reason?: string };
   updateSettings: (patch: Partial<ExpenseDetectionSettings>) => Promise<void>;
   toggleDetectionEnabled: (enabled: boolean) => Promise<void>;
   toggleSupportedApp: (appId: string, enabled: boolean) => Promise<void>;
   toggleAutoPopup: (enabled: boolean) => Promise<void>;
+  toggleSideDockEnabled: (enabled: boolean) => Promise<void>;
+  toggleAutoSaveOnReason: (enabled: boolean) => Promise<void>;
+  toggleOverlayBubbleEnabled: (enabled: boolean) => Promise<void>;
   ingestNotification: (input: RawNotificationInput) => Promise<{
     accepted: boolean;
     deduplicated: boolean;
@@ -80,6 +109,11 @@ interface UpiDetectionContextValue {
     category: UpiExpenseCategoryId,
     description?: string
   ) => Promise<boolean>;
+  quickAutoAddExpense: (params: QuickAutoAddParams) => Promise<{
+    success: boolean;
+    category: UpiExpenseCategoryId;
+    message?: string;
+  }>;
   dismissDetectedTransaction: (detectedId: string) => Promise<void>;
   remindLaterDetectedTransaction: (detectedId: string) => Promise<void>;
   editDetectedTransaction: (
@@ -114,7 +148,7 @@ function saveCachedJson(key: string, value: unknown): void {
 
 export const UpiDetectionProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user } = useAuth();
-  const { addTransaction, editTransaction, transactions } = useExpense();
+  const { addTransaction, editTransaction, refreshTransactions, transactions } = useExpense();
   const toast = useToast();
 
   const [platform] = useState<DetectionRuntimePlatform>(() => detectRuntimePlatform());
@@ -124,10 +158,14 @@ export const UpiDetectionProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const [permissionStatus, setPermissionStatus] = useState<NotificationAccessStatus>(() =>
     verifyNotificationAccessStatus(false)
   );
+  const [overlayPermissionStatus, setOverlayPermissionStatus] = useState<'granted' | 'not_granted' | 'not_supported'>(() =>
+    verifyOverlayPermissionStatus()
+  );
   const [detectedList, setDetectedList] = useState<DetectedTransaction[]>([]);
   const [activePopupTransaction, setActivePopupTransaction] = useState<DetectedTransaction | null>(
     null
   );
+  const [isSideDockOpen, setIsSideDockOpen] = useState(false);
   const [offlineQueueCount, setOfflineQueueCount] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
@@ -145,6 +183,7 @@ export const UpiDetectionProvider: React.FC<{ children: React.ReactNode }> = ({ 
     const prev = prevPermissionRef.current;
     prevPermissionRef.current = next;
     setPermissionStatus(next);
+    setOverlayPermissionStatus(verifyOverlayPermissionStatus());
 
     // If Android user revoked Notification Access in system settings, reflect immediately
     if (prev === 'granted' && (next === 'not_granted' || next === 'restricted')) {
@@ -415,6 +454,156 @@ export const UpiDetectionProvider: React.FC<{ children: React.ReactNode }> = ({ 
     };
   }, [userId, ingestNotification, flushOfflineQueue, refreshPermissionStatus]);
 
+  // Handle PWA share_target (?upi_share=1&title=...&text=...), deep-links (?quick_add=1), and Service Worker quick-reply messages
+  useEffect(() => {
+    if (!userId || typeof window === 'undefined') return;
+
+    const handleQuickShareOrDeepLink = () => {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const isShareTarget = params.get('upi_share') === '1';
+        const isQuickAdd = params.get('quick_add') === '1';
+        if (!isShareTarget && !isQuickAdd) return;
+
+        const title = params.get('title') || '';
+        const text = params.get('text') || '';
+        const url = params.get('url') || '';
+        const explicitAmount = params.get('amount');
+        const explicitReason = params.get('reason') || '';
+        const explicitMerchant = params.get('merchant') || '';
+        const explicitApp = params.get('app') || 'UPI';
+
+        const cleanUrl = `${window.location.pathname}${window.location.hash || ''}`;
+        window.history.replaceState({}, '', cleanUrl);
+
+        if (isShareTarget) {
+          const combined = [title, text, url].filter(Boolean).join(' ').trim();
+          const parsed = parseManualOrSmsPaymentText(combined);
+          if (parsed) {
+            const syntheticTx: DetectedTransaction = {
+              id: `upi_share_${computeNotificationHash({ packageName: 'pwa.share', title, text }).slice(0, 12)}_${Date.now().toString(36)}`,
+              userId,
+              amountPaise: parsed.amountPaise,
+              amountRupees: parsed.amountRupees,
+              currency: 'INR',
+              sourceApp: parsed.sourceApp,
+              sourceAppId: 'generic_upi',
+              sourcePackage: 'com.hackifypro.mymoney.pwa_share',
+              transactionDirection: 'outgoing',
+              merchantName: parsed.merchantName,
+              upiId: parsed.upiId,
+              upiTransactionId: parsed.upiTransactionId,
+              utrNumber: parsed.utrNumber,
+              rrn: parsed.rrn,
+              transactionTimestamp: new Date().toISOString(),
+              notificationTimestamp: new Date().toISOString(),
+              paymentStatus: 'completed',
+              rawDataHash: computeNotificationHash({ packageName: 'pwa.share', title, text }),
+              detectionConfidence: 0.9,
+              verificationStatus: parsed.utrNumber || parsed.rrn ? 'verified' : 'partial',
+              categorizationStatus: 'pending',
+              parserVersion: PARSER_VERSION,
+              parserUsed: 'PwaShareTargetParser',
+              linkedExpenseId: null,
+              selectedCategory: parsed.inferredCategory,
+              description: null,
+              isTestSample: false,
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            };
+            upsertLocalDetected(syntheticTx);
+            setActivePopupTransaction(syntheticTx);
+            return;
+          }
+          setIsSideDockOpen(true);
+          return;
+        }
+
+        if (isQuickAdd) {
+          const amt = Number(explicitAmount);
+          if (Number.isFinite(amt) && amt > 0) {
+            const syntheticTx: DetectedTransaction = {
+              id: `upi_link_${Date.now().toString(36)}`,
+              userId,
+              amountPaise: Math.round(amt * 100),
+              amountRupees: Math.round(amt * 100) / 100,
+              currency: 'INR',
+              sourceApp: explicitApp,
+              sourceAppId: 'generic_upi',
+              sourcePackage: 'com.hackifypro.mymoney.deeplink',
+              transactionDirection: 'outgoing',
+              merchantName: explicitMerchant || null,
+              upiId: null,
+              upiTransactionId: null,
+              utrNumber: null,
+              rrn: null,
+              transactionTimestamp: new Date().toISOString(),
+              notificationTimestamp: new Date().toISOString(),
+              paymentStatus: 'completed',
+              rawDataHash: computeNotificationHash({ packageName: 'deeplink', title: explicitReason, text: `${amt}` }),
+              detectionConfidence: 1,
+              verificationStatus: 'partial',
+              categorizationStatus: 'pending',
+              parserVersion: PARSER_VERSION,
+              parserUsed: 'DeepLinkQuickAdd',
+              linkedExpenseId: null,
+              selectedCategory: explicitReason ? inferCategoryFromReason(explicitReason, explicitMerchant) : null,
+              description: explicitReason || null,
+              isTestSample: false,
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            };
+            setActivePopupTransaction(syntheticTx);
+          } else {
+            setIsSideDockOpen(true);
+          }
+        }
+      } catch {
+        // ignore malformed query strings
+      }
+    };
+
+    handleQuickShareOrDeepLink();
+
+    const handleSwMessage = (event: MessageEvent) => {
+      const data = event?.data;
+      if (!data || typeof data !== 'object') return;
+      if (data.type === 'OPEN_SIDE_QUICK_ADD') {
+        setIsSideDockOpen(true);
+      } else if (data.type === 'UPI_NOTIFICATION_QUICK_ADD' && data.payload) {
+        const p = data.payload;
+        if (p.reason && Number(p.amount) > 0) {
+          void upiDetectionApi
+            .quickAutoAdd({
+              detectedId: p.detectedId,
+              amount: Number(p.amount),
+              reason: String(p.reason),
+              merchantName: p.merchantName || null,
+              sourceApp: p.sourceApp || 'UPI',
+              autoAdded: true,
+            })
+            .then(() => {
+              void refreshTransactions();
+              toast.success('Expense Auto-Added', `₹${p.amount} saved for ${p.reason}`);
+            })
+            .catch(() => {});
+        } else {
+          setIsSideDockOpen(true);
+        }
+      }
+    };
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', handleSwMessage);
+    }
+
+    return () => {
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+      }
+    };
+  }, [userId, upsertLocalDetected, refreshTransactions, toast]);
+
   const updateSettings = useCallback(
     async (patch: Partial<ExpenseDetectionSettings>) => {
       const optimistic: ExpenseDetectionSettings = {
@@ -432,6 +621,7 @@ export const UpiDetectionProvider: React.FC<{ children: React.ReactNode }> = ({ 
       const nextStatus = verifyNotificationAccessStatus(optimistic.enabled);
       prevPermissionRef.current = nextStatus;
       setPermissionStatus(nextStatus);
+      setOverlayPermissionStatus(verifyOverlayPermissionStatus());
 
       try {
         const saved = await upiDetectionApi.updateSettings(optimistic);
@@ -474,6 +664,28 @@ export const UpiDetectionProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const toggleAutoPopup = useCallback(
     async (enabled: boolean) => {
       await updateSettings({ autoPopupEnabled: enabled });
+    },
+    [updateSettings]
+  );
+
+  const toggleSideDockEnabled = useCallback(
+    async (enabled: boolean) => {
+      await updateSettings({ sideDockEnabled: enabled });
+      if (!enabled) setIsSideDockOpen(false);
+    },
+    [updateSettings]
+  );
+
+  const toggleAutoSaveOnReason = useCallback(
+    async (enabled: boolean) => {
+      await updateSettings({ autoSaveOnReason: enabled });
+    },
+    [updateSettings]
+  );
+
+  const toggleOverlayBubbleEnabled = useCallback(
+    async (enabled: boolean) => {
+      await updateSettings({ overlayBubbleEnabled: enabled });
     },
     [updateSettings]
   );
@@ -549,6 +761,170 @@ export const UpiDetectionProvider: React.FC<{ children: React.ReactNode }> = ({ 
       return true;
     },
     [transactions, addTransaction, upsertLocalDetected, toast]
+  );
+
+  const quickAutoAddExpense = useCallback(
+    async (
+      params: QuickAutoAddParams
+    ): Promise<{ success: boolean; category: UpiExpenseCategoryId; message?: string }> => {
+      const cleanReason = String(params.reason || '').trim();
+      if (!cleanReason) {
+        return {
+          success: false,
+          category: 'Other',
+          message: 'Please enter what you spent this amount on.',
+        };
+      }
+
+      const detected = params.detected || null;
+      const amount = detected ? detected.amountRupees : Number(params.amount);
+      if (!Number.isFinite(amount) || amount <= 0) {
+        return {
+          success: false,
+          category: 'Other',
+          message: 'Please enter a valid amount.',
+        };
+      }
+
+      const merchantName = detected?.merchantName || params.merchantName || null;
+      const resolvedCategory =
+        params.category || inferCategoryFromReason(cleanReason, merchantName);
+
+      if (detected) {
+        const alreadyLinked = transactions.find(
+          (t) => t.metadata?.detected_transaction_id === detected.id
+        );
+        if (alreadyLinked || detected.categorizationStatus === 'categorized') {
+          setActivePopupTransaction((curr) => (curr?.id === detected.id ? null : curr));
+          return {
+            success: true,
+            category: detected.selectedCategory || resolvedCategory,
+            message: 'Already saved to ledger.',
+          };
+        }
+      }
+
+      try {
+        if (typeof navigator === 'undefined' || navigator.onLine) {
+          const isPersistedDetected =
+            detected &&
+            !detected.id.startsWith('upi_share_') &&
+            !detected.id.startsWith('upi_link_');
+
+          const res = await upiDetectionApi.quickAutoAdd({
+            detectedId: isPersistedDetected ? detected.id : undefined,
+            amount,
+            reason: cleanReason,
+            category: resolvedCategory,
+            sourceApp: detected?.sourceApp || params.sourceApp || 'UPI Quick Add',
+            sourceAppId: detected?.sourceAppId,
+            sourcePackage: detected?.sourcePackage,
+            merchantName,
+            upiId: detected?.upiId || params.upiId || null,
+            utrNumber: detected?.utrNumber || params.utrNumber || null,
+            rrn: detected?.rrn || params.rrn || null,
+            upiTransactionId: detected?.upiTransactionId || params.upiTransactionId || null,
+            autoAdded: params.autoAdded ?? true,
+          });
+
+          if (res.success) {
+            if (detected) {
+              const updatedLocal: DetectedTransaction = res.detected || {
+                ...detected,
+                categorizationStatus: 'categorized',
+                selectedCategory: res.inferredCategory || resolvedCategory,
+                description: cleanReason,
+                linkedExpenseId: res.transaction?.id ? String(res.transaction.id) : `exp_${detected.id}`,
+                updatedAt: new Date().toISOString(),
+              };
+              upsertLocalDetected(updatedLocal);
+              setActivePopupTransaction((curr) => (curr?.id === detected.id ? null : curr));
+            }
+            await refreshTransactions().catch(() => {});
+            const finalCat = res.inferredCategory || resolvedCategory;
+            toast.success(
+              'Expense Added Automatically',
+              `₹${amount.toLocaleString('en-IN')} (${finalCat}) · ${cleanReason}`
+            );
+            return { success: true, category: finalCat };
+          }
+        }
+      } catch {
+        // Fallback to local/offline addTransaction below so the user never loses a transaction
+      }
+
+      // Offline / fallback write path via ExpenseContext
+      const syntheticDetected: DetectedTransaction = detected || {
+        id: `upi_quick_${Date.now().toString(36)}`,
+        userId,
+        amountPaise: Math.round(amount * 100),
+        amountRupees: Math.round(amount * 100) / 100,
+        currency: 'INR',
+        sourceApp: params.sourceApp || 'UPI Quick Add',
+        sourceAppId: 'generic_upi',
+        sourcePackage: 'com.hackifypro.mymoney.quickadd',
+        transactionDirection: 'outgoing',
+        merchantName,
+        upiId: params.upiId || null,
+        upiTransactionId: params.upiTransactionId || null,
+        utrNumber: params.utrNumber || null,
+        rrn: params.rrn || null,
+        transactionTimestamp: new Date().toISOString(),
+        notificationTimestamp: new Date().toISOString(),
+        paymentStatus: 'completed',
+        rawDataHash: computeNotificationHash({
+          packageName: 'quickadd',
+          title: cleanReason,
+          text: `${amount}`,
+        }),
+        detectionConfidence: 1,
+        verificationStatus: 'partial',
+        categorizationStatus: 'categorized',
+        parserVersion: PARSER_VERSION,
+        parserUsed: 'QuickAddAutoCategorizer',
+        linkedExpenseId: null,
+        selectedCategory: resolvedCategory,
+        description: cleanReason,
+        isTestSample: false,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+
+      const payload = mapUpiCategoryToExpensePayload(
+        syntheticDetected,
+        resolvedCategory,
+        cleanReason
+      );
+      payload.title = merchantName ? `${cleanReason} (${merchantName})`.slice(0, 120) : cleanReason.slice(0, 120);
+      await addTransaction(payload);
+
+      if (detected) {
+        const linkedId = `upi_exp_${detected.id}`;
+        upsertLocalDetected({
+          ...detected,
+          categorizationStatus: 'categorized',
+          selectedCategory: resolvedCategory,
+          description: cleanReason,
+          linkedExpenseId: linkedId,
+          updatedAt: new Date().toISOString(),
+        });
+        setActivePopupTransaction((curr) => (curr?.id === detected.id ? null : curr));
+        upiDetectionApi
+          .categorize(detected.id, {
+            category: resolvedCategory,
+            description: cleanReason,
+            linkedExpenseId: linkedId,
+          })
+          .catch(() => {});
+      }
+
+      toast.success(
+        'Expense Added Automatically',
+        `₹${amount.toLocaleString('en-IN')} (${resolvedCategory}) · ${cleanReason}`
+      );
+      return { success: true, category: resolvedCategory };
+    },
+    [transactions, userId, upsertLocalDetected, refreshTransactions, addTransaction, toast]
   );
 
   const dismissDetectedTransaction = useCallback(
@@ -685,12 +1061,17 @@ export const UpiDetectionProvider: React.FC<{ children: React.ReactNode }> = ({ 
       value={{
         platform,
         permissionStatus,
+        overlayPermissionStatus,
         serviceStatus,
         settings,
         pendingTransactions,
         categorizedTransactions,
         dismissedTransactions,
         activePopupTransaction,
+        isSideDockOpen,
+        openSideDock: () => setIsSideDockOpen(true),
+        closeSideDock: () => setIsSideDockOpen(false),
+        toggleSideDockOpen: () => setIsSideDockOpen((prev) => !prev),
         offlineQueueCount,
         isLoading,
         isOnboardingOpen,
@@ -698,15 +1079,20 @@ export const UpiDetectionProvider: React.FC<{ children: React.ReactNode }> = ({ 
         closeOnboarding,
         refreshPermissionStatus,
         openNotificationSettings: openAndroidNotificationSettings,
+        openOverlaySettings: openAndroidOverlaySettings,
         updateSettings,
         toggleDetectionEnabled,
         toggleSupportedApp,
         toggleAutoPopup,
+        toggleSideDockEnabled,
+        toggleAutoSaveOnReason,
+        toggleOverlayBubbleEnabled,
         ingestNotification,
         runSanitizedParserTest,
         openPopupForDetected: (tx) => setActivePopupTransaction(tx),
         closeActivePopup: () => setActivePopupTransaction(null),
         saveCategorizedExpense,
+        quickAutoAddExpense,
         dismissDetectedTransaction,
         remindLaterDetectedTransaction,
         editDetectedTransaction,

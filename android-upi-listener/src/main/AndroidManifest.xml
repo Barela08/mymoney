@@ -2,10 +2,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.hackifypro.mymoney">
 
-    <!-- Required for Android 13+ categorization prompt notifications -->
+    <!-- Required for Android 13+ categorization & inline-reply notifications -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Allows persistent side bubble and instant Quick-Add popup over payment apps -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Allows rebinding listener cleanly after device reboot if user enabled detection -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Allows background quick-add sync when replying outside the app -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application>
         <!-- Automatic UPI Payment Notification Listener Service (My Money Manager by HackifyPro) -->
@@ -21,5 +25,15 @@
                 android:name="android.service.notification.default_filter_types"
                 android:value="conversations|alerting" />
         </service>
+
+        <!-- Cross-App Always-On Side Bubble & Instant Quick-Add Popup Overlay -->
+        <service
+            android:name=".upi.FloatingQuickExpenseService"
+            android:exported="false" />
+
+        <!-- Background Receiver for Inline Notification Quick-Reply ("Kis ke liye kharch kiya?") -->
+        <receiver
+            android:name=".upi.QuickReplyExpenseReceiver"
+            android:exported="false" />
     </application>
 </manifest>

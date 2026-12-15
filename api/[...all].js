@@ -10605,11 +10605,59 @@ var init_url = __esm({
 
 // node_modules/nodemailer/dist/esm/fetch/cookies.js
 import net2 from "node:net";
-var SESSION_TIMEOUT, Cookies, cookies_default;
+function parseCookieDate(value) {
+  let time = null;
+  let dayOfMonth = null;
+  let month = null;
+  let year = null;
+  for (const token of value.split(DATE_DELIMITERS)) {
+    if (!token) {
+      continue;
+    }
+    let match2;
+    if (!time && (match2 = TIME_TOKEN.exec(token))) {
+      time = [Number(match2[1]), Number(match2[2]), Number(match2[3])];
+    } else if (dayOfMonth === null && (match2 = DAY_OF_MONTH_TOKEN.exec(token))) {
+      dayOfMonth = Number(match2[1]);
+    } else if (month === null && (match2 = MONTH_TOKEN.exec(token))) {
+      month = MONTHS.indexOf(match2[1].toLowerCase());
+    } else if (year === null && (match2 = YEAR_TOKEN.exec(token))) {
+      year = Number(match2[1]);
+    }
+  }
+  if (month === null) {
+    const fallback = new Date(value);
+    return isNaN(fallback.getTime()) ? null : fallback;
+  }
+  if (!time || dayOfMonth === null || year === null) {
+    return null;
+  }
+  if (year >= 70 && year <= 99) {
+    year += 1900;
+  } else if (year >= 0 && year <= 69) {
+    year += 2e3;
+  }
+  const [hours, minutes, seconds] = time;
+  if (dayOfMonth < 1 || dayOfMonth > 31 || year < 1601 || hours > 23 || minutes > 59 || seconds > 59) {
+    return null;
+  }
+  const date = new Date(Date.UTC(year, month, dayOfMonth, hours, minutes, seconds));
+  if (date.getUTCDate() !== dayOfMonth) {
+    return null;
+  }
+  return date;
+}
+var SESSION_TIMEOUT, DATE_DELIMITERS, TIME_TOKEN, DAY_OF_MONTH_TOKEN, MONTH_TOKEN, YEAR_TOKEN, MONTHS, Cookies, cookies_default;
 var init_cookies = __esm({
   "node_modules/nodemailer/dist/esm/fetch/cookies.js"() {
     init_url();
     SESSION_TIMEOUT = 1800;
+    DATE_DELIMITERS = /[\x09\x20-\x2F\x3B-\x40\x5B-\x60\x7B-\x7E]+/;
+    TIME_TOKEN = /^(\d{1,2}):(\d{1,2}):(\d{1,2})(?:\D|$)/;
+    DAY_OF_MONTH_TOKEN = /^(\d{1,2})(?:\D|$)/;
+    MONTH_TOKEN = /^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i;
+    YEAR_TOKEN = /^(\d{2,4})(?:\D|$)/;
+    MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
     Cookies = class {
       constructor(options) {
         this.options = options || {};
@@ -10646,7 +10694,7 @@ var init_cookies = __esm({
         if (!cookie.expires) {
           cookie.expires = new Date(Date.now() + (Number(this.options.sessionTimeout || SESSION_TIMEOUT) || SESSION_TIMEOUT) * 1e3);
         }
-        if (urlparts.protocol !== "https:" && (cookie.secure || this.cookies.some((stored) => stored.secure && this.compare(stored, cookie)))) {
+        if (urlparts.protocol !== "https:" && (cookie.secure || this.cookies.some((stored) => stored.secure && this.shadows(cookie, stored)))) {
           return false;
         }
         return this.add(cookie);
@@ -10708,14 +10756,18 @@ var init_cookies = __esm({
           }
           switch (name2.toLowerCase()) {
             case "expires": {
-              const expires = new Date(value);
-              if (expires.toString() !== "Invalid Date" && !hasMaxAge) {
+              const expires = parseCookieDate(value);
+              if (expires && !hasMaxAge) {
                 cookie.expires = expires;
               }
               break;
             }
             case "path":
-              cookie.path = value;
+              if (value.charAt(0) === "/") {
+                cookie.path = value;
+              } else {
+                delete cookie.path;
+              }
               break;
             case "domain":
               domain = value.toLowerCase();
@@ -10798,6 +10850,32 @@ var init_cookies = __esm({
         return a.name === b.name && a.path === b.path && a.domain === b.domain;
       }
       /**
+       * Checks if a cookie a non-secure url sets would stand in for a stored one, which is what
+       * RFC 6265bis section 5.7 refuses when the stored cookie is Secure: the same name, either
+       * domain domain-matching the other, and the new path path-matching the stored one. Comparing
+       * as the same cookie was not enough. A cookie set with a Domain attribute is stored with a
+       * leading dot and a host-only one without, so adding or dropping the attribute, or naming a
+       * subdomain or a deeper path, left a second cookie of that name next to the Secure one, and
+       * both went out on the next https request
+       *
+       * @param cookie Cookie being set
+       * @param stored Cookie in the jar
+       * @returns True, if the new cookie would shadow the stored one
+       */
+      shadows(cookie, stored) {
+        if (cookie.name !== stored.name) {
+          return false;
+        }
+        const a = (cookie.domain || "").replace(/^\./, "");
+        const b = (stored.domain || "").replace(/^\./, "");
+        if (a !== b && !a.endsWith("." + b) && !b.endsWith("." + a)) {
+          return false;
+        }
+        const path17 = cookie.path || "/";
+        const storedPath = stored.path || "/";
+        return path17 === storedPath || path17.startsWith(storedPath) && (storedPath.endsWith("/") || path17.charAt(storedPath.length) === "/");
+      }
+      /**
        * Checks if a cookie is expired
        *
        * @param cookie Cookie object to check against
@@ -10833,7 +10911,7 @@ var name, version, homepage;
 var init_package_info = __esm({
   "node_modules/nodemailer/dist/esm/package-info.js"() {
     name = "nodemailer";
-    version = "10.6.3";
+    version = "10.6.7";
     homepage = "https://nodemailer.com/";
   }
 });
@@ -11114,13 +11192,8 @@ function nmfetch(url, options) {
         return fail2(new Error("Unsupported protocol for URL " + redirectUrl), redirectUrl);
       }
       const crossOrigin = redirectParsed.protocol !== parsed.protocol || redirectParsed.hostname !== parsed.hostname || fetchPort(redirectParsed) !== fetchPort(parsed);
-      if (options.headers && crossOrigin) {
-        const sensitive = ["authorization", "cookie", "proxy-authorization"];
-        Object.keys(options.headers).forEach((key) => {
-          if (sensitive.includes(key.toLowerCase().trim())) {
-            delete options.headers[key];
-          }
-        });
+      if (crossOrigin) {
+        options.headers = {};
       }
       finished4 = true;
       clearDeadline();
@@ -11769,7 +11842,8 @@ var init_shared = __esm({
       let bufferData;
       try {
         if (encoding === "base64") {
-          bufferData = Buffer.from(data, "base64");
+          const base64Data = data.includes("%") ? data.replace(/%([0-9a-f]{2})/gi, (match2, hex) => String.fromCharCode(parseInt(hex, 16))) : data;
+          bufferData = Buffer.from(base64Data, "base64");
         } else {
           try {
             bufferData = Buffer.from(decodeURIComponent(data));
@@ -14826,10 +14900,19 @@ function _joinAtSpacing(value, at) {
     end++;
   }
   const joined = start === at && end === at + 1 ? value : value.slice(0, start) + "@" + value.slice(end);
-  return _joinDomainDotSpacing(joined, start);
+  return _joinLocalDotSpacing(_joinDomainDotSpacing(joined, start), start);
 }
 function _isAtextCode(code) {
   return code < 128 ? ASCII_ATEXT[code] === 1 : !_isSpaceCode(code);
+}
+function _dropFoldingSpace(value, from, to) {
+  let result = "";
+  for (let k = from; k < to; k++) {
+    if (!_isFoldingSpaceCode(value.charCodeAt(k))) {
+      result += value.charAt(k);
+    }
+  }
+  return result;
 }
 function _joinDomainDotSpacing(value, at) {
   const len = value.length;
@@ -14863,13 +14946,40 @@ function _joinDomainDotSpacing(value, at) {
   if (!spaced) {
     return value;
   }
-  let domain = "";
-  for (let k = at + 1; k < pos; k++) {
-    if (!_isFoldingSpaceCode(value.charCodeAt(k))) {
-      domain += value.charAt(k);
+  return value.slice(0, at + 1) + _dropFoldingSpace(value, at + 1, pos) + value.slice(pos);
+}
+function _joinLocalDotSpacing(value, at) {
+  let pos = at;
+  let spaced = false;
+  for (; ; ) {
+    const labelEnd = pos;
+    while (pos > 0 && _isAtextCode(value.charCodeAt(pos - 1))) {
+      pos--;
     }
+    if (pos === labelEnd) {
+      break;
+    }
+    let prev = pos;
+    while (prev > 0 && _isFoldingSpaceCode(value.charCodeAt(prev - 1))) {
+      prev--;
+    }
+    if (prev === 0 || value.charCodeAt(prev - 1) !== 46) {
+      break;
+    }
+    prev--;
+    while (prev > 0 && _isFoldingSpaceCode(value.charCodeAt(prev - 1))) {
+      prev--;
+    }
+    if (prev === 0 || !_isAtextCode(value.charCodeAt(prev - 1))) {
+      break;
+    }
+    spaced = spaced || prev !== pos - 1;
+    pos = prev;
   }
-  return value.slice(0, at + 1) + domain + value.slice(pos);
+  if (!spaced) {
+    return value;
+  }
+  return value.slice(0, pos) + _dropFoldingSpace(value, pos, at) + value.slice(at);
 }
 function _collapseAtSpacing(value) {
   const quoted = LEADING_QUOTED_STRING.exec(value);
@@ -14939,20 +15049,20 @@ function _looseAddressStart(text) {
 function _recoverAddrSpec(data) {
   data.address = _collapseAtSpacing(data.address);
   if (!HAS_WHITESPACE.test(data.address)) {
-    return;
+    return false;
   }
   let address;
   let rest;
   const quoted = data.address.match(QUOTED_LOCAL_ADDR);
   if (quoted) {
     if (!quoted[2]) {
-      return;
+      return false;
     }
     address = quoted[1];
     rest = [quoted[2]];
   } else {
     if (data.address.indexOf('"') >= 0) {
-      return;
+      return false;
     }
     const parts = data.address.split(/\s+/);
     let addrIndex = parts.findIndex(_isAddrSpec);
@@ -14960,16 +15070,22 @@ function _recoverAddrSpec(data) {
       addrIndex = parts.findIndex((part) => LOOSE_ADDR_SPEC.test(part));
     }
     if (addrIndex < 0) {
-      return;
+      return false;
     }
     address = parts.splice(addrIndex, 1)[0];
     rest = parts;
   }
   data.address = address;
   data.text = [data.text].concat(rest).filter((part) => part).join(" ");
+  return rest.some((part) => part !== address && part.indexOf("@") >= 0);
 }
 function _stripAddressComments(address) {
   const comments = [];
+  let atSeen = false;
+  let openedGlued = false;
+  let closedGlued = false;
+  let gluedSplit = false;
+  let ambiguous = false;
   let result = "";
   let comment = "";
   let depth = 0;
@@ -14991,10 +15107,17 @@ function _stripAddressComments(address) {
         comments.push(comment.trim());
         comment = "";
         pendingSpace = lastChar !== "@";
+        closedGlued = openedGlued;
       } else {
         comment += chr;
       }
       continue;
+    }
+    if (closedGlued && chr !== "(") {
+      closedGlued = false;
+      if (!closer && !atSeen && _isAtextCode(address.charCodeAt(i2))) {
+        gluedSplit = true;
+      }
     }
     if (pendingSpace && chr !== "(") {
       pendingSpace = false;
@@ -15021,7 +15144,11 @@ function _stripAddressComments(address) {
       closer = "]";
     } else if (chr === "(") {
       depth = 1;
+      openedGlued = pendingSpace ? closedGlued : !atSeen && lastChar !== "" && _isAtextCode(lastChar.charCodeAt(0));
       continue;
+    } else if (chr === "@") {
+      atSeen = true;
+      ambiguous = ambiguous || gluedSplit;
     } else if (chr === "<") {
       result = "";
       lastChar = "";
@@ -15029,6 +15156,9 @@ function _stripAddressComments(address) {
       firstChar = "";
       quoteSeen = false;
       routeEnd = -1;
+      atSeen = false;
+      gluedSplit = false;
+      ambiguous = false;
       continue;
     }
     result += chr;
@@ -15043,7 +15173,7 @@ function _stripAddressComments(address) {
   if (depth) {
     comments.push(comment.trim());
   }
-  return { address: result.trim(), comments: comments.filter((text) => text) };
+  return { address: result.trim(), comments: comments.filter((text) => text), ambiguous };
 }
 function _collectAddressParts(tokens, from, to) {
   let state3 = "text";
@@ -15052,9 +15182,13 @@ function _collectAddressParts(tokens, from, to) {
     comment: [],
     text: [],
     textWasQuoted: [],
-    quotedLocalAt: []
+    textEndsDot: [],
+    quotedLocalAt: [],
+    ambiguous: false,
+    atAfterAddress: false
   };
   let insideQuotes = false;
+  let commentGlued = false;
   let lastTextPureQuoted = false;
   let lastTextHasAt = false;
   let lastTextOpen = false;
@@ -15073,6 +15207,9 @@ function _collectAddressParts(tokens, from, to) {
           lastTextOpen = false;
           break;
         case "(":
+          if (!(prevOperator === ")" && prevNoBreak)) {
+            commentGlued = state3 === "text" && lastTextOpen && _isAtextCode(lastChars.text.charCodeAt(0)) && _isAtextCode(tokens.str.charCodeAt(tokens.contentStart(i2) - 1));
+          }
           state3 = "comment";
           insideQuotes = false;
           gapsFolding = gapsFolding && _isFoldingGap(tokens.str, gapFrom, tokens.contentStart(i2));
@@ -15095,9 +15232,15 @@ function _collectAddressParts(tokens, from, to) {
     } else {
       const opensAfterEmptyQuotedString = prevOperator === '"' && prevNoBreak && i2 > from + 1 && tokens.operatorAt(i2 - 2) === '"';
       const parts = data[state3];
-      const secondAt = lastTextHasAt && prevOperator === ")" && value.indexOf("@") >= 0;
+      const valueAt = value.indexOf("@");
+      const secondAt = lastTextHasAt && prevOperator === ")" && valueAt >= 0;
       const joinsDomain = !secondAt && lastTextOpen && lastTextHasAt && prevOperator === ")" && (lastChars.text === "." || value.charAt(0) === ".") && gapsFolding && _isFoldingGap(tokens.str, gapFrom, tokens.contentStart(i2));
-      const joins = joinsDomain || !secondAt && prevNoBreak && parts.length > 0 && (prevOperator !== ")" || lastChars[state3] === "@" || value.charAt(0) === "@");
+      const localDot = lastChars.text === "." || value.charAt(0) === ".";
+      const joinsLocal = state3 === "text" && !insideQuotes && lastTextOpen && !lastTextHasAt && prevOperator === ")" && localDot && valueAt >= 0 && gapsFolding && _isFoldingGap(tokens.str, gapFrom, tokens.contentStart(i2));
+      if (state3 === "text" && !insideQuotes && commentGlued && lastTextOpen && !lastTextHasAt && prevOperator === ")" && prevNoBreak && !localDot && valueAt > 0 && _isAtextCode(value.charCodeAt(0))) {
+        data.ambiguous = true;
+      }
+      const joins = joinsDomain || joinsLocal || !secondAt && prevNoBreak && parts.length > 0 && (prevOperator !== ")" || lastChars[state3] === "@" || value.charAt(0) === "@");
       if (joins) {
         const last = data[state3].length - 1;
         if (state3 === "text" && !insideQuotes) {
@@ -15108,25 +15251,35 @@ function _collectAddressParts(tokens, from, to) {
         }
         data[state3][last] += value;
         lastChars[state3] = value.charAt(value.length - 1);
-        if (state3 === "text" && insideQuotes) {
-          data.textWasQuoted[last] = true;
+        if (state3 === "text") {
+          if (insideQuotes) {
+            data.textWasQuoted[last] = true;
+          }
+          data.textEndsDot[last] = !insideQuotes && lastChars.text === ".";
         }
       } else {
         data[state3].push(value);
         lastChars[state3] = value.charAt(value.length - 1);
         if (state3 === "text") {
           data.textWasQuoted.push(insideQuotes || opensAfterEmptyQuotedString);
+          data.textEndsDot.push(!insideQuotes && lastChars.text === ".");
           data.quotedLocalAt.push(opensAfterEmptyQuotedString && value.charAt(0) === "@" ? 0 : -1);
           lastTextPureQuoted = insideQuotes;
         }
       }
       if (state3 === "text") {
-        lastTextHasAt = joins && lastTextHasAt || !insideQuotes && value.indexOf("@") >= 0;
+        if (data.address.length && valueAt >= 0) {
+          data.atAfterAddress = true;
+        }
+        lastTextHasAt = joins && lastTextHasAt || !insideQuotes && valueAt >= 0;
         lastTextOpen = true;
         gapFrom = tokens.contentEnd(i2);
         gapsFolding = true;
       }
     }
+  }
+  if (state3 === "comment" && data.comment.length && data.comment[data.comment.length - 1].indexOf("@") >= 0) {
+    data.atAfterAddress = true;
   }
   let textFromComment = false;
   if (!data.text.length && data.comment.length) {
@@ -15139,14 +15292,19 @@ function _collectAddressParts(tokens, from, to) {
 function _groupName(tokens, from, to) {
   return _collectAddressParts(tokens, from, to).data.text.join(" ");
 }
+function _entryText(tokens, from, to) {
+  return tokens.str.slice(tokens.contentStart(from), tokens.contentEnd(to - 1)).replace(/\s+/g, " ");
+}
 function _handleAddress(tokens, from, to) {
   const collected = _collectAddressParts(tokens, from, to);
   const data = collected.data;
   let textFromComment = collected.textFromComment;
   const addressComments = [];
   const addressParts = [];
+  let noMailbox = data.ambiguous || data.atAfterAddress;
   for (const part of data.address) {
     const stripped = _stripAddressComments(part);
+    noMailbox = noMailbox || stripped.ambiguous;
     for (const comment of stripped.comments) {
       addressComments.push(comment);
     }
@@ -15155,15 +15313,20 @@ function _handleAddress(tokens, from, to) {
     }
   }
   data.address = addressParts;
-  if (!data.address.length && data.text.length && !textFromComment) {
+  const fromText = !data.address.length && data.text.length > 0 && !textFromComment;
+  let addressRun = -1;
+  if (fromText) {
     const candidates = data.text.map((part) => _collapseAtSpacing(part));
     for (let i2 = 0; i2 < data.text.length; i2++) {
       const local = data.quotedLocalAt[i2];
       const quotedLocal = data.textWasQuoted[i2] && local >= 0 && QUOTED_LOCAL_DOMAIN.test(data.text[i2].slice(local)) ? _quoteLocalPart(data.text[i2]) : "";
       if (quotedLocal || !data.textWasQuoted[i2] && _isAddrSpec(candidates[i2])) {
+        noMailbox = noMailbox || i2 > 0 && data.textEndsDot[i2 - 1];
+        addressRun = i2;
         data.address = [quotedLocal || candidates[i2]];
         data.text.splice(i2, 1);
         data.textWasQuoted.splice(i2, 1);
+        data.textEndsDot.splice(i2, 1);
         data.quotedLocalAt.splice(i2, 1);
         break;
       }
@@ -15180,8 +15343,10 @@ function _handleAddress(tokens, from, to) {
             const match2 = LOOSE_TEXT_ADDR.exec(part);
             if (match2) {
               data.address = [match2[0].trim()];
+              addressRun = i2;
               extracted = true;
               remainder = part.slice(0, at) + " " + part.slice(at + match2[0].length);
+              noMailbox = noMailbox || part.slice(0, at).trimEnd().endsWith(".");
             }
           }
           data.text[i2] = remainder.trim();
@@ -15191,6 +15356,10 @@ function _handleAddress(tokens, from, to) {
         }
       }
     }
+  }
+  if (data.address.length && fromText) {
+    const found = data.address[0];
+    noMailbox = noMailbox || found.charAt(0) === "." || data.text.some((part, k) => (k >= addressRun || !data.textWasQuoted[k]) && part !== found && part.indexOf("@") >= 0);
   }
   if (!data.text.length && data.comment.length) {
     data.text = data.comment;
@@ -15206,10 +15375,13 @@ function _handleAddress(tokens, from, to) {
     data.address = _quoteLocalPart(_joinAtSpacing(data.text, _domainAt(data.text)));
     data.text = "";
   }
-  _recoverAddrSpec(data);
+  noMailbox = _recoverAddrSpec(data) || noMailbox;
   if (!data.text && addressComments.length) {
     data.text = addressComments.join(" ");
     textFromComment = true;
+  }
+  if (noMailbox) {
+    return { address: "", name: _entryText(tokens, from, to) };
   }
   const address = {
     address: data.address || (textFromComment ? "" : data.text) || "",
@@ -18822,15 +18994,15 @@ var init_mailer = __esm({
               });
             }
             removeAbortListener();
-            this.transporter.send(mail, (...args) => {
-              if (args[0]) {
+            this.transporter.send(mail, (err3, info) => {
+              if (err3) {
                 this.logger.error({
-                  err: args[0],
+                  err: err3,
                   tnx: "transport",
                   action: "send"
-                }, "Send Error: %s", args[0].message);
+                }, "Send Error: %s", err3.message);
               }
-              finish(...args);
+              finish(err3 || null, info);
             });
           });
         });
@@ -19257,7 +19429,10 @@ var init_smtp_connection = __esm({
         this._pendingSend = false;
         this._connectCallback = false;
         this._onSocketData = (chunk) => this._onData(chunk);
-        this._onSocketError = (error2) => this._onError(error2, "ESOCKET", false, "CONN");
+        this._onSocketError = (error2) => {
+          this._drainResponseQueue();
+          this._onError(error2, "ESOCKET", false, "CONN");
+        };
         this._onSocketClose = () => this._onClose();
         this._onSocketEnd = () => this._onEnd();
         this._onSocketTimeout = () => this._onTimeout();
@@ -19817,12 +19992,29 @@ var init_smtp_connection = __esm({
           return;
         }
         const pendingSend = this._pendingSend;
-        const envelope = this._envelope;
         this._responseActions = [];
         this.close();
         if (pendingSend) {
-          pendingSend.callback(envelope && envelope.mailError || this._formatError("Server closed the connection", "ECONNECTION", str, "CONN"));
+          pendingSend.callback(this._pipelinedRefusal() || this._formatError("Server closed the connection", "ECONNECTION", str, "CONN"));
         }
+      }
+      /**
+       * The refusal a pipelined envelope already holds when the session ends before the reply to
+       * DATA decides the message: the refused sender, or every recipient refused once all the
+       * RCPT TO replies are in. It is the reason the message failed, the connection loss is not
+       *
+       * @returns The refusal, or null when the server has not refused the message
+       * @internal
+       */
+      _pipelinedRefusal() {
+        const envelope = this._envelope;
+        if (!envelope || !envelope.pipelined) {
+          return null;
+        }
+        if (!envelope.mailError && (this._recipientQueue.length || !envelope.rejected.length)) {
+          return null;
+        }
+        return this._envelopeError("");
       }
       /**
        * 'data' listener for data coming from the server
@@ -19898,10 +20090,11 @@ var init_smtp_connection = __esm({
           this.logger.error({ tnx: "smtp", err }, "%s", err.message);
         }
         const pendingSend = this._pendingSend;
-        this.emit("error", err);
+        const failure = pendingSend && this._pipelinedRefusal() || err;
+        this.emit("error", failure);
         this.close();
         if (pendingSend) {
-          pendingSend.callback(err);
+          pendingSend.callback(failure);
         }
       }
       /** @internal */
@@ -19940,6 +20133,7 @@ var init_smtp_connection = __esm({
        */
       _onClose() {
         let serverResponse = false;
+        this._drainResponseQueue();
         if (this._remainder && this._remainder.trim()) {
           this.lastServerResponse = serverResponse = decodeServerResponse(this._remainder.trim());
           if (this.options.debug || this.options.transactionLog) {
@@ -20071,6 +20265,17 @@ var init_smtp_connection = __esm({
         socketPlain.resume();
       }
       /**
+       * Handles the complete replies still queued when the socket closes. _processResponse() takes
+       * one reply per tick, so the 'close' that arrived together with the last replies can run
+       * first, and a pipelined send would lose the refusal those replies carry
+       * @internal
+       */
+      _drainResponseQueue() {
+        while (this._pendingSend && !this._destroyed && this._responseQueue.length && !isPartialResponse(this._responseQueue[0])) {
+          this._processResponse();
+        }
+      }
+      /**
        * Processes queued responses from the server
        * @internal
        */
@@ -20123,6 +20328,9 @@ var init_smtp_connection = __esm({
         }
         const socket = this._socket;
         if (socket.destroyed) {
+          if (this._pendingSend) {
+            return this._onError(new Error("Connection closed unexpectedly"), "ECONNECTION", false, "CONN");
+          }
           return this.close();
         }
         if (this.options.debug || this.options.transactionLog) {
@@ -21615,7 +21823,13 @@ var init_services = __esm({
         "domains": [
           "bol.com.br"
         ],
-        "host": "smtp.bol.com.br",
+        "host": "smtps.bol.com.br",
+        "port": 587,
+        "requireTLS": true
+      },
+      "Bulko": {
+        "description": "Bulko SMTP relay",
+        "host": "smtp.bulko.io",
         "port": 587,
         "requireTLS": true
       },
@@ -22188,6 +22402,12 @@ var init_services = __esm({
         "host": "smtp.sparkpostmail.com",
         "port": 587,
         "secure": false
+      },
+      "Teneo": {
+        "description": "Teneo (SMTP relay service)",
+        "host": "tlsrelay.teneo.be",
+        "port": 587,
+        "requireTLS": true
       },
       "Tipimail": {
         "description": "Tipimail (email delivery service)",
@@ -62137,6 +62357,27 @@ var require_buffer_util = __commonJS({
       }
       return target;
     }
+    function concatSlow(list, totalLength) {
+      if (list.length === 0) return EMPTY_BUFFER;
+      if (list.length === 1) {
+        const buf = list[0];
+        if (buf.length === buf.buffer.byteLength) return buf;
+        const target2 = Buffer.allocUnsafeSlow(buf.length);
+        target2.set(buf);
+        return target2;
+      }
+      const target = Buffer.allocUnsafeSlow(totalLength);
+      let offset = 0;
+      for (let i2 = 0; i2 < list.length; i2++) {
+        const buf = list[i2];
+        target.set(buf, offset);
+        offset += buf.length;
+      }
+      if (offset < totalLength) {
+        return new FastBuffer(target.buffer, target.byteOffset, offset);
+      }
+      return target;
+    }
     function _mask(source, mask, output, offset, length) {
       for (let i2 = 0; i2 < length; i2++) {
         output[offset + i2] = source[i2] ^ mask[i2 & 3];
@@ -62169,6 +62410,7 @@ var require_buffer_util = __commonJS({
     }
     module.exports = {
       concat,
+      concatSlow,
       mask: _mask,
       toArrayBuffer,
       toBuffer,
@@ -62542,10 +62784,8 @@ var require_permessage_deflate = __commonJS({
             callback(err);
             return;
           }
-          const data2 = bufferUtil.concat(
-            this._inflate[kBuffers],
-            this._inflate[kTotalLength]
-          );
+          const concat = fin ? bufferUtil.concat : bufferUtil.concatSlow;
+          const data2 = concat(this._inflate[kBuffers], this._inflate[kTotalLength]);
           if (this._inflate._readableState.endEmitted) {
             this._inflate.close();
             this._inflate = null;
@@ -62913,7 +63153,10 @@ var require_receiver = __commonJS({
        * @private
        */
       _write(chunk, encoding, cb) {
-        if (this._opcode === 8 && this._state == GET_INFO) return cb();
+        if (this._errored || this._opcode === 8 && this._state === GET_INFO) {
+          cb();
+          return;
+        }
         if (this._maxBufferedChunks > 0 && this._buffers.length >= this._maxBufferedChunks) {
           cb(
             this.createError(
@@ -62939,7 +63182,15 @@ var require_receiver = __commonJS({
        */
       consume(n) {
         this._bufferedBytes -= n;
-        if (n === this._buffers[0].length) return this._buffers.shift();
+        if (n === this._buffers[0].length) {
+          const buf = this._buffers.shift();
+          if (!this._fin && !this._compressed && this._state === GET_DATA && buf.length !== buf.buffer.byteLength) {
+            const dst2 = Buffer.allocUnsafeSlow(n);
+            dst2.set(buf);
+            return dst2;
+          }
+          return buf;
+        }
         if (n < this._buffers[0].length) {
           const buf = this._buffers[0];
           this._buffers[0] = new FastBuffer(
@@ -62947,9 +63198,19 @@ var require_receiver = __commonJS({
             buf.byteOffset + n,
             buf.length - n
           );
+          if (!this._fin && !this._compressed && this._state === GET_DATA) {
+            const dst2 = Buffer.allocUnsafeSlow(n);
+            dst2.set(new Uint8Array(buf.buffer, buf.byteOffset, n));
+            return dst2;
+          }
           return new FastBuffer(buf.buffer, buf.byteOffset, n);
         }
-        const dst = Buffer.allocUnsafe(n);
+        let dst;
+        if (!this._fin && !this._compressed && this._state === GET_DATA) {
+          dst = Buffer.allocUnsafeSlow(n);
+        } else {
+          dst = Buffer.allocUnsafe(n);
+        }
         do {
           const buf = this._buffers[0];
           const offset = dst.length - n;
@@ -68868,17 +69129,6 @@ var UrlRetrievalStatus;
   UrlRetrievalStatus2["URL_RETRIEVAL_STATUS_PAYWALL"] = "URL_RETRIEVAL_STATUS_PAYWALL";
   UrlRetrievalStatus2["URL_RETRIEVAL_STATUS_UNSAFE"] = "URL_RETRIEVAL_STATUS_UNSAFE";
 })(UrlRetrievalStatus || (UrlRetrievalStatus = {}));
-var BlockedReason;
-(function(BlockedReason2) {
-  BlockedReason2["BLOCKED_REASON_UNSPECIFIED"] = "BLOCKED_REASON_UNSPECIFIED";
-  BlockedReason2["SAFETY"] = "SAFETY";
-  BlockedReason2["OTHER"] = "OTHER";
-  BlockedReason2["BLOCKLIST"] = "BLOCKLIST";
-  BlockedReason2["PROHIBITED_CONTENT"] = "PROHIBITED_CONTENT";
-  BlockedReason2["IMAGE_SAFETY"] = "IMAGE_SAFETY";
-  BlockedReason2["MODEL_ARMOR"] = "MODEL_ARMOR";
-  BlockedReason2["JAILBREAK"] = "JAILBREAK";
-})(BlockedReason || (BlockedReason = {}));
 var TrafficType;
 (function(TrafficType2) {
   TrafficType2["TRAFFIC_TYPE_UNSPECIFIED"] = "TRAFFIC_TYPE_UNSPECIFIED";
@@ -68897,6 +69147,17 @@ var MediaModality;
   MediaModality2["AUDIO"] = "AUDIO";
   MediaModality2["DOCUMENT"] = "DOCUMENT";
 })(MediaModality || (MediaModality = {}));
+var BlockedReason;
+(function(BlockedReason2) {
+  BlockedReason2["BLOCKED_REASON_UNSPECIFIED"] = "BLOCKED_REASON_UNSPECIFIED";
+  BlockedReason2["SAFETY"] = "SAFETY";
+  BlockedReason2["OTHER"] = "OTHER";
+  BlockedReason2["BLOCKLIST"] = "BLOCKLIST";
+  BlockedReason2["PROHIBITED_CONTENT"] = "PROHIBITED_CONTENT";
+  BlockedReason2["IMAGE_SAFETY"] = "IMAGE_SAFETY";
+  BlockedReason2["MODEL_ARMOR"] = "MODEL_ARMOR";
+  BlockedReason2["JAILBREAK"] = "JAILBREAK";
+})(BlockedReason || (BlockedReason = {}));
 var ModelStage;
 (function(ModelStage2) {
   ModelStage2["MODEL_STAGE_UNSPECIFIED"] = "MODEL_STAGE_UNSPECIFIED";
@@ -69078,6 +69339,12 @@ var PartMediaResolutionLevel;
   PartMediaResolutionLevel2["MEDIA_RESOLUTION_HIGH"] = "MEDIA_RESOLUTION_HIGH";
   PartMediaResolutionLevel2["MEDIA_RESOLUTION_ULTRA_HIGH"] = "MEDIA_RESOLUTION_ULTRA_HIGH";
 })(PartMediaResolutionLevel || (PartMediaResolutionLevel = {}));
+var ImageReferenceType;
+(function(ImageReferenceType2) {
+  ImageReferenceType2["REFERENCE_TYPE_UNSPECIFIED"] = "REFERENCE_TYPE_UNSPECIFIED";
+  ImageReferenceType2["BASE_IMAGE"] = "BASE_IMAGE";
+  ImageReferenceType2["MASK"] = "MASK";
+})(ImageReferenceType || (ImageReferenceType = {}));
 var ResourceScope;
 (function(ResourceScope2) {
   ResourceScope2["COLLECTION"] = "COLLECTION";
@@ -69089,6 +69356,24 @@ var FeatureSelectionPreference;
   FeatureSelectionPreference2["BALANCED"] = "BALANCED";
   FeatureSelectionPreference2["PRIORITIZE_COST"] = "PRIORITIZE_COST";
 })(FeatureSelectionPreference || (FeatureSelectionPreference = {}));
+var Background;
+(function(Background2) {
+  Background2["BACKGROUND_UNSPECIFIED"] = "BACKGROUND_UNSPECIFIED";
+  Background2["AUTO"] = "AUTO";
+  Background2["TRANSPARENT"] = "TRANSPARENT";
+  Background2["OPAQUE"] = "OPAQUE";
+})(Background || (Background = {}));
+var ImageTask;
+(function(ImageTask2) {
+  ImageTask2["TASK_UNSPECIFIED"] = "TASK_UNSPECIFIED";
+  ImageTask2["UPSCALE"] = "UPSCALE";
+  ImageTask2["SVG_LAYERING"] = "SVG_LAYERING";
+})(ImageTask || (ImageTask = {}));
+var RequestCacheControlMode;
+(function(RequestCacheControlMode2) {
+  RequestCacheControlMode2["MODE_UNSPECIFIED"] = "MODE_UNSPECIFIED";
+  RequestCacheControlMode2["OFF"] = "OFF";
+})(RequestCacheControlMode || (RequestCacheControlMode = {}));
 var EmbeddingApiType;
 (function(EmbeddingApiType2) {
   EmbeddingApiType2["PREDICT"] = "PREDICT";
@@ -69316,9 +69601,9 @@ var HttpResponse = class {
     return this.responseInternal.json();
   }
 };
-var GenerateContentResponsePromptFeedback = class {
-};
 var GenerateContentResponseUsageMetadata = class {
+};
+var GenerateContentResponsePromptFeedback = class {
 };
 var GenerateContentResponse = class {
   /**
@@ -71195,6 +71480,10 @@ function generateContentConfigToMldev$1(apiClient, fromObject, parentObject) {
   if (parentObject !== void 0 && fromStore != null) {
     setValueByPath(parentObject, ["store"], fromStore);
   }
+  const fromCacheControl = getValueByPath(fromObject, ["cacheControl"]);
+  if (parentObject !== void 0 && fromCacheControl != null) {
+    setValueByPath(parentObject, ["cacheControl"], fromCacheControl);
+  }
   return toObject;
 }
 function generateContentResponseFromMldev$1(fromObject) {
@@ -71316,6 +71605,14 @@ function imageConfigToMldev$1(fromObject) {
   }
   if (getValueByPath(fromObject, ["prominentPeople"]) !== void 0) {
     throw new Error("prominentPeople parameter is only supported in Gemini Enterprise Agent Platform mode, not in Gemini Developer API mode.");
+  }
+  const fromBackground = getValueByPath(fromObject, ["background"]);
+  if (fromBackground != null) {
+    setValueByPath(toObject, ["background"], fromBackground);
+  }
+  const fromTask = getValueByPath(fromObject, ["task"]);
+  if (fromTask != null) {
+    setValueByPath(toObject, ["task"], fromTask);
   }
   return toObject;
 }
@@ -71573,6 +71870,12 @@ function partToMldev$4(fromObject) {
   ]);
   if (fromAudioMetadata != null) {
     setValueByPath(toObject, ["audioMetadata"], fromAudioMetadata);
+  }
+  const fromImageMetadata = getValueByPath(fromObject, [
+    "imageMetadata"
+  ]);
+  if (fromImageMetadata != null) {
+    setValueByPath(toObject, ["imageMetadata"], fromImageMetadata);
   }
   return toObject;
 }
@@ -72827,6 +73130,12 @@ function partToMldev$3(fromObject) {
   if (fromAudioMetadata != null) {
     setValueByPath(toObject, ["audioMetadata"], fromAudioMetadata);
   }
+  const fromImageMetadata = getValueByPath(fromObject, [
+    "imageMetadata"
+  ]);
+  if (fromImageMetadata != null) {
+    setValueByPath(toObject, ["imageMetadata"], fromImageMetadata);
+  }
   return toObject;
 }
 function partToVertex$3(fromObject) {
@@ -72933,6 +73242,12 @@ function partToVertex$3(fromObject) {
   ]);
   if (fromAudioMetadata != null) {
     setValueByPath(toObject, ["audioMetadata"], fromAudioMetadata);
+  }
+  const fromImageMetadata = getValueByPath(fromObject, [
+    "imageMetadata"
+  ]);
+  if (fromImageMetadata != null) {
+    setValueByPath(toObject, ["imageMetadata"], fromImageMetadata);
   }
   return toObject;
 }
@@ -82306,6 +82621,12 @@ function liveConnectConfigToMldev$1(fromObject, parentObject) {
   if (parentObject !== void 0 && fromLabels != null) {
     setValueByPath(parentObject, ["setup", "labels"], fromLabels);
   }
+  const fromHistoryConfig = getValueByPath(fromObject, [
+    "historyConfig"
+  ]);
+  if (parentObject !== void 0 && fromHistoryConfig != null) {
+    setValueByPath(parentObject, ["setup", "historyConfig"], fromHistoryConfig);
+  }
   return toObject;
 }
 function liveConnectConfigToVertex(fromObject, parentObject) {
@@ -82447,6 +82768,12 @@ function liveConnectConfigToVertex(fromObject, parentObject) {
   const fromLabels = getValueByPath(fromObject, ["labels"]);
   if (parentObject !== void 0 && fromLabels != null) {
     setValueByPath(parentObject, ["setup", "labels"], fromLabels);
+  }
+  const fromHistoryConfig = getValueByPath(fromObject, [
+    "historyConfig"
+  ]);
+  if (parentObject !== void 0 && fromHistoryConfig != null) {
+    setValueByPath(parentObject, ["setup", "historyConfig"], fromHistoryConfig);
   }
   return toObject;
 }
@@ -82770,6 +83097,12 @@ function partToMldev$2(fromObject) {
   if (fromAudioMetadata != null) {
     setValueByPath(toObject, ["audioMetadata"], fromAudioMetadata);
   }
+  const fromImageMetadata = getValueByPath(fromObject, [
+    "imageMetadata"
+  ]);
+  if (fromImageMetadata != null) {
+    setValueByPath(toObject, ["imageMetadata"], fromImageMetadata);
+  }
   return toObject;
 }
 function partToVertex$2(fromObject) {
@@ -82876,6 +83209,12 @@ function partToVertex$2(fromObject) {
   ]);
   if (fromAudioMetadata != null) {
     setValueByPath(toObject, ["audioMetadata"], fromAudioMetadata);
+  }
+  const fromImageMetadata = getValueByPath(fromObject, [
+    "imageMetadata"
+  ]);
+  if (fromImageMetadata != null) {
+    setValueByPath(toObject, ["imageMetadata"], fromImageMetadata);
   }
   return toObject;
 }
@@ -84401,6 +84740,10 @@ function generateContentConfigToMldev(apiClient, fromObject, parentObject, rootO
   if (parentObject !== void 0 && fromStore != null) {
     setValueByPath(parentObject, ["store"], fromStore);
   }
+  const fromCacheControl = getValueByPath(fromObject, ["cacheControl"]);
+  if (parentObject !== void 0 && fromCacheControl != null) {
+    setValueByPath(parentObject, ["cacheControl"], fromCacheControl);
+  }
   return toObject;
 }
 function generateContentConfigToVertex(apiClient, fromObject, parentObject, rootObject) {
@@ -84598,6 +84941,9 @@ function generateContentConfigToVertex(apiClient, fromObject, parentObject, root
   }
   if (getValueByPath(fromObject, ["store"]) !== void 0) {
     throw new Error("store parameter is only supported in Gemini Developer API mode, not in Gemini Enterprise Agent Platform mode.");
+  }
+  if (getValueByPath(fromObject, ["cacheControl"]) !== void 0) {
+    throw new Error("cacheControl parameter is only supported in Gemini Developer API mode, not in Gemini Enterprise Agent Platform mode.");
   }
   return toObject;
 }
@@ -85339,6 +85685,14 @@ function imageConfigToMldev(fromObject, _rootObject) {
   if (getValueByPath(fromObject, ["prominentPeople"]) !== void 0) {
     throw new Error("prominentPeople parameter is only supported in Gemini Enterprise Agent Platform mode, not in Gemini Developer API mode.");
   }
+  const fromBackground = getValueByPath(fromObject, ["background"]);
+  if (fromBackground != null) {
+    setValueByPath(toObject, ["background"], fromBackground);
+  }
+  const fromTask = getValueByPath(fromObject, ["task"]);
+  if (fromTask != null) {
+    setValueByPath(toObject, ["task"], fromTask);
+  }
   return toObject;
 }
 function imageConfigToVertex(fromObject, _rootObject) {
@@ -85380,6 +85734,14 @@ function imageConfigToVertex(fromObject, _rootObject) {
   ]);
   if (fromProminentPeople != null) {
     setValueByPath(toObject, ["prominentPeople"], fromProminentPeople);
+  }
+  const fromBackground = getValueByPath(fromObject, ["background"]);
+  if (fromBackground != null) {
+    setValueByPath(toObject, ["background"], fromBackground);
+  }
+  const fromTask = getValueByPath(fromObject, ["task"]);
+  if (fromTask != null) {
+    setValueByPath(toObject, ["task"], fromTask);
   }
   return toObject;
 }
@@ -85793,6 +86155,12 @@ function partToMldev$1(fromObject, rootObject) {
   if (fromAudioMetadata != null) {
     setValueByPath(toObject, ["audioMetadata"], fromAudioMetadata);
   }
+  const fromImageMetadata = getValueByPath(fromObject, [
+    "imageMetadata"
+  ]);
+  if (fromImageMetadata != null) {
+    setValueByPath(toObject, ["imageMetadata"], fromImageMetadata);
+  }
   return toObject;
 }
 function partToVertex$1(fromObject, rootObject) {
@@ -85899,6 +86267,12 @@ function partToVertex$1(fromObject, rootObject) {
   ]);
   if (fromAudioMetadata != null) {
     setValueByPath(toObject, ["audioMetadata"], fromAudioMetadata);
+  }
+  const fromImageMetadata = getValueByPath(fromObject, [
+    "imageMetadata"
+  ]);
+  if (fromImageMetadata != null) {
+    setValueByPath(toObject, ["imageMetadata"], fromImageMetadata);
   }
   return toObject;
 }
@@ -87066,7 +87440,7 @@ var CONTENT_TYPE_HEADER = "Content-Type";
 var SERVER_TIMEOUT_HEADER = "X-Server-Timeout";
 var USER_AGENT_HEADER = "User-Agent";
 var GOOGLE_API_CLIENT_HEADER = "x-goog-api-client";
-var SDK_VERSION = "3.7.0";
+var SDK_VERSION = "3.9.0";
 var LIBRARY_LABEL = `google-genai-sdk/${SDK_VERSION}`;
 var VERTEX_AI_API_DEFAULT_VERSION = "v1beta1";
 var defaultGoogleAiApiVersionOverride;
@@ -87140,8 +87514,10 @@ var DEFAULT_RETRY_HTTP_STATUS_CODES = [
   // Bad gateway
   503,
   // Service unavailable
-  504
+  504,
   // Gateway timeout
+  529
+  // Overloaded
 ];
 var ApiClient = class {
   constructor(opts) {
@@ -90730,6 +91106,12 @@ function liveConnectConfigToMldev(fromObject, parentObject) {
   if (parentObject !== void 0 && fromLabels != null) {
     setValueByPath(parentObject, ["setup", "labels"], fromLabels);
   }
+  const fromHistoryConfig = getValueByPath(fromObject, [
+    "historyConfig"
+  ]);
+  if (parentObject !== void 0 && fromHistoryConfig != null) {
+    setValueByPath(parentObject, ["setup", "historyConfig"], fromHistoryConfig);
+  }
   return toObject;
 }
 function liveConnectConstraintsToMldev(apiClient, fromObject) {
@@ -90849,6 +91231,12 @@ function partToMldev(fromObject) {
   ]);
   if (fromAudioMetadata != null) {
     setValueByPath(toObject, ["audioMetadata"], fromAudioMetadata);
+  }
+  const fromImageMetadata = getValueByPath(fromObject, [
+    "imageMetadata"
+  ]);
+  if (fromImageMetadata != null) {
+    setValueByPath(toObject, ["imageMetadata"], fromImageMetadata);
   }
   return toObject;
 }
@@ -92729,6 +93117,12 @@ function partToVertex(fromObject, rootObject) {
   ]);
   if (fromAudioMetadata != null) {
     setValueByPath(toObject, ["audioMetadata"], fromAudioMetadata);
+  }
+  const fromImageMetadata = getValueByPath(fromObject, [
+    "imageMetadata"
+  ]);
+  if (fromImageMetadata != null) {
+    setValueByPath(toObject, ["imageMetadata"], fromImageMetadata);
   }
   return toObject;
 }
@@ -108607,8 +109001,426 @@ async function handleAiFinanceRequest(req, res, pathname, method) {
 
 // server/upiDetectionApi.ts
 init_db();
-import crypto29 from "crypto";
+import crypto30 from "crypto";
 init_security();
+
+// server/dbProvider.ts
+init_db();
+init_supabaseRestFallback();
+init_firebaseDb();
+init_dbFailover();
+import crypto29 from "crypto";
+function normalizeTxRow(row) {
+  return {
+    id: String(row.id),
+    user_id: String(row.user_id),
+    user_email: row.user_email || null,
+    category: String(row.category || "other"),
+    subcategory: String(row.subcategory || "General"),
+    transaction_type: row.transaction_type || "expense",
+    amount: Number(row.amount || 0),
+    title: String(row.title || ""),
+    description: row.description || null,
+    person_name: row.person_name || null,
+    transaction_date: String(row.transaction_date || (/* @__PURE__ */ new Date()).toISOString().slice(0, 10)),
+    transaction_time: String(row.transaction_time || "00:00"),
+    notes: row.notes || null,
+    metadata: row.metadata && typeof row.metadata === "object" ? row.metadata : {},
+    is_deleted: Boolean(row.is_deleted),
+    deleted_at: row.deleted_at || null,
+    deleted_by: row.deleted_by || null,
+    created_at: row.created_at || (/* @__PURE__ */ new Date()).toISOString(),
+    updated_at: row.updated_at || (/* @__PURE__ */ new Date()).toISOString()
+  };
+}
+async function syncBusinessRecordToSecondary(params) {
+  if (!params.recordId) return;
+  const version2 = params.syncVersion || Date.now();
+  const key = params.idempotencyKey || `sync_${params.collection}_${params.recordId}_${params.operation || "upsert"}_${version2}`;
+  await enqueueOutboxEvent({
+    idempotencyKey: key,
+    collection: params.collection,
+    recordId: params.recordId,
+    operation: params.operation || "upsert",
+    payload: params.payload,
+    syncVersion: version2,
+    sourceDb: "supabase",
+    targetDb: "firebase"
+  }).catch(() => {
+  });
+  void processOutboxQueue(10).catch(() => {
+  });
+}
+async function listUserTransactionsViaProvider(params) {
+  const failover = getFailoverState();
+  const limit = Math.max(1, Math.min(params.limit || 1500, 2e3));
+  if (failover.activeProvider === "firebase" || failover.activeProvider === "degraded_readonly") {
+    try {
+      const docs = await listSecondaryCollection("transactions", params.userId, Boolean(params.includeDeleted));
+      const rows = docs.map((d) => normalizeTxRow({ id: d.id, ...d.data })).filter((r2) => params.includeDeleted || !r2.is_deleted).sort((a, b) => {
+        const da = `${a.transaction_date}T${a.transaction_time}`;
+        const db = `${b.transaction_date}T${b.transaction_time}`;
+        return db.localeCompare(da);
+      }).slice(0, limit);
+      return { ok: true, provider: failover.activeProvider, epoch: failover.providerEpoch, status: 200, data: rows };
+    } catch (err) {
+      return {
+        ok: false,
+        provider: failover.activeProvider,
+        epoch: failover.providerEpoch,
+        status: 503,
+        code: "SECONDARY_READ_UNAVAILABLE",
+        error: err?.message || "Secondary database unavailable."
+      };
+    }
+  }
+  if (isDatabaseAvailable()) {
+    try {
+      const whereParts = [];
+      const values = [];
+      if (params.userId) {
+        values.push(params.userId);
+        whereParts.push(`user_id = $${values.length}`);
+      }
+      if (!params.includeDeleted) {
+        whereParts.push(`COALESCE(is_deleted, FALSE) = FALSE`);
+      }
+      values.push(limit);
+      const whereClause = whereParts.length > 0 ? `WHERE ${whereParts.join(" AND ")}` : "";
+      const res = await query(
+        `SELECT * FROM public.transactions
+         ${whereClause}
+         ORDER BY transaction_date DESC, transaction_time DESC
+         LIMIT $${values.length}`,
+        values
+      );
+      return {
+        ok: true,
+        provider: "supabase",
+        epoch: failover.providerEpoch,
+        status: 200,
+        data: (res.rows || []).map(normalizeTxRow)
+      };
+    } catch {
+    }
+  }
+  const qsParts = ["select=*", "order=transaction_date.desc,transaction_time.desc", `limit=${limit}`];
+  if (params.userId) qsParts.push(`user_id=eq.${encodeURIComponent(params.userId)}`);
+  if (!params.includeDeleted) qsParts.push("or=(is_deleted.is.null,is_deleted.eq.false)");
+  const restRes = await sbRestRequest(`transactions?${qsParts.join("&")}`, { timeoutMs: 6500 });
+  if (restRes.ok && Array.isArray(restRes.data)) {
+    return {
+      ok: true,
+      provider: "supabase",
+      epoch: failover.providerEpoch,
+      status: 200,
+      data: restRes.data.map(normalizeTxRow)
+    };
+  }
+  try {
+    const docs = await listSecondaryCollection("transactions", params.userId, Boolean(params.includeDeleted));
+    const rows = docs.map((d) => normalizeTxRow({ id: d.id, ...d.data })).filter((r2) => params.includeDeleted || !r2.is_deleted);
+    return {
+      ok: true,
+      provider: "firebase",
+      epoch: failover.providerEpoch,
+      status: 200,
+      data: rows
+    };
+  } catch {
+    return {
+      ok: false,
+      provider: "supabase",
+      epoch: failover.providerEpoch,
+      status: 503,
+      code: "DATABASE_UNAVAILABLE",
+      error: restRes.error || "Unable to load transactions from primary or secondary database."
+    };
+  }
+}
+async function upsertUserTransactionViaProvider(params) {
+  const failover = getFailoverState();
+  const guard = assertAuthoritativeWriteEpoch(failover.providerEpoch, failover.activeProvider);
+  if (!guard.allowed) {
+    return {
+      ok: false,
+      provider: failover.activeProvider,
+      epoch: failover.providerEpoch,
+      status: 503,
+      code: "WRITE_BLOCKED_DEGRADED_MODE",
+      error: guard.reason || "Financial writes are temporarily paused while databases recover."
+    };
+  }
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const txId = params.tx.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(params.tx.id) ? params.tx.id : crypto29.randomUUID();
+  const syncVersion = Date.now();
+  const idempotencyKey = params.idempotencyKey || `tx_upsert_${txId}_${syncVersion}`;
+  const record = normalizeTxRow({
+    ...params.tx,
+    id: txId,
+    created_at: params.tx.created_at || nowIso,
+    updated_at: nowIso
+  });
+  if (failover.activeProvider === "firebase") {
+    const fbRes = await upsertSecondaryRecord({
+      id: record.id,
+      collection: "transactions",
+      data: record,
+      sync_version: syncVersion,
+      source_db: "firebase",
+      idempotency_key: idempotencyKey,
+      updated_at: nowIso,
+      created_at: record.created_at,
+      deleted_at: record.is_deleted ? record.deleted_at || nowIso : null
+    });
+    if (!fbRes.ok) {
+      return {
+        ok: false,
+        provider: "firebase",
+        epoch: failover.providerEpoch,
+        status: 503,
+        code: "FAILOVER_WRITE_FAILED",
+        error: fbRes.error || "Could not durably record transaction in secondary database."
+      };
+    }
+    await enqueueOutboxEvent({
+      idempotencyKey,
+      collection: "transactions",
+      recordId: record.id,
+      operation: record.is_deleted ? "delete" : "upsert",
+      payload: record,
+      syncVersion,
+      sourceDb: "firebase",
+      targetDb: "supabase"
+    });
+    return { ok: true, provider: "firebase", epoch: failover.providerEpoch, status: 200, data: record };
+  }
+  let savedRow = null;
+  let primaryError;
+  if (isDatabaseAvailable()) {
+    try {
+      const res = await query(
+        `INSERT INTO public.transactions (
+           id, user_id, user_email, category, subcategory, transaction_type, amount, title,
+           description, person_name, transaction_date, transaction_time, notes, metadata,
+           is_deleted, deleted_at, deleted_by, created_at, updated_at
+         ) VALUES (
+           $1, $2, $3, $4, $5, $6, $7, $8,
+           $9, $10, $11, $12, $13, $14::jsonb,
+           $15, $16, $17, $18::timestamptz, $19::timestamptz
+         )
+         ON CONFLICT (id) DO UPDATE SET
+           category = EXCLUDED.category,
+           subcategory = EXCLUDED.subcategory,
+           transaction_type = EXCLUDED.transaction_type,
+           amount = EXCLUDED.amount,
+           title = EXCLUDED.title,
+           description = EXCLUDED.description,
+           person_name = EXCLUDED.person_name,
+           transaction_date = EXCLUDED.transaction_date,
+           transaction_time = EXCLUDED.transaction_time,
+           notes = EXCLUDED.notes,
+           metadata = EXCLUDED.metadata,
+           is_deleted = EXCLUDED.is_deleted,
+           deleted_at = EXCLUDED.deleted_at,
+           deleted_by = EXCLUDED.deleted_by,
+           updated_at = EXCLUDED.updated_at
+         RETURNING *`,
+        [
+          record.id,
+          record.user_id,
+          record.user_email,
+          record.category,
+          record.subcategory,
+          record.transaction_type,
+          record.amount,
+          record.title,
+          record.description,
+          record.person_name,
+          record.transaction_date,
+          record.transaction_time,
+          record.notes,
+          JSON.stringify(record.metadata || {}),
+          record.is_deleted,
+          record.deleted_at,
+          record.deleted_by,
+          record.created_at,
+          record.updated_at
+        ]
+      );
+      if (res.rows[0]) {
+        savedRow = normalizeTxRow(res.rows[0]);
+      }
+    } catch (err) {
+      primaryError = err?.message || "Primary PostgreSQL write failed";
+    }
+  }
+  if (!savedRow) {
+    const restRes = await sbRestRequest("transactions", {
+      method: "POST",
+      prefer: "resolution=merge-duplicates,return=representation",
+      body: record,
+      timeoutMs: 6500
+    });
+    if (restRes.ok) {
+      savedRow = Array.isArray(restRes.data) && restRes.data[0] ? normalizeTxRow(restRes.data[0]) : record;
+    } else {
+      primaryError = restRes.error || primaryError || `Supabase REST HTTP ${restRes.status}`;
+    }
+  }
+  if (!savedRow) {
+    return {
+      ok: false,
+      provider: "supabase",
+      epoch: failover.providerEpoch,
+      status: 503,
+      code: "PRIMARY_WRITE_FAILED",
+      error: primaryError || "Primary database could not durably commit transaction."
+    };
+  }
+  await enqueueOutboxEvent({
+    idempotencyKey,
+    collection: "transactions",
+    recordId: savedRow.id,
+    operation: savedRow.is_deleted ? "delete" : "upsert",
+    payload: savedRow,
+    syncVersion,
+    sourceDb: "supabase",
+    targetDb: "firebase"
+  });
+  void processOutboxQueue(10).catch(() => {
+  });
+  return { ok: true, provider: "supabase", epoch: failover.providerEpoch, status: 200, data: savedRow };
+}
+async function mutateUserTransactionDeleteStateViaProvider(params) {
+  const failover = getFailoverState();
+  const guard = assertAuthoritativeWriteEpoch(failover.providerEpoch, failover.activeProvider);
+  if (!guard.allowed) {
+    return {
+      ok: false,
+      provider: failover.activeProvider,
+      epoch: failover.providerEpoch,
+      status: 503,
+      code: "WRITE_BLOCKED_DEGRADED_MODE",
+      error: guard.reason
+    };
+  }
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const syncVersion = Date.now();
+  const idempotencyKey = `tx_${params.action}_${params.id}_${syncVersion}`;
+  if (failover.activeProvider === "firebase") {
+    const existing = await getSecondaryRecord("transactions", params.id);
+    if (!existing || !params.isAdmin && existing.data?.user_id !== params.userId) {
+      return {
+        ok: false,
+        provider: "firebase",
+        epoch: failover.providerEpoch,
+        status: 404,
+        code: "NOT_FOUND",
+        error: "Transaction not found or unauthorized."
+      };
+    }
+    const updatedData = {
+      ...existing.data,
+      is_deleted: params.action !== "restore",
+      deleted_at: params.action === "restore" ? null : nowIso,
+      deleted_by: params.action === "restore" ? null : params.deletedBy || params.userId,
+      updated_at: nowIso
+    };
+    const fbRes = await upsertSecondaryRecord({
+      id: params.id,
+      collection: "transactions",
+      data: updatedData,
+      sync_version: syncVersion,
+      source_db: "firebase",
+      idempotency_key: idempotencyKey,
+      updated_at: nowIso,
+      deleted_at: params.action === "permanent_delete" ? nowIso : null
+    });
+    if (!fbRes.ok) {
+      return {
+        ok: false,
+        provider: "firebase",
+        epoch: failover.providerEpoch,
+        status: 503,
+        error: fbRes.error || "Failover delete failed."
+      };
+    }
+    await enqueueOutboxEvent({
+      idempotencyKey,
+      collection: "transactions",
+      recordId: params.id,
+      operation: params.action === "restore" ? "upsert" : "delete",
+      payload: updatedData,
+      syncVersion,
+      sourceDb: "firebase",
+      targetDb: "supabase"
+    });
+    return { ok: true, provider: "firebase", epoch: failover.providerEpoch, status: 200, data: { id: params.id, action: params.action } };
+  }
+  let committed = false;
+  if (isDatabaseAvailable()) {
+    try {
+      const ownerFilter = params.isAdmin ? "" : " AND user_id = $2";
+      const ownerParams = params.isAdmin ? [params.id] : [params.id, params.userId];
+      if (params.action === "permanent_delete") {
+        await query(`DELETE FROM public.transactions WHERE id = $1${ownerFilter}`, ownerParams);
+      } else if (params.action === "soft_delete") {
+        await query(
+          `UPDATE public.transactions SET is_deleted = TRUE, deleted_at = NOW(), deleted_by = $${ownerParams.length + 1}, updated_at = NOW() WHERE id = $1${ownerFilter}`,
+          [...ownerParams, params.deletedBy || params.userId]
+        );
+      } else {
+        await query(
+          `UPDATE public.transactions SET is_deleted = FALSE, deleted_at = NULL, deleted_by = NULL, updated_at = NOW() WHERE id = $1${ownerFilter}`,
+          ownerParams
+        );
+      }
+      committed = true;
+    } catch {
+    }
+  }
+  if (!committed) {
+    const ownerQuery = params.isAdmin ? "" : `&user_id=eq.${encodeURIComponent(params.userId)}`;
+    const pathUrl = `transactions?id=eq.${encodeURIComponent(params.id)}${ownerQuery}`;
+    const restRes = params.action === "permanent_delete" ? await sbRestRequest(pathUrl, { method: "DELETE", timeoutMs: 6500 }) : await sbRestRequest(pathUrl, {
+      method: "PATCH",
+      body: params.action === "soft_delete" ? { is_deleted: true, deleted_at: nowIso, deleted_by: params.deletedBy || params.userId, updated_at: nowIso } : { is_deleted: false, deleted_at: null, deleted_by: null, updated_at: nowIso },
+      timeoutMs: 6500
+    });
+    if (!restRes.ok) {
+      return {
+        ok: false,
+        provider: "supabase",
+        epoch: failover.providerEpoch,
+        status: 503,
+        error: restRes.error || "Primary transaction mutation failed."
+      };
+    }
+  }
+  await enqueueOutboxEvent({
+    idempotencyKey,
+    collection: "transactions",
+    recordId: params.id,
+    operation: params.action === "restore" ? "upsert" : "delete",
+    payload: {
+      id: params.id,
+      user_id: params.userId,
+      is_deleted: params.action !== "restore",
+      deleted_at: params.action === "restore" ? null : nowIso,
+      updated_at: nowIso
+    },
+    syncVersion,
+    sourceDb: "supabase",
+    targetDb: "firebase"
+  });
+  void processOutboxQueue(10).catch(() => {
+  });
+  return { ok: true, provider: "supabase", epoch: failover.providerEpoch, status: 200, data: { id: params.id, action: params.action } };
+}
+
+// server/upiDetectionApi.ts
+init_cache();
 
 // src/lib/upiDetectionEngine.ts
 var PARSER_VERSION = "1.0.0";
@@ -108710,8 +109522,11 @@ function getDefaultSupportedAppsMap() {
 }
 function getDefaultDetectionSettings() {
   return {
-    enabled: false,
+    enabled: true,
     autoPopupEnabled: true,
+    sideDockEnabled: true,
+    autoSaveOnReason: true,
+    overlayBubbleEnabled: true,
     onboardingCompleted: false,
     supportedApps: getDefaultSupportedAppsMap(),
     lastDetectionAt: null,
@@ -109180,6 +109995,121 @@ function mergeDetectedMetadata(existing, incoming) {
     updatedAt: (/* @__PURE__ */ new Date()).toISOString()
   };
 }
+function mapUpiCategoryToExpensePayload(detected, categoryId, userDescription) {
+  const mapping = UPI_EXPENSE_CATEGORIES.find((c) => c.id === categoryId) || UPI_EXPENSE_CATEGORIES[UPI_EXPENSE_CATEGORIES.length - 1];
+  const txDate = new Date(detected.transactionTimestamp);
+  const istOffsetMs = (5 * 60 + 30) * 60 * 1e3;
+  const istDate = new Date(txDate.getTime() + txDate.getTimezoneOffset() * 60 * 1e3 + istOffsetMs);
+  const yyyy = istDate.getFullYear();
+  const mm = String(istDate.getMonth() + 1).padStart(2, "0");
+  const dd = String(istDate.getDate()).padStart(2, "0");
+  const hh = String(istDate.getHours()).padStart(2, "0");
+  const min = String(istDate.getMinutes()).padStart(2, "0");
+  const trimmedDescription = (userDescription || "").trim();
+  const defaultTitle = detected.merchantName ? `${detected.merchantName}` : `${categoryId} via ${detected.sourceApp}`;
+  const noteParts = [`Auto-detected via ${detected.sourceApp}`];
+  if (detected.utrNumber) noteParts.push(`UTR: ${detected.utrNumber}`);
+  if (detected.upiTransactionId) noteParts.push(`Txn ID: ${detected.upiTransactionId}`);
+  if (detected.rrn) noteParts.push(`RRN: ${detected.rrn}`);
+  return {
+    category: mapping.mappedCategory,
+    subcategory: mapping.mappedSubcategory,
+    transaction_type: "expense",
+    amount: Math.round(detected.amountPaise) / 100,
+    title: defaultTitle.slice(0, 120),
+    description: trimmedDescription || `${categoryId} payment via ${detected.sourceApp}`,
+    transaction_date: `${yyyy}-${mm}-${dd}`,
+    transaction_time: `${hh}:${min}`,
+    notes: noteParts.join(" \xB7 "),
+    metadata: {
+      payment_method: "upi",
+      utr: detected.utrNumber || void 0,
+      rrn: detected.rrn || void 0,
+      upi_transaction_id: detected.upiTransactionId || void 0,
+      upi_id: detected.upiId || void 0,
+      paid_to: detected.merchantName || void 0,
+      platform: detected.sourceApp,
+      source_app_id: detected.sourceAppId,
+      source_package: detected.sourcePackage,
+      upi_popup_category: categoryId,
+      detected_transaction_id: detected.id,
+      auto_detected_upi: true,
+      detection_confidence: detected.detectionConfidence,
+      amount_paise: detected.amountPaise
+    }
+  };
+}
+var REASON_CATEGORY_RULES = [
+  {
+    category: "Fuel",
+    pattern: /\b(petrol|diesel|cng|fuel|pump|hpcl|bpcl|ioc|indian\s*oil|bharat\s*petroleum|shell|ev\s*charg|tanki)\b/i
+  },
+  {
+    category: "Medical",
+    pattern: /\b(dawai|dawa|medicine|meds|pharmacy|chemist|apollo|medplus|1mg|pharmeasy|doctor|clinic|hospital|lab|test|xray|tablet|health|ilaj|checkup)\b/i
+  },
+  {
+    category: "Groceries",
+    pattern: /\b(sabzi|sabji|vegetable|veggies|fruit|fal|doodh|milk|kirana|ration|grocery|groceries|dmart|blinkit|zepto|instamart|bigbasket|atta|chawal|dal|bread|anda|egg|paneer|supermarket|mart)\b/i
+  },
+  {
+    category: "Food",
+    pattern: /\b(chai|tea|coffee|nashta|breakfast|lunch|dinner|khana|meal|roti|thali|tiffin|mess|canteen|samosa|kachori|poha|vada|maggi|momos|biryani|pizza|burger|swiggy|zomato|restaurant|cafe|dhaba|hotel|ice\s*cream|juice|mithai|sweets|snacks?|bakery)\b/i
+  },
+  {
+    category: "Rent",
+    pattern: /\b(rent|kiraya|room\s*rent|flat\s*rent|pg\s*rent|hostel|maintenance|society\s*charge|landlord|makan\s*malik)\b/i
+  },
+  {
+    category: "Recharge",
+    pattern: /\b(recharge|jio|airtel|vi|vodafone|bsnl|dth|tatasky|tata\s*play|dishtv|data\s*pack|prepaid|postpaid|broadband|wifi|fiber|internet)\b/i
+  },
+  {
+    category: "Bills",
+    pattern: /\b(bill|bijli|electricity|light\s*bill|water\s*bill|pani|gas|cylinder|lpg|indane|hp\s*gas|bharat\s*gas|emi|loan|insurance|tax|fastag)\b/i
+  },
+  {
+    category: "Travel",
+    pattern: /\b(auto|rickshaw|rikshaw|cab|uber|ola|rapido|metro|bus|train|irctc|ticket|flight|travel|safar|petrol\s*share|parking|toll|yatra|redbus)\b/i
+  },
+  {
+    category: "Education",
+    pattern: /\b(fees?|tuition|school|college|coaching|book|books|kitab|copy|notebook|pen|stationery|exam|course|udemy|coursera|library|printout|xerox|photocopy)\b/i
+  },
+  {
+    category: "Entertainment",
+    pattern: /\b(movie|cinema|pvr|inox|bookmyshow|netflix|prime|hotstar|spotify|youtube|game|gaming|party|outing|picnic|concert|fun)\b/i
+  },
+  {
+    category: "Shopping",
+    pattern: /\b(shop|shopping|kapde|clothes|shirt|jeans|shoes|joota|amazon|flipkart|myntra|ajio|meesho|nykaa|gift|bag|watch|mobile\s*cover|electronics)\b/i
+  },
+  {
+    category: "Personal",
+    pattern: /\b(haircut|salon|barber|parlour|parlor|shave|nai|laundry|dhobi|iron|press|gym|fitness|cosmetic|soap|shampoo|personal)\b/i
+  }
+];
+function inferCategoryFromReason(reason, merchantName) {
+  const combined = `${reason || ""} ${merchantName || ""}`.trim();
+  if (!combined) return "Other";
+  const reasonOnly = (reason || "").trim();
+  if (reasonOnly) {
+    for (const rule of REASON_CATEGORY_RULES) {
+      if (rule.pattern.test(reasonOnly)) {
+        return rule.category;
+      }
+    }
+  }
+  const merchantOnly = (merchantName || "").trim();
+  if (merchantOnly) {
+    for (const rule of REASON_CATEGORY_RULES) {
+      if (rule.pattern.test(merchantOnly)) {
+        return rule.category;
+      }
+    }
+  }
+  return "Other";
+}
 
 // server/upiDetectionApi.ts
 var memoryStore = /* @__PURE__ */ new Map();
@@ -109271,14 +110201,37 @@ function mapRowToDetected(row) {
     updatedAt: new Date(row.updated_at).toISOString()
   };
 }
+function extractCleanSupportedAppsAndPrefs(rawSupported) {
+  const defaults2 = getDefaultDetectionSettings();
+  if (!rawSupported || typeof rawSupported !== "object") {
+    return { supportedApps: defaults2.supportedApps, uiPrefs: {} };
+  }
+  const { __uiPrefs, ...appFlags } = rawSupported;
+  const cleanApps = { ...defaults2.supportedApps };
+  for (const [k, v] of Object.entries(appFlags)) {
+    if (typeof v === "boolean") {
+      cleanApps[k] = v;
+    }
+  }
+  const uiPrefs = __uiPrefs && typeof __uiPrefs === "object" ? {
+    sideDockEnabled: typeof __uiPrefs.sideDockEnabled === "boolean" ? __uiPrefs.sideDockEnabled : void 0,
+    autoSaveOnReason: typeof __uiPrefs.autoSaveOnReason === "boolean" ? __uiPrefs.autoSaveOnReason : void 0,
+    overlayBubbleEnabled: typeof __uiPrefs.overlayBubbleEnabled === "boolean" ? __uiPrefs.overlayBubbleEnabled : void 0
+  } : {};
+  return { supportedApps: cleanApps, uiPrefs };
+}
 function mapRowToSettings(row) {
   const defaults2 = getDefaultDetectionSettings();
   if (!row) return defaults2;
+  const { supportedApps, uiPrefs } = extractCleanSupportedAppsAndPrefs(row.supported_apps);
   return {
     enabled: Boolean(row.enabled),
     autoPopupEnabled: row.auto_popup_enabled !== void 0 ? Boolean(row.auto_popup_enabled) : true,
+    sideDockEnabled: row.side_dock_enabled !== void 0 ? Boolean(row.side_dock_enabled) : uiPrefs.sideDockEnabled !== void 0 ? uiPrefs.sideDockEnabled : defaults2.sideDockEnabled,
+    autoSaveOnReason: row.auto_save_on_reason !== void 0 ? Boolean(row.auto_save_on_reason) : uiPrefs.autoSaveOnReason !== void 0 ? uiPrefs.autoSaveOnReason : defaults2.autoSaveOnReason,
+    overlayBubbleEnabled: row.overlay_bubble_enabled !== void 0 ? Boolean(row.overlay_bubble_enabled) : uiPrefs.overlayBubbleEnabled !== void 0 ? uiPrefs.overlayBubbleEnabled : defaults2.overlayBubbleEnabled,
     onboardingCompleted: Boolean(row.onboarding_completed),
-    supportedApps: row.supported_apps && typeof row.supported_apps === "object" ? { ...defaults2.supportedApps, ...row.supported_apps } : defaults2.supportedApps,
+    supportedApps,
     lastDetectionAt: row.last_detection_at ? new Date(row.last_detection_at).toISOString() : null,
     retentionDays: Number(row.retention_days) || 90,
     updatedAt: row.updated_at ? new Date(row.updated_at).toISOString() : defaults2.updatedAt
@@ -109300,12 +110253,16 @@ async function getUserSettings(userId) {
 }
 async function saveUserSettings(userId, patch) {
   const current = await getUserSettings(userId);
+  const { supportedApps: cleanIncomingApps } = extractCleanSupportedAppsAndPrefs(patch.supportedApps);
   const next = {
     ...current,
     enabled: patch.enabled !== void 0 ? Boolean(patch.enabled) : current.enabled,
     autoPopupEnabled: patch.autoPopupEnabled !== void 0 ? Boolean(patch.autoPopupEnabled) : current.autoPopupEnabled,
+    sideDockEnabled: patch.sideDockEnabled !== void 0 ? Boolean(patch.sideDockEnabled) : current.sideDockEnabled,
+    autoSaveOnReason: patch.autoSaveOnReason !== void 0 ? Boolean(patch.autoSaveOnReason) : current.autoSaveOnReason,
+    overlayBubbleEnabled: patch.overlayBubbleEnabled !== void 0 ? Boolean(patch.overlayBubbleEnabled) : current.overlayBubbleEnabled,
     onboardingCompleted: patch.onboardingCompleted !== void 0 ? Boolean(patch.onboardingCompleted) : current.onboardingCompleted,
-    supportedApps: patch.supportedApps && typeof patch.supportedApps === "object" ? { ...current.supportedApps, ...patch.supportedApps } : current.supportedApps,
+    supportedApps: patch.supportedApps && typeof patch.supportedApps === "object" ? { ...current.supportedApps, ...cleanIncomingApps } : current.supportedApps,
     lastDetectionAt: patch.lastDetectionAt !== void 0 ? patch.lastDetectionAt : current.lastDetectionAt,
     retentionDays: patch.retentionDays !== void 0 ? Math.min(365, Math.max(7, Math.round(Number(patch.retentionDays) || 90))) : current.retentionDays,
     updatedAt: (/* @__PURE__ */ new Date()).toISOString()
@@ -109315,6 +110272,14 @@ async function saveUserSettings(userId, patch) {
     return next;
   }
   try {
+    const persistedJson = {
+      ...next.supportedApps,
+      __uiPrefs: {
+        sideDockEnabled: next.sideDockEnabled,
+        autoSaveOnReason: next.autoSaveOnReason,
+        overlayBubbleEnabled: next.overlayBubbleEnabled
+      }
+    };
     await query(
       `INSERT INTO public.expense_detection_settings (
          user_id, enabled, auto_popup_enabled, onboarding_completed, supported_apps, last_detection_at, retention_days, updated_at
@@ -109333,7 +110298,7 @@ async function saveUserSettings(userId, patch) {
         next.enabled,
         next.autoPopupEnabled,
         next.onboardingCompleted,
-        JSON.stringify(next.supportedApps),
+        JSON.stringify(persistedJson),
         next.lastDetectionAt,
         next.retentionDays
       ]
@@ -109366,7 +110331,7 @@ async function listUserDetected(userId) {
 async function appendDetectionEvent(userId, event) {
   const fullEvent = {
     ...event,
-    id: `upi_evt_${crypto29.randomBytes(6).toString("hex")}`,
+    id: `upi_evt_${crypto30.randomBytes(6).toString("hex")}`,
     createdAt: (/* @__PURE__ */ new Date()).toISOString()
   };
   if (!isDatabaseAvailable()) {
@@ -109497,11 +110462,166 @@ async function handleUpiDetectionRequest(req, res, pathname, method, authResolve
     const settings = await saveUserSettings(authUser.id, {
       enabled: body.enabled,
       autoPopupEnabled: body.autoPopupEnabled,
+      sideDockEnabled: body.sideDockEnabled,
+      autoSaveOnReason: body.autoSaveOnReason,
+      overlayBubbleEnabled: body.overlayBubbleEnabled,
       onboardingCompleted: body.onboardingCompleted,
       supportedApps: body.supportedApps,
       retentionDays: body.retentionDays
     });
     sendJson5(res, 200, { success: true, settings });
+    return true;
+  }
+  if (pathname === "/api/upi-detection/quick-add" && method === "POST") {
+    const rate = checkRateLimit(`upi_quick_add:${authUser.id}`, 60, 60 * 1e3);
+    if (!rate.allowed) {
+      sendJson5(res, 429, {
+        success: false,
+        code: "RATE_LIMITED",
+        message: "Too many quick-add requests. Please wait a moment."
+      });
+      return true;
+    }
+    const body = await parseJsonBody5(req);
+    const reason = String(body.reason || body.description || "").trim().slice(0, 240);
+    if (!reason) {
+      sendJson5(res, 400, {
+        success: false,
+        code: "REASON_REQUIRED",
+        message: "Please enter what this expense was for."
+      });
+      return true;
+    }
+    const detectedId = body.detectedId ? String(body.detectedId).trim() : "";
+    let existingDetected;
+    if (detectedId) {
+      const allDetected = await listUserDetected(authUser.id);
+      existingDetected = allDetected.find((tx) => tx.id === detectedId);
+      if (existingDetected && existingDetected.categorizationStatus === "categorized" && existingDetected.linkedExpenseId) {
+        sendJson5(res, 200, {
+          success: true,
+          alreadyCategorized: true,
+          detected: existingDetected,
+          inferredCategory: existingDetected.selectedCategory || inferCategoryFromReason(reason, existingDetected.merchantName)
+        });
+        return true;
+      }
+    }
+    const parsedAmount = existingDetected ? existingDetected.amountRupees : Number(body.amount);
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0 || parsedAmount > 1e8) {
+      sendJson5(res, 400, {
+        success: false,
+        code: "INVALID_AMOUNT",
+        message: "Valid positive amount is required."
+      });
+      return true;
+    }
+    const merchantName = existingDetected?.merchantName || (body.merchantName ? String(body.merchantName).trim().slice(0, 120) : null);
+    const sourceApp = existingDetected?.sourceApp || String(body.sourceApp || "UPI Quick Add").trim().slice(0, 60);
+    const requestedCategory = String(body.category || "").trim();
+    const validRequestedCategory = UPI_EXPENSE_CATEGORIES.some((c) => c.id === requestedCategory) ? requestedCategory : null;
+    const resolvedCategory = validRequestedCategory || inferCategoryFromReason(reason, merchantName);
+    const syntheticDetected = existingDetected || {
+      id: detectedId || `upi_quick_${crypto30.randomBytes(6).toString("hex")}`,
+      userId: authUser.id,
+      amountPaise: Math.round(parsedAmount * 100),
+      amountRupees: Math.round(parsedAmount * 100) / 100,
+      currency: "INR",
+      sourceApp,
+      sourceAppId: String(body.sourceAppId || "generic_upi"),
+      sourcePackage: String(body.sourcePackage || "com.hackifypro.mymoney.quickadd"),
+      transactionDirection: "outgoing",
+      merchantName,
+      upiId: body.upiId ? String(body.upiId).trim().slice(0, 100) : null,
+      upiTransactionId: body.upiTransactionId ? String(body.upiTransactionId).trim().slice(0, 80) : null,
+      utrNumber: body.utrNumber ? String(body.utrNumber).trim().slice(0, 80) : null,
+      rrn: body.rrn ? String(body.rrn).trim().slice(0, 80) : null,
+      transactionTimestamp: (/* @__PURE__ */ new Date()).toISOString(),
+      notificationTimestamp: (/* @__PURE__ */ new Date()).toISOString(),
+      paymentStatus: "completed",
+      rawDataHash: computeNotificationHash({
+        packageName: String(body.sourcePackage || "quickadd"),
+        title: reason,
+        text: `${parsedAmount}:${merchantName || ""}`
+      }),
+      detectionConfidence: 1,
+      verificationStatus: body.utrNumber || body.rrn || body.upiTransactionId ? "verified" : "partial",
+      categorizationStatus: "pending",
+      parserVersion: PARSER_VERSION,
+      parserUsed: "QuickAddAutoCategorizer",
+      linkedExpenseId: null,
+      selectedCategory: null,
+      description: reason,
+      isTestSample: false,
+      createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    const ledgerPayload = mapUpiCategoryToExpensePayload(syntheticDetected, resolvedCategory, reason);
+    const cleanTitle = merchantName ? `${reason} (${merchantName})`.slice(0, 120) : reason.slice(0, 120);
+    const idempotencyKey = String(req.headers["idempotency-key"] || body.idempotencyKey || "").trim().slice(0, 128) || (existingDetected ? `upi_quick_cat_${existingDetected.id}` : void 0);
+    const dbResult = await upsertUserTransactionViaProvider({
+      idempotencyKey,
+      tx: {
+        user_id: authUser.id,
+        user_email: authUser.email,
+        category: ledgerPayload.category,
+        subcategory: ledgerPayload.subcategory,
+        transaction_type: "expense",
+        amount: ledgerPayload.amount,
+        title: cleanTitle,
+        description: reason,
+        transaction_date: ledgerPayload.transaction_date,
+        transaction_time: ledgerPayload.transaction_time,
+        notes: ledgerPayload.notes,
+        metadata: {
+          ...ledgerPayload.metadata || {},
+          quick_add_reason: reason,
+          auto_categorized_from_reason: !validRequestedCategory,
+          auto_added: Boolean(body.autoAdded ?? true)
+        }
+      }
+    });
+    if (!dbResult.ok || !dbResult.data) {
+      sendJson5(res, dbResult.status || 503, {
+        success: false,
+        code: dbResult.code || "WRITE_FAILED",
+        message: dbResult.error || "Unable to save quick expense."
+      });
+      return true;
+    }
+    appCache.invalidateUser(authUser.id);
+    let updatedDetected = null;
+    if (existingDetected) {
+      updatedDetected = {
+        ...existingDetected,
+        categorizationStatus: "categorized",
+        selectedCategory: resolvedCategory,
+        description: reason,
+        linkedExpenseId: String(dbResult.data.id),
+        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+      await upsertDetectedTransaction(authUser.id, updatedDetected);
+      await appendDetectionEvent(authUser.id, {
+        detectedTransactionId: updatedDetected.id,
+        eventType: "categorized",
+        sourcePackage: updatedDetected.sourcePackage,
+        parserUsed: updatedDetected.parserUsed,
+        parserVersion: updatedDetected.parserVersion,
+        rawDataHash: updatedDetected.rawDataHash,
+        metadata: {
+          category: resolvedCategory,
+          linkedExpenseId: dbResult.data.id,
+          quickAdd: true
+        }
+      });
+    }
+    sendJson5(res, 200, {
+      success: true,
+      alreadyCategorized: false,
+      inferredCategory: resolvedCategory,
+      transaction: dbResult.data,
+      detected: updatedDetected
+    });
     return true;
   }
   if (pathname === "/api/upi-detection/ingest" && method === "POST") {
@@ -109842,423 +110962,6 @@ init_telemetry();
 init_uploadSecurity();
 init_storageService();
 init_supabaseRestFallback();
-
-// server/dbProvider.ts
-init_db();
-init_supabaseRestFallback();
-init_firebaseDb();
-init_dbFailover();
-import crypto30 from "crypto";
-function normalizeTxRow(row) {
-  return {
-    id: String(row.id),
-    user_id: String(row.user_id),
-    user_email: row.user_email || null,
-    category: String(row.category || "other"),
-    subcategory: String(row.subcategory || "General"),
-    transaction_type: row.transaction_type || "expense",
-    amount: Number(row.amount || 0),
-    title: String(row.title || ""),
-    description: row.description || null,
-    person_name: row.person_name || null,
-    transaction_date: String(row.transaction_date || (/* @__PURE__ */ new Date()).toISOString().slice(0, 10)),
-    transaction_time: String(row.transaction_time || "00:00"),
-    notes: row.notes || null,
-    metadata: row.metadata && typeof row.metadata === "object" ? row.metadata : {},
-    is_deleted: Boolean(row.is_deleted),
-    deleted_at: row.deleted_at || null,
-    deleted_by: row.deleted_by || null,
-    created_at: row.created_at || (/* @__PURE__ */ new Date()).toISOString(),
-    updated_at: row.updated_at || (/* @__PURE__ */ new Date()).toISOString()
-  };
-}
-async function syncBusinessRecordToSecondary(params) {
-  if (!params.recordId) return;
-  const version2 = params.syncVersion || Date.now();
-  const key = params.idempotencyKey || `sync_${params.collection}_${params.recordId}_${params.operation || "upsert"}_${version2}`;
-  await enqueueOutboxEvent({
-    idempotencyKey: key,
-    collection: params.collection,
-    recordId: params.recordId,
-    operation: params.operation || "upsert",
-    payload: params.payload,
-    syncVersion: version2,
-    sourceDb: "supabase",
-    targetDb: "firebase"
-  }).catch(() => {
-  });
-  void processOutboxQueue(10).catch(() => {
-  });
-}
-async function listUserTransactionsViaProvider(params) {
-  const failover = getFailoverState();
-  const limit = Math.max(1, Math.min(params.limit || 1500, 2e3));
-  if (failover.activeProvider === "firebase" || failover.activeProvider === "degraded_readonly") {
-    try {
-      const docs = await listSecondaryCollection("transactions", params.userId, Boolean(params.includeDeleted));
-      const rows = docs.map((d) => normalizeTxRow({ id: d.id, ...d.data })).filter((r2) => params.includeDeleted || !r2.is_deleted).sort((a, b) => {
-        const da = `${a.transaction_date}T${a.transaction_time}`;
-        const db = `${b.transaction_date}T${b.transaction_time}`;
-        return db.localeCompare(da);
-      }).slice(0, limit);
-      return { ok: true, provider: failover.activeProvider, epoch: failover.providerEpoch, status: 200, data: rows };
-    } catch (err) {
-      return {
-        ok: false,
-        provider: failover.activeProvider,
-        epoch: failover.providerEpoch,
-        status: 503,
-        code: "SECONDARY_READ_UNAVAILABLE",
-        error: err?.message || "Secondary database unavailable."
-      };
-    }
-  }
-  if (isDatabaseAvailable()) {
-    try {
-      const whereParts = [];
-      const values = [];
-      if (params.userId) {
-        values.push(params.userId);
-        whereParts.push(`user_id = $${values.length}`);
-      }
-      if (!params.includeDeleted) {
-        whereParts.push(`COALESCE(is_deleted, FALSE) = FALSE`);
-      }
-      values.push(limit);
-      const whereClause = whereParts.length > 0 ? `WHERE ${whereParts.join(" AND ")}` : "";
-      const res = await query(
-        `SELECT * FROM public.transactions
-         ${whereClause}
-         ORDER BY transaction_date DESC, transaction_time DESC
-         LIMIT $${values.length}`,
-        values
-      );
-      return {
-        ok: true,
-        provider: "supabase",
-        epoch: failover.providerEpoch,
-        status: 200,
-        data: (res.rows || []).map(normalizeTxRow)
-      };
-    } catch {
-    }
-  }
-  const qsParts = ["select=*", "order=transaction_date.desc,transaction_time.desc", `limit=${limit}`];
-  if (params.userId) qsParts.push(`user_id=eq.${encodeURIComponent(params.userId)}`);
-  if (!params.includeDeleted) qsParts.push("or=(is_deleted.is.null,is_deleted.eq.false)");
-  const restRes = await sbRestRequest(`transactions?${qsParts.join("&")}`, { timeoutMs: 6500 });
-  if (restRes.ok && Array.isArray(restRes.data)) {
-    return {
-      ok: true,
-      provider: "supabase",
-      epoch: failover.providerEpoch,
-      status: 200,
-      data: restRes.data.map(normalizeTxRow)
-    };
-  }
-  try {
-    const docs = await listSecondaryCollection("transactions", params.userId, Boolean(params.includeDeleted));
-    const rows = docs.map((d) => normalizeTxRow({ id: d.id, ...d.data })).filter((r2) => params.includeDeleted || !r2.is_deleted);
-    return {
-      ok: true,
-      provider: "firebase",
-      epoch: failover.providerEpoch,
-      status: 200,
-      data: rows
-    };
-  } catch {
-    return {
-      ok: false,
-      provider: "supabase",
-      epoch: failover.providerEpoch,
-      status: 503,
-      code: "DATABASE_UNAVAILABLE",
-      error: restRes.error || "Unable to load transactions from primary or secondary database."
-    };
-  }
-}
-async function upsertUserTransactionViaProvider(params) {
-  const failover = getFailoverState();
-  const guard = assertAuthoritativeWriteEpoch(failover.providerEpoch, failover.activeProvider);
-  if (!guard.allowed) {
-    return {
-      ok: false,
-      provider: failover.activeProvider,
-      epoch: failover.providerEpoch,
-      status: 503,
-      code: "WRITE_BLOCKED_DEGRADED_MODE",
-      error: guard.reason || "Financial writes are temporarily paused while databases recover."
-    };
-  }
-  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-  const txId = params.tx.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(params.tx.id) ? params.tx.id : crypto30.randomUUID();
-  const syncVersion = Date.now();
-  const idempotencyKey = params.idempotencyKey || `tx_upsert_${txId}_${syncVersion}`;
-  const record = normalizeTxRow({
-    ...params.tx,
-    id: txId,
-    created_at: params.tx.created_at || nowIso,
-    updated_at: nowIso
-  });
-  if (failover.activeProvider === "firebase") {
-    const fbRes = await upsertSecondaryRecord({
-      id: record.id,
-      collection: "transactions",
-      data: record,
-      sync_version: syncVersion,
-      source_db: "firebase",
-      idempotency_key: idempotencyKey,
-      updated_at: nowIso,
-      created_at: record.created_at,
-      deleted_at: record.is_deleted ? record.deleted_at || nowIso : null
-    });
-    if (!fbRes.ok) {
-      return {
-        ok: false,
-        provider: "firebase",
-        epoch: failover.providerEpoch,
-        status: 503,
-        code: "FAILOVER_WRITE_FAILED",
-        error: fbRes.error || "Could not durably record transaction in secondary database."
-      };
-    }
-    await enqueueOutboxEvent({
-      idempotencyKey,
-      collection: "transactions",
-      recordId: record.id,
-      operation: record.is_deleted ? "delete" : "upsert",
-      payload: record,
-      syncVersion,
-      sourceDb: "firebase",
-      targetDb: "supabase"
-    });
-    return { ok: true, provider: "firebase", epoch: failover.providerEpoch, status: 200, data: record };
-  }
-  let savedRow = null;
-  let primaryError;
-  if (isDatabaseAvailable()) {
-    try {
-      const res = await query(
-        `INSERT INTO public.transactions (
-           id, user_id, user_email, category, subcategory, transaction_type, amount, title,
-           description, person_name, transaction_date, transaction_time, notes, metadata,
-           is_deleted, deleted_at, deleted_by, created_at, updated_at
-         ) VALUES (
-           $1, $2, $3, $4, $5, $6, $7, $8,
-           $9, $10, $11, $12, $13, $14::jsonb,
-           $15, $16, $17, $18::timestamptz, $19::timestamptz
-         )
-         ON CONFLICT (id) DO UPDATE SET
-           category = EXCLUDED.category,
-           subcategory = EXCLUDED.subcategory,
-           transaction_type = EXCLUDED.transaction_type,
-           amount = EXCLUDED.amount,
-           title = EXCLUDED.title,
-           description = EXCLUDED.description,
-           person_name = EXCLUDED.person_name,
-           transaction_date = EXCLUDED.transaction_date,
-           transaction_time = EXCLUDED.transaction_time,
-           notes = EXCLUDED.notes,
-           metadata = EXCLUDED.metadata,
-           is_deleted = EXCLUDED.is_deleted,
-           deleted_at = EXCLUDED.deleted_at,
-           deleted_by = EXCLUDED.deleted_by,
-           updated_at = EXCLUDED.updated_at
-         RETURNING *`,
-        [
-          record.id,
-          record.user_id,
-          record.user_email,
-          record.category,
-          record.subcategory,
-          record.transaction_type,
-          record.amount,
-          record.title,
-          record.description,
-          record.person_name,
-          record.transaction_date,
-          record.transaction_time,
-          record.notes,
-          JSON.stringify(record.metadata || {}),
-          record.is_deleted,
-          record.deleted_at,
-          record.deleted_by,
-          record.created_at,
-          record.updated_at
-        ]
-      );
-      if (res.rows[0]) {
-        savedRow = normalizeTxRow(res.rows[0]);
-      }
-    } catch (err) {
-      primaryError = err?.message || "Primary PostgreSQL write failed";
-    }
-  }
-  if (!savedRow) {
-    const restRes = await sbRestRequest("transactions", {
-      method: "POST",
-      prefer: "resolution=merge-duplicates,return=representation",
-      body: record,
-      timeoutMs: 6500
-    });
-    if (restRes.ok) {
-      savedRow = Array.isArray(restRes.data) && restRes.data[0] ? normalizeTxRow(restRes.data[0]) : record;
-    } else {
-      primaryError = restRes.error || primaryError || `Supabase REST HTTP ${restRes.status}`;
-    }
-  }
-  if (!savedRow) {
-    return {
-      ok: false,
-      provider: "supabase",
-      epoch: failover.providerEpoch,
-      status: 503,
-      code: "PRIMARY_WRITE_FAILED",
-      error: primaryError || "Primary database could not durably commit transaction."
-    };
-  }
-  await enqueueOutboxEvent({
-    idempotencyKey,
-    collection: "transactions",
-    recordId: savedRow.id,
-    operation: savedRow.is_deleted ? "delete" : "upsert",
-    payload: savedRow,
-    syncVersion,
-    sourceDb: "supabase",
-    targetDb: "firebase"
-  });
-  void processOutboxQueue(10).catch(() => {
-  });
-  return { ok: true, provider: "supabase", epoch: failover.providerEpoch, status: 200, data: savedRow };
-}
-async function mutateUserTransactionDeleteStateViaProvider(params) {
-  const failover = getFailoverState();
-  const guard = assertAuthoritativeWriteEpoch(failover.providerEpoch, failover.activeProvider);
-  if (!guard.allowed) {
-    return {
-      ok: false,
-      provider: failover.activeProvider,
-      epoch: failover.providerEpoch,
-      status: 503,
-      code: "WRITE_BLOCKED_DEGRADED_MODE",
-      error: guard.reason
-    };
-  }
-  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-  const syncVersion = Date.now();
-  const idempotencyKey = `tx_${params.action}_${params.id}_${syncVersion}`;
-  if (failover.activeProvider === "firebase") {
-    const existing = await getSecondaryRecord("transactions", params.id);
-    if (!existing || !params.isAdmin && existing.data?.user_id !== params.userId) {
-      return {
-        ok: false,
-        provider: "firebase",
-        epoch: failover.providerEpoch,
-        status: 404,
-        code: "NOT_FOUND",
-        error: "Transaction not found or unauthorized."
-      };
-    }
-    const updatedData = {
-      ...existing.data,
-      is_deleted: params.action !== "restore",
-      deleted_at: params.action === "restore" ? null : nowIso,
-      deleted_by: params.action === "restore" ? null : params.deletedBy || params.userId,
-      updated_at: nowIso
-    };
-    const fbRes = await upsertSecondaryRecord({
-      id: params.id,
-      collection: "transactions",
-      data: updatedData,
-      sync_version: syncVersion,
-      source_db: "firebase",
-      idempotency_key: idempotencyKey,
-      updated_at: nowIso,
-      deleted_at: params.action === "permanent_delete" ? nowIso : null
-    });
-    if (!fbRes.ok) {
-      return {
-        ok: false,
-        provider: "firebase",
-        epoch: failover.providerEpoch,
-        status: 503,
-        error: fbRes.error || "Failover delete failed."
-      };
-    }
-    await enqueueOutboxEvent({
-      idempotencyKey,
-      collection: "transactions",
-      recordId: params.id,
-      operation: params.action === "restore" ? "upsert" : "delete",
-      payload: updatedData,
-      syncVersion,
-      sourceDb: "firebase",
-      targetDb: "supabase"
-    });
-    return { ok: true, provider: "firebase", epoch: failover.providerEpoch, status: 200, data: { id: params.id, action: params.action } };
-  }
-  let committed = false;
-  if (isDatabaseAvailable()) {
-    try {
-      const ownerFilter = params.isAdmin ? "" : " AND user_id = $2";
-      const ownerParams = params.isAdmin ? [params.id] : [params.id, params.userId];
-      if (params.action === "permanent_delete") {
-        await query(`DELETE FROM public.transactions WHERE id = $1${ownerFilter}`, ownerParams);
-      } else if (params.action === "soft_delete") {
-        await query(
-          `UPDATE public.transactions SET is_deleted = TRUE, deleted_at = NOW(), deleted_by = $${ownerParams.length + 1}, updated_at = NOW() WHERE id = $1${ownerFilter}`,
-          [...ownerParams, params.deletedBy || params.userId]
-        );
-      } else {
-        await query(
-          `UPDATE public.transactions SET is_deleted = FALSE, deleted_at = NULL, deleted_by = NULL, updated_at = NOW() WHERE id = $1${ownerFilter}`,
-          ownerParams
-        );
-      }
-      committed = true;
-    } catch {
-    }
-  }
-  if (!committed) {
-    const ownerQuery = params.isAdmin ? "" : `&user_id=eq.${encodeURIComponent(params.userId)}`;
-    const pathUrl = `transactions?id=eq.${encodeURIComponent(params.id)}${ownerQuery}`;
-    const restRes = params.action === "permanent_delete" ? await sbRestRequest(pathUrl, { method: "DELETE", timeoutMs: 6500 }) : await sbRestRequest(pathUrl, {
-      method: "PATCH",
-      body: params.action === "soft_delete" ? { is_deleted: true, deleted_at: nowIso, deleted_by: params.deletedBy || params.userId, updated_at: nowIso } : { is_deleted: false, deleted_at: null, deleted_by: null, updated_at: nowIso },
-      timeoutMs: 6500
-    });
-    if (!restRes.ok) {
-      return {
-        ok: false,
-        provider: "supabase",
-        epoch: failover.providerEpoch,
-        status: 503,
-        error: restRes.error || "Primary transaction mutation failed."
-      };
-    }
-  }
-  await enqueueOutboxEvent({
-    idempotencyKey,
-    collection: "transactions",
-    recordId: params.id,
-    operation: params.action === "restore" ? "upsert" : "delete",
-    payload: {
-      id: params.id,
-      user_id: params.userId,
-      is_deleted: params.action !== "restore",
-      deleted_at: params.action === "restore" ? null : nowIso,
-      updated_at: nowIso
-    },
-    syncVersion,
-    sourceDb: "supabase",
-    targetDb: "firebase"
-  });
-  void processOutboxQueue(10).catch(() => {
-  });
-  return { ok: true, provider: "supabase", epoch: failover.providerEpoch, status: 200, data: { id: params.id, action: params.action } };
-}
-
-// server/api.ts
 init_dbFailover();
 init_healthMonitor();
 ensurePeriodicHealthMonitorStarted();

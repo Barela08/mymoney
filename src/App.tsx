@@ -23,6 +23,7 @@ import { NotificationProvider } from './context/NotificationContext';
 import { PermissionProvider } from './context/PermissionContext';
 import { UpiDetectionProvider } from './context/UpiDetectionContext';
 import { InstantExpensePopupModal } from './components/upi/InstantExpensePopupModal';
+import { SideQuickExpenseDock } from './components/upi/SideQuickExpenseDock';
 import { UpiDetectionOnboardingModal } from './components/upi/UpiDetectionOnboardingModal';
 import { AppErrorBoundary } from './components/common/AppErrorBoundary';
 
@@ -191,8 +192,18 @@ const MainContent: React.FC = () => {
   const setCurrentTab = (tab: NavTab) => {
     setCurrentTabState(tab);
     const targetPath = TAB_TO_PATH[tab];
+    const activeHash =
+      typeof window !== 'undefined' && tab === 'settings' ? window.location.hash : '';
+    if (
+      tab === 'settings' &&
+      (activeHash === '#auto-detection' ||
+        activeHash === '#privacy' ||
+        activeHash === '#manage-consent')
+    ) {
+      setSettingsInitialTab('privacy');
+    }
     if (targetPath && window.location.pathname !== targetPath) {
-      window.history.pushState(null, '', targetPath);
+      window.history.pushState(null, '', `${targetPath}${activeHash}`);
       syncRouteLocation();
     } else if (!targetPath && PATH_TO_TAB[window.location.pathname]) {
       window.history.pushState(null, '', '/');
@@ -1014,8 +1025,18 @@ const MainContent: React.FC = () => {
           )}
         </Suspense>
 
-        {/* Automatic UPI Expense Detection Instant Categorization Popup & Onboarding */}
+        {/* Automatic UPI Expense Detection Instant Categorization Popup, Side Edge Quick-Add Dock & Onboarding */}
         <InstantExpensePopupModal />
+        <SideQuickExpenseDock
+          visible={Boolean(user && !isAdminRoute && currentTab !== 'admin' && !isMaintenanceBlocked)}
+          onOpenSettings={() => {
+            setSettingsInitialTab('privacy');
+            if (typeof window !== 'undefined') {
+              window.location.hash = '#auto-detection';
+            }
+            setCurrentTab('settings');
+          }}
+        />
         <UpiDetectionOnboardingModal />
 
         {/* Bottom-Right App Download Popup (never shown on Maintenance views) */}

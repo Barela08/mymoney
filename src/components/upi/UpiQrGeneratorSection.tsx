@@ -12,7 +12,6 @@ import {
   RefreshCw,
   ExternalLink,
   IndianRupee,
-  Sparkles,
   ArrowRight,
   Edit3,
   Trash2,
@@ -453,22 +452,17 @@ export const UpiQrGeneratorSection: React.FC<UpiQrGeneratorSectionProps> = ({
 
   return (
     <div className="space-y-5 max-w-5xl mx-auto pb-24 lg:pb-8" data-testid="upi-qr-page">
-      {/* Top Banner / Header */}
-      <div className="p-5 sm:p-6 rounded-3xl bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 border border-slate-800 text-white shadow-xl relative overflow-hidden">
-        <div className="absolute top-0 right-0 p-8 opacity-10 pointer-events-none">
-          <QrCode className="w-56 h-56" />
-        </div>
-
-        <div className="relative z-10 max-w-2xl space-y-2">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-500/20 text-indigo-300 text-xs font-bold border border-indigo-500/30">
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>My Money Manager — a product of HackifyPro</span>
-          </div>
-          <h1 className="text-xl sm:text-3xl font-black tracking-tight text-white">
-            UPI QR &amp; Dynamic Amount QR
+      {/* Top Header */}
+      <div className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+        <div className="max-w-2xl space-y-1.5">
+          <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+            My Money Manager · A product of HackifyPro
+          </p>
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            UPI QR &amp; Fixed Amount QR
           </h1>
-          <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-            Your saved UPI payment QR appears automatically below. Switch anytime between open-amount Normal QR and fixed-amount payment QR.
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+            Your saved UPI payment QR appears automatically below. Switch anytime between open-amount QR and fixed-amount payment QR.
           </p>
         </div>
       </div>

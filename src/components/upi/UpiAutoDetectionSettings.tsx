@@ -21,7 +21,6 @@ import {
   SUPPORTED_UPI_APPS,
   SANITIZED_PARSER_TEST_SAMPLES,
   UPI_EXPENSE_CATEGORIES,
-  PARSER_VERSION,
   type DetectedTransaction,
   type NotificationAccessStatus,
   type UpiExpenseCategoryId,
@@ -92,6 +91,7 @@ export const UpiAutoDetectionSettings: React.FC<UpiAutoDetectionSettingsProps> =
   const {
     platform,
     permissionStatus,
+    overlayPermissionStatus,
     serviceStatus,
     settings,
     pendingTransactions,
@@ -100,9 +100,13 @@ export const UpiAutoDetectionSettings: React.FC<UpiAutoDetectionSettingsProps> =
     openOnboarding,
     refreshPermissionStatus,
     openNotificationSettings,
+    openOverlaySettings,
     toggleDetectionEnabled,
     toggleSupportedApp,
     toggleAutoPopup,
+    toggleSideDockEnabled,
+    toggleAutoSaveOnReason,
+    toggleOverlayBubbleEnabled,
     runSanitizedParserTest,
     openPopupForDetected,
     dismissDetectedTransaction,
@@ -194,7 +198,7 @@ export const UpiAutoDetectionSettings: React.FC<UpiAutoDetectionSettingsProps> =
   };
 
   return (
-    <div className="space-y-6">
+    <div id="upi-auto-detection-settings" className="space-y-6">
       {/* 1. Master Status & Controls */}
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
@@ -232,11 +236,11 @@ export const UpiAutoDetectionSettings: React.FC<UpiAutoDetectionSettingsProps> =
           </div>
         </div>
 
-        {/* Structured Status Grid (Single-Elevation, Zero-Pill Metadata) */}
+        {/* Structured Status Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-1">
-            <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Notification Access
+            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              Notification access
             </p>
             <div className="flex items-center gap-1.5">
               {permUi.icon}
@@ -245,8 +249,8 @@ export const UpiAutoDetectionSettings: React.FC<UpiAutoDetectionSettingsProps> =
           </div>
 
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-1">
-            <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Detection Service
+            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              Detection service
             </p>
             <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 capitalize">
               {serviceStatus}
@@ -254,8 +258,8 @@ export const UpiAutoDetectionSettings: React.FC<UpiAutoDetectionSettingsProps> =
           </div>
 
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-1">
-            <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Last Detection
+            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              Last detection
             </p>
             <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
               {formatTimestamp(settings.lastDetectionAt)}
@@ -316,6 +320,86 @@ export const UpiAutoDetectionSettings: React.FC<UpiAutoDetectionSettingsProps> =
               />
             </button>
           </div>
+          <div className="py-3.5 flex items-center justify-between gap-4">
+            <div>
+              <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                Always-On Side Quick-Add Tab
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Keep a compact draggable Quick-Add handle pinned to the right edge for fast expense entry from any screen.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.sideDockEnabled}
+              onClick={() => toggleSideDockEnabled(!settings.sideDockEnabled)}
+              className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors cursor-pointer ${
+                settings.sideDockEnabled ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-slate-700'
+              }`}
+            >
+              <span
+                className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${
+                  settings.sideDockEnabled ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="py-3.5 flex items-center justify-between gap-4">
+            <div>
+              <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                Auto-Add Transaction After Typing Reason
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Automatically infer the category and save the expense as soon as you finish typing what you spent it on.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.autoSaveOnReason}
+              onClick={() => toggleAutoSaveOnReason(!settings.autoSaveOnReason)}
+              className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors cursor-pointer ${
+                settings.autoSaveOnReason ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-slate-700'
+              }`}
+            >
+              <span
+                className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${
+                  settings.autoSaveOnReason ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="py-3.5 flex items-center justify-between gap-4">
+            <div>
+              <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                Out-of-App Floating Side Bubble &amp; Auto-Popup (Android)
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Show a floating Quick-Add bubble over GPay, PhonePe, Paytm, or BHIM when a payment finishes without opening the app. Status:{' '}
+                <span className="font-semibold capitalize">
+                  {overlayPermissionStatus.replace('_', ' ')}
+                </span>
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.overlayBubbleEnabled}
+              onClick={() => toggleOverlayBubbleEnabled(!settings.overlayBubbleEnabled)}
+              className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors cursor-pointer ${
+                settings.overlayBubbleEnabled ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-slate-700'
+              }`}
+            >
+              <span
+                className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${
+                  settings.overlayBubbleEnabled ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
         </div>
 
         {/* Permission Actions */}
@@ -327,6 +411,28 @@ export const UpiAutoDetectionSettings: React.FC<UpiAutoDetectionSettingsProps> =
           >
             <Settings className="w-3.5 h-3.5" />
             <span>Open Notification Permission Settings</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const res = openOverlaySettings();
+              if (res.opened) {
+                toast.info(
+                  'Overlay Permission Opened',
+                  'Allow "Display over other apps" for My Money Manager so the side bubble pops up over UPI apps.'
+                );
+              } else {
+                toast.info(
+                  'Android App Feature',
+                  res.reason || 'Install the Android app build to enable floating overlays over GPay/PhonePe/Paytm, or use Share-to-My-Money in your browser.'
+                );
+              }
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold border border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition-colors cursor-pointer"
+          >
+            <Smartphone className="w-3.5 h-3.5" />
+            <span>Display Over Other Apps Permission</span>
           </button>
 
           <button
@@ -364,7 +470,7 @@ export const UpiAutoDetectionSettings: React.FC<UpiAutoDetectionSettingsProps> =
               Supported Payment Apps
             </h4>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Only notifications from enabled UPI packages are parsed. Parser engine v{PARSER_VERSION}.
+              Only notifications from enabled UPI apps are parsed.
             </p>
           </div>
         </div>
@@ -479,7 +585,7 @@ export const UpiAutoDetectionSettings: React.FC<UpiAutoDetectionSettingsProps> =
         {/* Recently Categorized Detected Expenses (Editable without losing original UPI metadata) */}
         {categorizedTransactions.length > 0 && (
           <div className="pt-3 space-y-2.5">
-            <h5 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <h5 className="text-xs font-semibold text-slate-700 dark:text-slate-300">
               Recently Categorized UPI Expenses ({categorizedTransactions.length})
             </h5>
             <div className="divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
@@ -597,6 +703,7 @@ export const UpiAutoDetectionSettings: React.FC<UpiAutoDetectionSettingsProps> =
 
           <button
             type="button"
+            data-testid="test-upi-detection-btn"
             onClick={handleRunParserTest}
             disabled={isRunningTest}
             className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white transition-colors cursor-pointer whitespace-nowrap"

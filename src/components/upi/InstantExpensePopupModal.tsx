@@ -1,17 +1,11 @@
-import React, { useState, useEffect } from 'react';
-import {
-  X,
-  Check,
-  Smartphone,
-  ShieldCheck,
-  Building2,
-  Tag,
-  AlertCircle,
-  BellRing,
-} from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { X, Check, AlertCircle, Bell } from 'lucide-react';
 import { useUpiDetection } from '../../context/UpiDetectionContext';
 import {
   UPI_EXPENSE_CATEGORIES,
+  QUICK_REASON_PRESETS,
+  QUICK_ADD_AUTO_SAVE_DELAY_MS,
+  inferCategoryFromReason,
   type UpiExpenseCategoryId,
 } from '../../lib/upiDetectionEngine';
 import { formatINR } from '../../lib/dateUtils';
@@ -20,30 +14,111 @@ export const InstantExpensePopupModal: React.FC = () => {
   const {
     activePopupTransaction,
     pendingTransactions,
+    settings,
     openPopupForDetected,
     closeActivePopup,
-    saveCategorizedExpense,
+    quickAutoAddExpense,
     remindLaterDetectedTransaction,
-    dismissDetectedTransaction,
   } = useUpiDetection();
 
-  const [selectedCategory, setSelectedCategory] = useState<UpiExpenseCategoryId | ''>('');
-  const [description, setDescription] = useState('');
+  const [reason, setReason] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState<UpiExpenseCategoryId>('Other');
+  const [hasManualCategoryOverride, setHasManualCategoryOverride] = useState(false);
+  const [showCategoryPicker, setShowCategoryPicker] = useState(false);
+  const [autoAddPaused, setAutoAddPaused] = useState(false);
+  const [countdownActive, setCountdownActive] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const savedForIdRef = useRef<string | null>(null);
+
   useEffect(() => {
     if (activePopupTransaction) {
-      setSelectedCategory(activePopupTransaction.selectedCategory || 'Food');
-      setDescription(activePopupTransaction.description || '');
+      const initialReason = activePopupTransaction.description || '';
+      const initialCat =
+        activePopupTransaction.selectedCategory ||
+        inferCategoryFromReason(initialReason, activePopupTransaction.merchantName);
+      setReason(initialReason);
+      setSelectedCategory(initialCat);
+      setHasManualCategoryOverride(Boolean(activePopupTransaction.selectedCategory));
+      setShowCategoryPicker(false);
+      setAutoAddPaused(false);
+      setCountdownActive(false);
       setErrorMsg(null);
       setIsSaving(false);
+      savedForIdRef.current = null;
+      const focusTimer = setTimeout(() => {
+        inputRef.current?.focus();
+      }, 100);
+      return () => clearTimeout(focusTimer);
     }
+    return undefined;
   }, [activePopupTransaction]);
 
-  // If no popup is active, check if there are pending transactions to show the pending indicator
+  // Live auto-inference of category from typed reason & merchant
+  useEffect(() => {
+    if (!activePopupTransaction || hasManualCategoryOverride) return;
+    setSelectedCategory(inferCategoryFromReason(reason, activePopupTransaction.merchantName));
+  }, [reason, activePopupTransaction, hasManualCategoryOverride]);
+
+  // Automatically save transaction right after user finishes typing "Kis chiz ke liye?"
+  useEffect(() => {
+    if (!activePopupTransaction) return;
+    if (!settings.autoSaveOnReason || autoAddPaused || isSaving) {
+      setCountdownActive(false);
+      return;
+    }
+    const clean = reason.trim();
+    if (clean.length < 2) {
+      setCountdownActive(false);
+      return;
+    }
+    if (savedForIdRef.current === activePopupTransaction.id) return;
+
+    setCountdownActive(true);
+    const txSnapshot = activePopupTransaction;
+    const catSnapshot = hasManualCategoryOverride
+      ? selectedCategory
+      : inferCategoryFromReason(clean, txSnapshot.merchantName);
+
+    const timer = window.setTimeout(async () => {
+      if (savedForIdRef.current === txSnapshot.id) return;
+      savedForIdRef.current = txSnapshot.id;
+      setCountdownActive(false);
+      setIsSaving(true);
+      try {
+        await quickAutoAddExpense({
+          detected: txSnapshot,
+          reason: clean,
+          category: catSnapshot,
+          autoAdded: true,
+        });
+      } catch (err: any) {
+        savedForIdRef.current = null;
+        setErrorMsg(err?.message || 'Unable to save expense.');
+      } finally {
+        setIsSaving(false);
+      }
+    }, QUICK_ADD_AUTO_SAVE_DELAY_MS);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [
+    reason,
+    selectedCategory,
+    hasManualCategoryOverride,
+    activePopupTransaction,
+    settings.autoSaveOnReason,
+    autoAddPaused,
+    isSaving,
+    quickAutoAddExpense,
+  ]);
+
   if (!activePopupTransaction) {
-    if (pendingTransactions.length > 0) {
+    // Only show standalone bottom trigger if SideQuickExpenseDock is disabled
+    if (pendingTransactions.length > 0 && !settings.sideDockEnabled) {
       return (
         <aside
           aria-label="Pending UPI Payments"
@@ -52,12 +127,12 @@ export const InstantExpensePopupModal: React.FC = () => {
           <button
             type="button"
             onClick={() => openPopupForDetected(pendingTransactions[0])}
-            className="flex items-center gap-2 px-3.5 py-2.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white shadow-xl shadow-emerald-950/20 text-xs font-bold transition-all cursor-pointer border border-emerald-500/50 animate-in fade-in slide-in-from-bottom-2 duration-300"
-            title="Click to record pending UPI payment"
+            className="flex items-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white shadow-lg text-xs font-semibold transition-colors cursor-pointer"
           >
-            <BellRing className="w-3.5 h-3.5 animate-pulse text-emerald-200" />
-            <span>
-              {pendingTransactions.length} Pending UPI {pendingTransactions.length === 1 ? 'Payment' : 'Payments'}
+            <Bell className="w-3.5 h-3.5" />
+            <span className="tabular-nums">
+              {pendingTransactions.length} Pending UPI{' '}
+              {pendingTransactions.length === 1 ? 'Payment' : 'Payments'}
             </span>
           </button>
         </aside>
@@ -68,17 +143,53 @@ export const InstantExpensePopupModal: React.FC = () => {
 
   const tx = activePopupTransaction;
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedCategory) {
-      setErrorMsg('Please select a category for this expense.');
+  const handleSave = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const clean = reason.trim();
+    if (!clean) {
+      setErrorMsg('Type what you spent this amount on.');
+      inputRef.current?.focus();
       return;
     }
+    if (savedForIdRef.current === tx.id || isSaving) return;
+    savedForIdRef.current = tx.id;
+    setCountdownActive(false);
+
     try {
       setIsSaving(true);
       setErrorMsg(null);
-      await saveCategorizedExpense(tx, selectedCategory as UpiExpenseCategoryId, description);
+      await quickAutoAddExpense({
+        detected: tx,
+        reason: clean,
+        category: selectedCategory,
+        autoAdded: false,
+      });
     } catch (err: any) {
+      savedForIdRef.current = null;
+      setErrorMsg(err?.message || 'Unable to save expense.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handlePresetTap = async (preset: (typeof QUICK_REASON_PRESETS)[number]) => {
+    if (isSaving || savedForIdRef.current === tx.id) return;
+    savedForIdRef.current = tx.id;
+    setReason(preset.reason);
+    setSelectedCategory(preset.category);
+    setHasManualCategoryOverride(true);
+    setCountdownActive(false);
+    setErrorMsg(null);
+    setIsSaving(true);
+    try {
+      await quickAutoAddExpense({
+        detected: tx,
+        reason: preset.reason,
+        category: preset.category,
+        autoAdded: true,
+      });
+    } catch (err: any) {
+      savedForIdRef.current = null;
       setErrorMsg(err?.message || 'Unable to save expense.');
     } finally {
       setIsSaving(false);
@@ -86,154 +197,161 @@ export const InstantExpensePopupModal: React.FC = () => {
   };
 
   const handleDismiss = async () => {
-    // Preserve unsaved transaction in pending queue and close the floating popup
+    setCountdownActive(false);
     await remindLaterDetectedTransaction(tx.id);
   };
+
+  const metadataParts = [
+    tx.sourceApp,
+    tx.merchantName,
+    tx.utrNumber ? `Ref ${tx.utrNumber}` : tx.rrn ? `Ref ${tx.rrn}` : null,
+  ].filter(Boolean);
 
   return (
     <aside
       aria-label="Automatic UPI Payment Quick Entry"
-      className="fixed bottom-[calc(5.75rem+env(safe-area-inset-bottom,0px))] lg:bottom-6 right-3 sm:right-6 z-[80] w-[calc(100%-1.5rem)] sm:w-[390px] max-h-[75dvh] overflow-y-auto pointer-events-auto animate-in fade-in slide-in-from-bottom-4 duration-300 shadow-2xl rounded-2xl"
+      data-testid="instant-expense-popup"
+      className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] lg:bottom-6 right-3 sm:right-6 z-[82] w-[calc(100%-1.5rem)] sm:w-[390px] max-h-[78dvh] overflow-y-auto pointer-events-auto rounded-2xl shadow-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
     >
-      <div className="bg-white dark:bg-slate-900 border-2 border-emerald-500/40 rounded-2xl shadow-2xl overflow-hidden flex flex-col transition-colors">
-        {/* Compact Header */}
-        <div className="flex items-center justify-between px-4 py-3 bg-gradient-to-r from-emerald-50 to-teal-50 dark:from-emerald-950/60 dark:to-slate-900 border-b border-emerald-100 dark:border-slate-800">
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="w-7 h-7 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-              <Smartphone className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs font-black text-emerald-800 dark:text-emerald-300 truncate">
-                Payment detected: {formatINR(tx.amountRupees, tx.amountPaise % 100 !== 0)}
-              </p>
-              <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                Via {tx.sourceApp}
-              </p>
+      {/* Clean Single-Row Header */}
+      <div className="flex items-start justify-between gap-3 px-4 pt-4 pb-3 border-b border-slate-100 dark:border-slate-800">
+        <div className="min-w-0 space-y-0.5">
+          <p className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 tabular-nums">
+            {formatINR(tx.amountRupees, tx.amountPaise % 100 !== 0)}
+          </p>
+          <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+            {metadataParts.join(' · ')}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={closeActivePopup}
+          aria-label="Close popup"
+          className="min-w-[40px] min-h-[40px] -mt-1 -mr-1.5 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* Single-Field Form: Only ask what it was spent for */}
+      <form onSubmit={handleSave} className="p-4 space-y-3">
+        <div className="space-y-1.5">
+          <label
+            htmlFor="upi-popup-reason"
+            className="block text-xs font-semibold text-slate-900 dark:text-slate-100"
+          >
+            Kis chiz ke liye kharch kiya?
+          </label>
+          <input
+            ref={inputRef}
+            id="upi-popup-reason"
+            type="text"
+            maxLength={120}
+            value={reason}
+            onChange={(e) => {
+              setReason(e.target.value);
+              setErrorMsg(null);
+            }}
+            placeholder="e.g. Chai, Petrol, Sabzi, Dawai..."
+            className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
+          />
+
+          {/* Quiet Unboxed Auto-Fill Summary Line */}
+          <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 pt-0.5">
+            <span className="truncate">
+              {countdownActive ? (
+                <span className="text-emerald-700 dark:text-emerald-400 font-medium">
+                  Auto-saving as {selectedCategory}...
+                </span>
+              ) : (
+                <>
+                  Auto-fill: <strong className="font-medium text-slate-800 dark:text-slate-200">{selectedCategory}</strong> · UPI · Today
+                </>
+              )}
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              {settings.autoSaveOnReason && reason.trim().length >= 2 && (
+                <button
+                  type="button"
+                  onClick={() => setAutoAddPaused((p) => !p)}
+                  className="text-xs font-medium text-slate-600 dark:text-slate-300 hover:underline cursor-pointer"
+                >
+                  {autoAddPaused ? 'Resume' : 'Pause'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowCategoryPicker((v) => !v)}
+                className="text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+              >
+                {showCategoryPicker ? 'Hide' : 'Change'}
+              </button>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={closeActivePopup}
-            aria-label="Close popup"
-            className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
         </div>
 
-        {/* Form Body */}
-        <form onSubmit={handleSave} className="p-4 space-y-3.5 text-xs">
-          {/* Read-Only Details Card */}
-          <div className="rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 p-3 space-y-1.5">
-            {tx.merchantName ? (
-              <div className="flex items-start gap-2">
-                <Building2 className="w-3.5 h-3.5 text-slate-400 mt-0.5 shrink-0" />
-                <div className="min-w-0">
-                  <span className="text-[10px] uppercase font-bold text-slate-400">Receiver</span>
-                  <p className="font-bold text-slate-900 dark:text-slate-100 truncate">
-                    {tx.merchantName}
-                  </p>
-                </div>
-              </div>
-            ) : null}
-
-            {(tx.utrNumber || tx.rrn || tx.upiTransactionId) && (
-              <div className="flex items-start gap-2 pt-1 border-t border-slate-200 dark:border-slate-800/80">
-                <ShieldCheck className="w-3.5 h-3.5 text-slate-400 mt-0.5 shrink-0" />
-                <div className="min-w-0">
-                  <span className="text-[10px] uppercase font-bold text-slate-400">
-                    {tx.utrNumber ? 'UTR' : tx.rrn ? 'RRN' : 'Ref'}
-                  </span>
-                  <p className="font-mono text-[11px] font-medium text-slate-700 dark:text-slate-300 truncate">
-                    {tx.utrNumber || tx.rrn || tx.upiTransactionId}
-                  </p>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Field 1: Category Dropdown */}
-          <div className="space-y-1">
-            <label
-              htmlFor="upi-popup-category-select"
-              className="font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5"
-            >
-              <Tag className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Category</span>
-              <span className="text-rose-500">*</span>
-            </label>
-            <select
-              id="upi-popup-category-select"
-              value={selectedCategory}
-              onChange={(e) => {
-                setSelectedCategory(e.target.value as UpiExpenseCategoryId);
-                setErrorMsg(null);
-              }}
-              className="w-full px-3 py-2 rounded-xl text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
-            >
-              <option value="" disabled>
-                Select Category
+        {/* Hidden unless user explicitly taps "Change" */}
+        {showCategoryPicker && (
+          <select
+            aria-label="Category"
+            value={selectedCategory}
+            onChange={(e) => {
+              setSelectedCategory(e.target.value as UpiExpenseCategoryId);
+              setHasManualCategoryOverride(true);
+              setShowCategoryPicker(false);
+            }}
+            className="w-full px-3 py-2 rounded-lg text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 font-medium cursor-pointer"
+          >
+            {UPI_EXPENSE_CATEGORIES.map((cat) => (
+              <option key={cat.id} value={cat.id}>
+                {cat.label} ({cat.mappedCategory})
               </option>
-              {UPI_EXPENSE_CATEGORIES.map((cat) => (
-                <option key={cat.id} value={cat.id}>
-                  {cat.label} ({cat.mappedCategory})
-                </option>
-              ))}
-            </select>
-          </div>
+            ))}
+          </select>
+        )}
 
-          {/* Field 2: What was this expense for? */}
-          <div className="space-y-1">
-            <label
-              htmlFor="upi-popup-description"
-              className="font-bold text-slate-800 dark:text-slate-200"
-            >
-              What was this expense for?
-            </label>
-            <input
-              id="upi-popup-description"
-              type="text"
-              maxLength={120}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder={
-                tx.merchantName
-                  ? `e.g. Lunch at ${tx.merchantName}`
-                  : 'Enter description...'
-              }
-              className="w-full px-3 py-2 rounded-xl text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-            />
-          </div>
-
-          {errorMsg && (
-            <div className="flex items-center gap-1.5 text-[11px] font-bold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 rounded-lg p-2">
-              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-              <span>{errorMsg}</span>
-            </div>
-          )}
-
-          {/* Actions: Save Expense & Dismiss */}
-          <div className="pt-2 flex items-center justify-between gap-2 border-t border-slate-100 dark:border-slate-800">
+        {/* Compact Quick-Tap Options */}
+        <div className="flex flex-wrap gap-1.5">
+          {QUICK_REASON_PRESETS.slice(0, 4).map((preset) => (
             <button
+              key={preset.label}
               type="button"
-              onClick={handleDismiss}
               disabled={isSaving}
-              className="flex-1 py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold transition-all cursor-pointer text-center"
+              onClick={() => handlePresetTap(preset)}
+              className="min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
             >
-              Dismiss
+              {preset.label}
             </button>
+          ))}
+        </div>
 
-            <button
-              type="submit"
-              disabled={isSaving || !selectedCategory}
-              className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 shadow-sm"
-            >
-              <Check className="w-3.5 h-3.5" />
-              <span>{isSaving ? 'Saving...' : 'Save Expense'}</span>
-            </button>
+        {errorMsg && (
+          <div className="flex items-center gap-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">
+            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+            <span>{errorMsg}</span>
           </div>
-        </form>
-      </div>
+        )}
+
+        <div className="pt-2 flex items-center justify-between gap-2 border-t border-slate-100 dark:border-slate-800">
+          <button
+            type="button"
+            onClick={handleDismiss}
+            disabled={isSaving}
+            className="min-h-[40px] px-3.5 py-2 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+          >
+            Later
+          </button>
+
+          <button
+            type="submit"
+            disabled={isSaving || !reason.trim()}
+            className="min-h-[40px] flex-1 py-2 px-4 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5"
+          >
+            <Check className="w-3.5 h-3.5" />
+            <span>{isSaving ? 'Saving...' : 'Save Expense'}</span>
+          </button>
+        </div>
+      </form>
     </aside>
   );
 };

@@ -149,6 +149,34 @@ export const upiDetectionApi = {
       body: JSON.stringify({ clearHistory }),
     });
   },
+
+  async quickAutoAdd(payload: {
+    detectedId?: string;
+    amount?: number;
+    reason: string;
+    category?: UpiExpenseCategoryId;
+    sourceApp?: string;
+    sourceAppId?: string;
+    sourcePackage?: string;
+    merchantName?: string | null;
+    upiId?: string | null;
+    utrNumber?: string | null;
+    rrn?: string | null;
+    upiTransactionId?: string | null;
+    autoAdded?: boolean;
+    idempotencyKey?: string;
+  }): Promise<{
+    success: boolean;
+    alreadyCategorized?: boolean;
+    inferredCategory: UpiExpenseCategoryId;
+    transaction?: Record<string, any>;
+    detected?: DetectedTransaction | null;
+  }> {
+    return requestJson('/api/upi-detection/quick-add', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
 };
 
 // ============================================================================

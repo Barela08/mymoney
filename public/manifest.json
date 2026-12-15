@@ -75,6 +75,19 @@
       ]
     },
     {
+      "name": "Quick Expense Add",
+      "short_name": "Quick Add",
+      "description": "Open side quick-add to type expense reason and auto-save",
+      "url": "/?quick_add=1",
+      "icons": [
+        {
+          "src": "/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
       "name": "Notifications & Alerts",
       "short_name": "Alerts",
       "description": "Review notifications, budget and bill alerts",
@@ -87,5 +100,14 @@
         }
       ]
     }
-  ]
+  ],
+  "share_target": {
+    "action": "/?upi_share=1",
+    "method": "GET",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  }
 }

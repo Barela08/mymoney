@@ -8,10 +8,12 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.app.RemoteInput
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -23,8 +25,8 @@ import org.json.JSONObject
  * - Only inspects notifications from user-enabled UPI payment package names.
  * - Immediately discards OTP, UPI PIN, incoming transfer, failed/pending, and non-payment alerts.
  * - Stops all processing immediately when user disables Automatic Detection in Settings.
- * - Uses standard high-priority notification with categorization action/deep-link
- *   instead of invasive SYSTEM_ALERT_WINDOW overlays.
+ * - Supports non-invasive inline Notification Quick-Reply ("Kis ke liye kharch kiya?") AND
+ *   opt-in Display-Over-Other-Apps side bubble popup when user grants SYSTEM_ALERT_WINDOW.
  * - Persists offline queue locally so detections survive process kill / network outage.
  */
 class UpiNotificationListenerService : NotificationListenerService() {
@@ -34,6 +36,10 @@ class UpiNotificationListenerService : NotificationListenerService() {
         const val PREFS_NAME = "hackifypro_upi_detection_prefs"
         const val KEY_ENABLED = "detection_enabled"
         const val KEY_AUTO_POPUP = "auto_popup_enabled"
+        const val KEY_SIDE_BUBBLE = "side_bubble_enabled"
+        const val KEY_AUTO_ADD_ON_REASON = "auto_add_on_reason"
+        const val KEY_API_BASE_URL = "api_base_url"
+        const val KEY_AUTH_TOKEN = "session_auth_token"
         const val KEY_ENABLED_APPS = "enabled_apps_csv"
         const val KEY_PENDING_QUEUE = "pending_detected_queue_json"
         const val CHANNEL_ID = "hackifypro_upi_expense_popup"
@@ -42,7 +48,7 @@ class UpiNotificationListenerService : NotificationListenerService() {
 
         fun requestRebindIfEnabled(context: Context) {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            if (!prefs.getBoolean(KEY_ENABLED, false)) return
+            if (!prefs.getBoolean(KEY_ENABLED, true)) return
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 try {
                     requestRebind(ComponentName(context, UpiNotificationListenerService::class.java))
@@ -56,6 +62,12 @@ class UpiNotificationListenerService : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         ensureNotificationChannel()
+        val prefs = applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_SIDE_BUBBLE, true) &&
+            (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(applicationContext))
+        ) {
+            FloatingQuickExpenseService.startSideBubble(applicationContext)
+        }
         Log.i(TAG, "UpiNotificationListenerService connected.")
     }
 
@@ -69,8 +81,8 @@ class UpiNotificationListenerService : NotificationListenerService() {
         if (sbn == null) return
         val prefs = applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-        // Respect user's Enable / Disable toggle strictly
-        if (!prefs.getBoolean(KEY_ENABLED, false)) return
+        // Respect user's Enable / Disable toggle strictly (enabled by default once permission granted)
+        if (!prefs.getBoolean(KEY_ENABLED, true)) return
 
         val packageName = sbn.packageName ?: return
         val app = UpiNotificationParserRegistry.resolveApp(packageName) ?: return
@@ -121,9 +133,14 @@ class UpiNotificationListenerService : NotificationListenerService() {
         }
         sendBroadcast(broadcastIntent)
 
-        // Show non-invasive high-priority categorization notification when app is backgrounded
+        // Show non-invasive high-priority inline-reply notification AND cross-app overlay popup if granted
         if (prefs.getBoolean(KEY_AUTO_POPUP, true)) {
             showCategorizationNotification(detected)
+            if (prefs.getBoolean(KEY_SIDE_BUBBLE, true) &&
+                (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this))
+            ) {
+                FloatingQuickExpenseService.showPaymentPopup(this, detected.toJson().toString())
+            }
         }
     }
 
@@ -156,6 +173,42 @@ class UpiNotificationListenerService : NotificationListenerService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val remoteInput = RemoteInput.Builder(QuickReplyExpenseReceiver.KEY_REMOTE_REASON)
+            .setLabel("Kis ke liye kharch kiya? (e.g. Chai, Petrol)")
+            .build()
+
+        val replyIntent = Intent(this, QuickReplyExpenseReceiver::class.java).apply {
+            action = QuickReplyExpenseReceiver.ACTION_QUICK_REPLY_EXPENSE
+            putExtra(QuickReplyExpenseReceiver.EXTRA_DETECTED_ID, tx.id)
+            putExtra(QuickReplyExpenseReceiver.EXTRA_AMOUNT_PAISE, tx.amountPaise)
+            putExtra(QuickReplyExpenseReceiver.EXTRA_MERCHANT, tx.merchantName)
+            putExtra(QuickReplyExpenseReceiver.EXTRA_SOURCE_APP, tx.sourceApp)
+            putExtra(QuickReplyExpenseReceiver.EXTRA_UTR, tx.utrNumber)
+            putExtra(QuickReplyExpenseReceiver.EXTRA_NOTIFICATION_ID, tx.id.hashCode())
+        }
+
+        val replyFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+        } else {
+            PendingIntent.FLAG_UPDATE_CURRENT
+        }
+
+        val replyPendingIntent = PendingIntent.getBroadcast(
+            this,
+            tx.id.hashCode() + 17,
+            replyIntent,
+            replyFlags
+        )
+
+        val quickAddAction = NotificationCompat.Action.Builder(
+            R.drawable.ic_notification,
+            "Type Expense & Auto-Add",
+            replyPendingIntent
+        )
+            .addRemoteInput(remoteInput)
+            .setAllowGeneratedReplies(true)
+            .build()
+
         val rupeesDisplay = "₹${"%.2f".format(tx.amountPaise / 100.0).removeSuffix(".00")}"
         val merchantPart = tx.merchantName?.let { " to $it" }.orEmpty()
 
@@ -168,13 +221,14 @@ class UpiNotificationListenerService : NotificationListenerService() {
 
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("My Money Manager · Expense Detected ($rupeesDisplay)")
-            .setContentText("Paid$merchantPart via ${tx.sourceApp}. Tap to pick a category.")
+            .setContentTitle("My Money Manager · Paid $rupeesDisplay")
+            .setContentText("Paid$merchantPart via ${tx.sourceApp}. Reply what it was for to auto-add!")
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(publicFallback)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
+            .addAction(quickAddAction)
             .build()
 
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager

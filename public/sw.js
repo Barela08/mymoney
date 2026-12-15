@@ -321,34 +321,49 @@ self.addEventListener('message', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
 
-  const rawTarget =
-    (event.action && event.notification.data && event.notification.data.actionUrls?.[event.action]) ||
-    (event.action ? '/#people' : null) ||
-    (event.notification.data && event.notification.data.url) ||
-    '/';
+  const replyText = typeof event.reply === 'string' ? event.reply.trim() : '';
+  const notifData = event.notification.data || {};
+  const isQuickAddAction = event.action === 'quick_add' || Boolean(replyText);
+
+  const rawTarget = isQuickAddAction
+    ? `/?quick_add=1${notifData.amount ? `&amount=${encodeURIComponent(notifData.amount)}` : ''}${replyText ? `&reason=${encodeURIComponent(replyText)}` : ''}`
+    : (event.action && notifData.actionUrls?.[event.action]) ||
+      (event.action ? '/#people' : null) ||
+      notifData.url ||
+      '/';
   const targetUrl = sanitizeDeepLink(rawTarget);
   const fullTargetUrl = new URL(targetUrl, self.location.origin).href;
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (windowClients) => {
-      // Prefer an already-open same-origin window
       for (const client of windowClients) {
         try {
           const clientOrigin = new URL(client.url).origin;
           if (clientOrigin === self.location.origin && 'focus' in client) {
             await client.focus();
-            // Send SPA deep-link navigation message first to preserve auth/state smoothly
             if (typeof client.postMessage === 'function') {
-              client.postMessage({
-                type: 'NOTIFICATION_NAVIGATE',
-                url: targetUrl,
-                action: event.action || null,
-                category: event.notification.data?.category || 'general',
-                notificationId: event.notification.data?.notificationId || null,
-              });
+              if (isQuickAddAction) {
+                client.postMessage({
+                  type: replyText ? 'UPI_NOTIFICATION_QUICK_ADD' : 'OPEN_SIDE_QUICK_ADD',
+                  payload: {
+                    detectedId: notifData.detectedId || null,
+                    amount: notifData.amount || null,
+                    merchantName: notifData.merchantName || null,
+                    sourceApp: notifData.sourceApp || null,
+                    reason: replyText || '',
+                  },
+                });
+              } else {
+                client.postMessage({
+                  type: 'NOTIFICATION_NAVIGATE',
+                  url: targetUrl,
+                  action: event.action || null,
+                  category: notifData.category || 'general',
+                  notificationId: notifData.notificationId || null,
+                });
+              }
             }
-            // If path differs and client supports navigate, update URL cleanly if needed
-            if (targetUrl.startsWith('/#') && 'navigate' in client) {
+            if (!isQuickAddAction && targetUrl.startsWith('/#') && 'navigate' in client) {
               try {
                 await client.navigate(fullTargetUrl);
               } catch {
@@ -362,7 +377,6 @@ self.addEventListener('notificationclick', (event) => {
         }
       }
 
-      // Open a new window only when no app window is currently open
       if (self.clients.openWindow) {
         return self.clients.openWindow(fullTargetUrl);
       }

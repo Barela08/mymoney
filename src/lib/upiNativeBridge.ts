@@ -24,8 +24,13 @@ import type {
 export interface HackifyProAndroidUpiBridge {
   getNotificationAccessStatus: () => string;
   openNotificationAccessSettings: () => boolean;
+  getOverlayPermissionStatus?: () => string;
+  openOverlayPermissionSettings?: () => boolean;
   setDetectionEnabled: (enabled: boolean) => boolean;
   setAutoPopupEnabled: (enabled: boolean) => boolean;
+  setSideBubbleEnabled?: (enabled: boolean) => boolean;
+  setAutoAddOnReasonEnabled?: (enabled: boolean) => boolean;
+  setSessionAuthConfig?: (apiBaseUrl: string, bearerToken: string) => boolean;
   setSupportedAppsCsv: (csv: string) => boolean;
   getPendingQueueJson: () => string;
   clearPendingQueueItem: (detectedId: string) => boolean;
@@ -156,9 +161,46 @@ export function openAndroidNotificationSettings(): {
   }
 }
 
+export function verifyOverlayPermissionStatus(): 'granted' | 'not_granted' | 'not_supported' {
+  const bridge = getNativeAndroidBridge();
+  if (!bridge || typeof bridge.getOverlayPermissionStatus !== 'function') {
+    return 'not_supported';
+  }
+  try {
+    const raw = String(bridge.getOverlayPermissionStatus() || '').trim().toLowerCase();
+    return raw === 'granted' ? 'granted' : 'not_granted';
+  } catch {
+    return 'not_supported';
+  }
+}
+
+export function openAndroidOverlaySettings(): { opened: boolean; reason?: string } {
+  const bridge = getNativeAndroidBridge();
+  if (!bridge || typeof bridge.openOverlayPermissionSettings !== 'function') {
+    return {
+      opened: false,
+      reason: 'Display-over-other-apps settings can only be opened inside the Android app wrapper.',
+    };
+  }
+  try {
+    const ok = Boolean(bridge.openOverlayPermissionSettings());
+    return ok
+      ? { opened: true }
+      : { opened: false, reason: 'Could not open Android Overlay permission settings.' };
+  } catch {
+    return {
+      opened: false,
+      reason: 'Overlay permission settings are restricted on this device.',
+    };
+  }
+}
+
 export function syncConfigToNativeBridge(params: {
   enabled: boolean;
   autoPopupEnabled: boolean;
+  sideDockEnabled?: boolean;
+  autoSaveOnReason?: boolean;
+  overlayBubbleEnabled?: boolean;
   supportedApps: Record<string, boolean>;
 }): void {
   const bridge = getNativeAndroidBridge();
@@ -166,6 +208,16 @@ export function syncConfigToNativeBridge(params: {
   try {
     bridge.setDetectionEnabled(params.enabled);
     bridge.setAutoPopupEnabled(params.autoPopupEnabled);
+    if (typeof bridge.setSideBubbleEnabled === 'function' && params.overlayBubbleEnabled !== undefined) {
+      bridge.setSideBubbleEnabled(Boolean(params.overlayBubbleEnabled));
+    }
+    if (typeof bridge.setAutoAddOnReasonEnabled === 'function' && params.autoSaveOnReason !== undefined) {
+      bridge.setAutoAddOnReasonEnabled(Boolean(params.autoSaveOnReason));
+    }
+    if (typeof bridge.setSessionAuthConfig === 'function' && typeof window !== 'undefined') {
+      const token = localStorage.getItem('mmm_session_token') || '';
+      bridge.setSessionAuthConfig(window.location.origin, token);
+    }
     const enabledCsv = Object.entries(params.supportedApps)
       .filter(([, on]) => Boolean(on))
       .map(([id]) => id)
