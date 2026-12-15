@@ -7,6 +7,7 @@ import React, {
   useRef,
 } from 'react';
 import { useAuth } from './AuthContext';
+import { getStoredSessionToken } from '../lib/authApi';
 import { useExpense } from './ExpenseContext';
 import { useToast } from './ToastContext';
 import {
@@ -349,6 +350,18 @@ export const UpiDetectionProvider: React.FC<{ children: React.ReactNode }> = ({ 
     prevPermissionRef.current = status;
     setPermissionStatus(status);
     syncConfigToNativeBridge(cachedSettings);
+
+    // Skip UPI detection backend calls on dedicated Admin / Staff portals or when no active session token is stored
+    const isAdminOrStaffPortal =
+      typeof window !== 'undefined' &&
+      (window.location.pathname.startsWith('/myadmin') ||
+        window.location.pathname.startsWith('/mystaff') ||
+        window.location.pathname.startsWith('/admin') ||
+        window.location.hostname.toLowerCase().startsWith('admin.'));
+
+    if (isAdminOrStaffPortal || !getStoredSessionToken()) {
+      return;
+    }
 
     let cancelled = false;
     setIsLoading(true);

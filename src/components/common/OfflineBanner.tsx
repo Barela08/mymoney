@@ -1,11 +1,12 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useExpense } from '../../context/ExpenseContext';
 import { StaleDataBanner } from './states/StaleDataBanner';
+import { getNetworkStatus, subscribeNetworkStatus } from '../../lib/networkResilience';
 
 /**
- * Offline & Cloud Sync Status (States 11, 12, 31, 32 from Universal UI/UX Guide)
- * Shows persistent non-intrusive banner when offline, during network reconnection,
- * or when unsynced local records are queued for cloud upload.
+ * Offline, Slow-Network & Cloud Sync Status
+ * Shows persistent non-intrusive banner when offline, during reconnection,
+ * when unsynced records are queued, or when very slow 2G/Save-Data is detected.
  */
 export const OfflineBanner: React.FC = () => {
   const {
@@ -17,10 +18,19 @@ export const OfflineBanner: React.FC = () => {
     isSyncing,
   } = useExpense();
 
+  const [isSlowNetwork, setIsSlowNetwork] = useState(() => getNetworkStatus().quality === 'very-slow');
+
+  useEffect(() => {
+    return subscribeNetworkStatus((status) => {
+      setIsSlowNetwork(status.quality === 'very-slow');
+    });
+  }, []);
+
   return (
     <StaleDataBanner
       isOffline={isOffline}
       isReconnecting={isReconnecting}
+      isSlowNetwork={isSlowNetwork}
       lastSyncedAt={lastSyncedAt}
       pendingSyncCount={pendingSyncCount}
       isRefreshing={isSyncing}

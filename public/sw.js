@@ -1,4 +1,5 @@
-const CACHE_NAME = 'my-money-pwa-v2.1.0';
+const CACHE_NAME = 'my-money-pwa-v2.2.0';
+const NAV_NETWORK_TIMEOUT_MS = 4500;
 
 const PRECACHE_ASSETS = [
   '/',
@@ -141,18 +142,50 @@ self.addEventListener('fetch', (event) => {
       return;
     }
     event.respondWith(
-      fetch(event.request).catch(async () => {
-        const cachedIndex = await caches.match('/index.html');
-        if (cachedIndex) return cachedIndex;
-        const cachedRoot = await caches.match('/');
-        if (cachedRoot) return cachedRoot;
-        const cachedOffline = await caches.match('/offline.html');
-        if (cachedOffline) return cachedOffline;
-        return new Response('Offline — please reconnect to use My Money Manager.', {
-          status: 503,
-          headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+      (async () => {
+        const getCachedShell = async () =>
+          (await caches.match('/index.html')) ||
+          (await caches.match('/')) ||
+          (await caches.match('/offline.html'));
+
+        const cachedShell = await getCachedShell();
+        const networkPromise = fetch(event.request).then((networkRes) => {
+          if (networkRes && networkRes.status === 200 && networkRes.type === 'basic') {
+            const clone = networkRes.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', clone)).catch(() => {});
+          }
+          return networkRes;
         });
-      })
+
+        // If we already have a cached app shell, race network against a 4.5s slow-network timeout
+        if (cachedShell) {
+          let timerId;
+          const timeoutPromise = new Promise((resolve) => {
+            timerId = setTimeout(() => resolve(cachedShell), NAV_NETWORK_TIMEOUT_MS);
+          });
+          try {
+            const winner = await Promise.race([
+              networkPromise.finally(() => clearTimeout(timerId)),
+              timeoutPromise,
+            ]);
+            return winner;
+          } catch {
+            clearTimeout(timerId);
+            return cachedShell;
+          }
+        }
+
+        try {
+          return await networkPromise;
+        } catch {
+          const fallback = await getCachedShell();
+          if (fallback) return fallback;
+          return new Response('Offline — please reconnect to use My Money Manager.', {
+            status: 503,
+            headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+          });
+        }
+      })()
     );
     return;
   }
@@ -170,8 +203,16 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Hashed Vite bundles in /assets/ are content-immutable: serve cache-first without wasting 2G/3G data re-fetching
+  const isImmutableBundle =
+    url.pathname.startsWith('/assets/') && /-[a-zA-Z0-9_-]{6,}\.(?:js|css|woff2?)$/i.test(url.pathname);
+
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
+      if (cachedResponse && isImmutableBundle) {
+        return cachedResponse;
+      }
+
       const networkFetch = fetch(event.request)
         .then((networkResponse) => {
           if (

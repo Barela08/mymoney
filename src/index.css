@@ -201,3 +201,27 @@
   content-visibility: auto;
   contain-intrinsic-size: 1px 280px;
 }
+
+/* Slow internet (2G / Save-Data) Lite Rendering Mode */
+html.low-bandwidth .animate-fade-in,
+html.low-bandwidth .animate-slide-up,
+html.low-bandwidth .animate-scale-in,
+html.low-bandwidth .animate-pop,
+html.low-bandwidth .animate-drawer-right,
+html.low-bandwidth .animate-qr-reveal,
+html.low-bandwidth .animate-pulse {
+  animation: none !important;
+}
+
+html.low-bandwidth .backdrop-blur-sm,
+html.low-bandwidth .backdrop-blur-md,
+html.low-bandwidth .backdrop-blur-lg,
+html.low-bandwidth .backdrop-blur-xl {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+html.low-bandwidth .transition-all,
+html.low-bandwidth .transition-transform {
+  transition-duration: 0.01ms !important;
+}

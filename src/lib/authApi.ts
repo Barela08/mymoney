@@ -1,5 +1,6 @@
 import { AuthUser, AdminUserListItem } from '../types';
 import { reportApiHttpError } from './errorReporter';
+import { resilientFetch, apiSwrCache } from './networkResilience';
 
 export interface UserProfileData {
   id: string;
@@ -108,6 +109,7 @@ export function setStoredAuthUser(user: AuthUser | null) {
 
 async function request<T = any>(endpoint: string, options: RequestInit = {}): Promise<T> {
   const token = getStoredSessionToken();
+  const method = (options.method || 'GET').toUpperCase();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...(options.headers as Record<string, string> || {}),
@@ -117,90 +119,89 @@ async function request<T = any>(endpoint: string, options: RequestInit = {}): Pr
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  const controller = !options.signal ? new AbortController() : null;
-  const timeoutId = controller
-    ? setTimeout(() => controller.abort(), 8000)
-    : null;
-
-  let res: Response;
-  try {
-    res = await fetch(endpoint, {
+  const execute = async (): Promise<T> => {
+    const res = await resilientFetch(endpoint, {
       ...options,
+      method,
       headers,
       credentials: 'include', // sends cookies
-      signal: options.signal || controller?.signal,
+      baseTimeoutMs: 12000,
+      maxRetries: method === 'GET' ? 2 : 0,
     });
-  } finally {
-    if (timeoutId) clearTimeout(timeoutId);
-  }
 
-  let data: any = {};
-  const contentType = res.headers.get('content-type') || '';
-  if (contentType.includes('application/json')) {
-    try {
-      data = await res.json();
-    } catch (e) {
-      data = { success: false, message: 'Invalid JSON response from server' };
+    let data: any = {};
+    const contentType = res.headers.get('content-type') || '';
+    if (contentType.includes('application/json')) {
+      try {
+        data = await res.json();
+      } catch (e) {
+        data = { success: false, message: 'Invalid JSON response from server' };
+      }
+    } else {
+      // Received HTML or non-JSON (e.g. 404/500/SPA fallback)
+      const err = new Error(`Server returned non-JSON response (${res.status})`);
+      (err as any).status = res.status;
+      (err as any).isNonJson = true;
+      if (res.status >= 500) {
+        reportApiHttpError({
+          endpoint,
+          method,
+          status: res.status,
+          message: err.message,
+        });
+      }
+      throw err;
     }
-  } else {
-    // Received HTML or non-JSON (e.g. 404/500/SPA fallback)
-    const err = new Error(`Server returned non-JSON response (${res.status})`);
-    (err as any).status = res.status;
-    (err as any).isNonJson = true;
-    if (res.status >= 500) {
-      reportApiHttpError({
-        endpoint,
-        method: options.method || 'GET',
-        status: res.status,
-        message: err.message,
-      });
-    }
-    throw err;
-  }
 
-  if (!res.ok) {
-    if (
-      res.status === 401 &&
-      token &&
-      typeof window !== 'undefined' &&
-      !endpoint.startsWith('/api/auth/login') &&
-      !endpoint.startsWith('/api/admin/auth/login') &&
-      !endpoint.startsWith('/api/staff/auth/login') &&
-      !endpoint.startsWith('/api/auth/register') &&
-      !endpoint.startsWith('/api/auth/google') &&
-      !endpoint.startsWith('/api/auth/passkey/login')
-    ) {
-      setStoredSessionToken(null);
-      setStoredAuthUser(null);
-      window.dispatchEvent(new CustomEvent('mymoney:session-revoked', { detail: { message: data?.message } }));
+    if (!res.ok) {
+      if (
+        res.status === 401 &&
+        token &&
+        typeof window !== 'undefined' &&
+        !endpoint.startsWith('/api/auth/login') &&
+        !endpoint.startsWith('/api/admin/auth/login') &&
+        !endpoint.startsWith('/api/staff/auth/login') &&
+        !endpoint.startsWith('/api/auth/register') &&
+        !endpoint.startsWith('/api/auth/google') &&
+        !endpoint.startsWith('/api/auth/passkey/login')
+      ) {
+        setStoredSessionToken(null);
+        setStoredAuthUser(null);
+        window.dispatchEvent(new CustomEvent('mymoney:session-revoked', { detail: { message: data?.message } }));
+      }
+      if (data?.code === 'MAINTENANCE_MODE' && typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('mymoney:maintenance-detected', {
+            detail: {
+              message: data?.message,
+              expectedRestoration: data?.expectedRestoration,
+            },
+          })
+        );
+      }
+      const errorMsg = data?.message || data?.error || `Request failed with status ${res.status}`;
+      if (res.status >= 500) {
+        reportApiHttpError({
+          endpoint,
+          method,
+          status: res.status,
+          message: errorMsg,
+          errorCode: data?.code || null,
+        });
+      }
+      const err = new Error(errorMsg);
+      (err as any).status = res.status;
+      (err as any).data = data;
+      throw err;
     }
-    if (data?.code === 'MAINTENANCE_MODE' && typeof window !== 'undefined') {
-      window.dispatchEvent(
-        new CustomEvent('mymoney:maintenance-detected', {
-          detail: {
-            message: data?.message,
-            expectedRestoration: data?.expectedRestoration,
-          },
-        })
-      );
-    }
-    const errorMsg = data?.message || data?.error || `Request failed with status ${res.status}`;
-    if (res.status >= 500) {
-      reportApiHttpError({
-        endpoint,
-        method: options.method || 'GET',
-        status: res.status,
-        message: errorMsg,
-        errorCode: data?.code || null,
-      });
-    }
-    const err = new Error(errorMsg);
-    (err as any).status = res.status;
-    (err as any).data = data;
-    throw err;
-  }
 
-  return data;
+    return data;
+  };
+
+  if (method === 'GET' && !options.signal) {
+    return apiSwrCache.dedupe(`auth:${endpoint}`, execute);
+  }
+  return execute();
 }
 
 export const authApi = {

@@ -1,9 +1,10 @@
-import React from 'react';
-import { WifiOff, RefreshCw, CloudOff } from 'lucide-react';
+import React, { useState } from 'react';
+import { WifiOff, RefreshCw, CloudOff, Gauge, X } from 'lucide-react';
 
 export interface StaleDataBannerProps {
   isOffline: boolean;
   isReconnecting?: boolean;
+  isSlowNetwork?: boolean;
   lastSyncedAt?: string;
   onRefresh: () => void;
   isRefreshing?: boolean;
@@ -13,12 +14,53 @@ export interface StaleDataBannerProps {
 export const StaleDataBanner: React.FC<StaleDataBannerProps> = ({
   isOffline,
   isReconnecting = false,
+  isSlowNetwork = false,
   lastSyncedAt,
   onRefresh,
   isRefreshing = false,
   pendingSyncCount = 0,
 }) => {
-  if (!isOffline && !isReconnecting && pendingSyncCount === 0) return null;
+  const [slowDismissed, setSlowDismissed] = useState(false);
+
+  const showSlowOnly =
+    !isOffline && !isReconnecting && pendingSyncCount === 0 && isSlowNetwork && !slowDismissed;
+
+  if (!isOffline && !isReconnecting && pendingSyncCount === 0 && !showSlowOnly) return null;
+
+  if (showSlowOnly) {
+    return (
+      <aside
+        aria-label="Slow network optimization notice"
+        className="sticky top-0 z-40 px-4 py-1.5 bg-slate-900 text-amber-200 dark:bg-slate-800 font-medium text-xs shadow-sm flex items-center justify-between border-b border-slate-700"
+      >
+        <div className="flex items-center gap-2 max-w-7xl mx-auto w-full">
+          <Gauge className="w-3.5 h-3.5 shrink-0 text-amber-400" />
+          <span className="truncate">
+            Slow internet detected — Low-Data Mode active for faster loading.
+          </span>
+          <div className="ml-auto flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={onRefresh}
+              disabled={isRefreshing}
+              className="px-2.5 py-0.5 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold text-[11px] rounded-md transition-colors flex items-center gap-1 cursor-pointer"
+            >
+              <RefreshCw className={`w-3 h-3 ${isRefreshing ? 'animate-spin' : ''}`} />
+              <span>{isRefreshing ? 'Syncing...' : 'Sync'}</span>
+            </button>
+            <button
+              type="button"
+              aria-label="Dismiss slow network notice"
+              onClick={() => setSlowDismissed(true)}
+              className="p-1 text-slate-300 hover:text-white rounded cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      </aside>
+    );
+  }
 
   return (
     <aside

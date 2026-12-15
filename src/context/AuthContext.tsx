@@ -16,6 +16,7 @@ import {
   isAdminPortalUser,
   isStaffPortalUser,
 } from '../lib/portalAuth';
+import { getAdaptivePollingIntervalMs, getNetworkStatus } from '../lib/networkResilience';
 
 export interface LoginResult {
   success: boolean;
@@ -300,9 +301,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
     }
 
-    const verifySessionAlive = () => {
+    let lastVerifyAt = Date.now();
+    const verifySessionAlive = (force = false) => {
       const token = getStoredSessionToken();
       if (!token) return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      const minGap = getNetworkStatus().isLowBandwidth ? 90_000 : 25_000;
+      if (!force && Date.now() - lastVerifyAt < minGap) return;
+      lastVerifyAt = Date.now();
       authApi.getMe().catch((err: any) => {
         if (err?.status === 401 || err?.status === 403) {
           handleRemoteRevoked();
@@ -312,22 +318,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const onVisible = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-        verifySessionAlive();
+        verifySessionAlive(false);
       }
     };
 
+    const intervalMs = getAdaptivePollingIntervalMs(60000);
     const interval = setInterval(() => {
       if (typeof document === 'undefined' || document.visibilityState === 'visible') {
-        verifySessionAlive();
+        verifySessionAlive(true);
       }
-    }, 60000);
-    window.addEventListener('focus', verifySessionAlive);
+    }, intervalMs);
+    const onFocus = () => verifySessionAlive(false);
+    window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', onVisible);
 
     return () => {
       clearInterval(interval);
       window.removeEventListener('mymoney:session-revoked', handleRemoteRevoked);
-      window.removeEventListener('focus', verifySessionAlive);
+      window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [user]);

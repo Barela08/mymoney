@@ -1,4 +1,5 @@
-const STAFF_CACHE_NAME = 'mm-mystaff-pwa-v1.0.0';
+const STAFF_CACHE_NAME = 'mm-mystaff-pwa-v1.1.0';
+const STAFF_NAV_TIMEOUT_MS = 4500;
 
 const STAFF_PRECACHE_ASSETS = [
   '/mystaff',
@@ -121,18 +122,48 @@ self.addEventListener('fetch', (event) => {
 
   if (isStaffNavigation) {
     event.respondWith(
-      fetch(event.request).catch(async () => {
-        const cachedStaffHtml = await caches.match('/mystaff.html');
-        if (cachedStaffHtml) return cachedStaffHtml;
-        const cachedStaffRoute = await caches.match('/mystaff');
-        if (cachedStaffRoute) return cachedStaffRoute;
-        const cachedOffline = await caches.match('/mystaff-offline.html');
-        if (cachedOffline) return cachedOffline;
-        return new Response('Offline — reconnect to use My Money Manager Staff.', {
-          status: 503,
-          headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+      (async () => {
+        const getCachedShell = async () =>
+          (await caches.match('/mystaff.html')) ||
+          (await caches.match('/mystaff')) ||
+          (await caches.match('/mystaff-offline.html'));
+
+        const cachedShell = await getCachedShell();
+        const networkPromise = fetch(event.request).then((networkRes) => {
+          if (networkRes && networkRes.status === 200 && networkRes.type === 'basic') {
+            const clone = networkRes.clone();
+            caches.open(STAFF_CACHE_NAME).then((cache) => cache.put('/mystaff.html', clone)).catch(() => {});
+          }
+          return networkRes;
         });
-      })
+
+        if (cachedShell) {
+          let timerId;
+          const timeoutPromise = new Promise((resolve) => {
+            timerId = setTimeout(() => resolve(cachedShell), STAFF_NAV_TIMEOUT_MS);
+          });
+          try {
+            return await Promise.race([
+              networkPromise.finally(() => clearTimeout(timerId)),
+              timeoutPromise,
+            ]);
+          } catch {
+            clearTimeout(timerId);
+            return cachedShell;
+          }
+        }
+
+        try {
+          return await networkPromise;
+        } catch {
+          const fallback = await getCachedShell();
+          if (fallback) return fallback;
+          return new Response('Offline — reconnect to use My Money Manager Staff.', {
+            status: 503,
+            headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+          });
+        }
+      })()
     );
     return;
   }
@@ -150,8 +181,15 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  const isImmutableBundle =
+    url.pathname.startsWith('/assets/') && /-[a-zA-Z0-9_-]{6,}\.(?:js|css|woff2?)$/i.test(url.pathname);
+
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
+      if (cachedResponse && isImmutableBundle) {
+        return cachedResponse;
+      }
+
       const networkFetch = fetch(event.request)
         .then((networkResponse) => {
           if (

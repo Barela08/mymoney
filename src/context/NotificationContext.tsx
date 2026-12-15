@@ -9,6 +9,7 @@ import { initNotificationAudioUnlock, playNotificationSound } from '../lib/notif
 import { showExternalNotification } from '../lib/externalNotifications';
 import { subscribeToSupabaseUserNotificationsRealtime } from '../lib/supabase';
 import { dispatchUdharUpdated, udharDeletionApi } from '../lib/udharDeletionApi';
+import { getAdaptivePollingIntervalMs, getNetworkStatus } from '../lib/networkResilience';
 import { useAuth } from './AuthContext';
 
 interface NotificationContextType {
@@ -246,19 +247,28 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     refreshNotifications();
     loadPreferences();
 
+    const pollMs = getAdaptivePollingIntervalMs(30000);
+    let lastFocusRefreshAt = Date.now();
     const interval = setInterval(() => {
-      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+      if (
+        (typeof document === 'undefined' || document.visibilityState === 'visible') &&
+        (typeof navigator === 'undefined' || navigator.onLine)
+      ) {
         void refreshNotifications();
       }
-    }, 30000);
+    }, pollMs);
     const onRefreshEvent = () => {
       setTimeout(() => {
         void refreshNotifications();
       }, 450);
     };
     const onFocusOrVisible = () => {
-      if (document.visibilityState === 'visible') {
-        void refreshNotifications();
+      if (document.visibilityState === 'visible' && (typeof navigator === 'undefined' || navigator.onLine)) {
+        const minGap = getNetworkStatus().isLowBandwidth ? 60_000 : 15_000;
+        if (Date.now() - lastFocusRefreshAt >= minGap) {
+          lastFocusRefreshAt = Date.now();
+          void refreshNotifications();
+        }
       }
     };
 

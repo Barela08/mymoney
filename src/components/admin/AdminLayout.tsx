@@ -47,6 +47,7 @@ import { useExpense } from '../../context/ExpenseContext';
 import { usePwaInstall } from '../../context/PwaInstallContext';
 import { useToast } from '../../context/ToastContext';
 import { adminClient } from '../../lib/adminApi';
+import { getAdaptivePollingIntervalMs } from '../../lib/networkResilience';
 import { hasPortalPermission, resolveEffectiveRoleSlug } from '../../lib/portalAuth';
 import { sanitizePublicUrl } from '../../lib/siteConfigDefaults';
 
@@ -291,7 +292,15 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
 
   useEffect(() => {
     loadAlerts();
-    const interval = setInterval(loadAlerts, 30000);
+    const pollMs = getAdaptivePollingIntervalMs(30000);
+    const interval = setInterval(() => {
+      if (
+        (typeof document === 'undefined' || document.visibilityState === 'visible') &&
+        (typeof navigator === 'undefined' || navigator.onLine)
+      ) {
+        loadAlerts();
+      }
+    }, pollMs);
     return () => clearInterval(interval);
   }, []);
 

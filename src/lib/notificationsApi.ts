@@ -4,6 +4,7 @@
  */
 
 import { getStoredSessionToken } from './authApi';
+import { resilientFetch } from './networkResilience';
 
 export interface UserNotification {
   id: string;
@@ -96,10 +97,12 @@ export const notificationsApi = {
     if (params?.category && params.category !== 'all') searchParams.set('category', params.category);
     if (params?.unread_only) searchParams.set('unread_only', 'true');
 
-    const res = await fetch(`/api/notifications?${searchParams.toString()}`, {
+    const res = await resilientFetch(`/api/notifications?${searchParams.toString()}`, {
       method: 'GET',
       credentials: 'include',
       headers: getNotificationHeaders(false),
+      baseTimeoutMs: 12000,
+      maxRetries: 2,
     });
 
     if (!res.ok) {
@@ -192,10 +195,12 @@ export const notificationsApi = {
    * Fetch user notification preferences
    */
   async getPreferences(): Promise<NotificationPreferences> {
-    const res = await fetch('/api/notifications/preferences', {
+    const res = await resilientFetch('/api/notifications/preferences', {
       method: 'GET',
       credentials: 'include',
       headers: getNotificationHeaders(false),
+      baseTimeoutMs: 12000,
+      maxRetries: 2,
     });
     if (!res.ok) throw new Error('Failed to fetch preferences');
     const data = await res.json();
@@ -223,10 +228,12 @@ export const notificationsApi = {
    * Get server VAPID public key
    */
   async getVapidPublicKey(): Promise<string> {
-    const res = await fetch('/api/notifications/push/vapid-public-key', {
+    const res = await resilientFetch('/api/notifications/push/vapid-public-key', {
       method: 'GET',
       credentials: 'include',
       headers: getNotificationHeaders(false),
+      baseTimeoutMs: 12000,
+      maxRetries: 2,
     });
     if (!res.ok) throw new Error('Failed to fetch VAPID key');
     const data = await res.json();

@@ -4,6 +4,7 @@
  */
 import { authApi, getStoredSessionToken } from './authApi';
 import { reportApiHttpError } from './errorReporter';
+import { resilientFetch, apiSwrCache, getNetworkStatus } from './networkResilience';
 
 function getHeaders(customHeaders: Record<string, string> = {}): Record<string, string> {
   const token = getStoredSessionToken() || localStorage.getItem('my_money_auth_token') || localStorage.getItem('my_money_session_token');
@@ -18,37 +19,72 @@ function getHeaders(customHeaders: Record<string, string> = {}): Record<string, 
 }
 
 async function adminRequest<T = any>(endpoint: string, options: RequestInit = {}): Promise<T> {
+  const method = (options.method || 'GET').toUpperCase();
   const headers = getHeaders((options.headers as Record<string, string>) || {});
-  const res = await fetch(endpoint, {
-    ...options,
-    headers,
-    credentials: 'include',
-  });
+  const cacheKey = `admin:${endpoint}`;
+  const isCacheableGet = method === 'GET' && !endpoint.includes('/export') && !endpoint.includes('/download');
 
-  const text = await res.text();
-  let data: any = null;
-  try {
-    data = JSON.parse(text);
-  } catch {
-    const isHtml = text.trim().startsWith('<');
-    data = {
-      success: false,
-      message: isHtml ? `Server offline (${res.status}). Using direct database fallback.` : (text || `HTTP error ${res.status}`),
-    };
-  }
+  const fetchFromNetwork = async (): Promise<T> => {
+    const res = await resilientFetch(endpoint, {
+      ...options,
+      method,
+      headers,
+      credentials: 'include',
+      baseTimeoutMs: 14000,
+      maxRetries: method === 'GET' ? 2 : 0,
+    });
 
-  if (!res.ok) {
-    if (res.status >= 500) {
-      reportApiHttpError({
-        endpoint,
-        method: options.method || 'GET',
-        status: res.status,
-        message: data?.message || `Admin request failed (${res.status})`,
-      });
+    const text = await res.text();
+    let data: any = null;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      const isHtml = text.trim().startsWith('<');
+      data = {
+        success: false,
+        message: isHtml ? `Server offline (${res.status}). Using direct database fallback.` : (text || `HTTP error ${res.status}`),
+      };
     }
-    throw new Error(data.message || `Request failed with status ${res.status}`);
+
+    if (!res.ok) {
+      if (res.status >= 500) {
+        reportApiHttpError({
+          endpoint,
+          method,
+          status: res.status,
+          message: data?.message || `Admin request failed (${res.status})`,
+        });
+      }
+      throw new Error(data.message || `Request failed with status ${res.status}`);
+    }
+
+    if (isCacheableGet) {
+      const quality = getNetworkStatus().quality;
+      const freshTtl = quality === 'very-slow' ? 40_000 : quality === 'slow' ? 25_000 : 12_000;
+      const staleTtl = quality === 'very-slow' ? 180_000 : 90_000;
+      apiSwrCache.set(cacheKey, data, freshTtl, staleTtl);
+    } else if (method !== 'GET') {
+      // Any mutation clears cached admin GET entries so subsequent reads reflect fresh state immediately
+      apiSwrCache.invalidatePrefix('admin:');
+    }
+
+    return data;
+  };
+
+  if (isCacheableGet) {
+    const cached = apiSwrCache.get<T>(cacheKey);
+    if (cached?.state === 'fresh') {
+      return cached.value;
+    }
+    if (cached?.state === 'stale') {
+      // Serve cached data immediately while refreshing silently in background
+      void apiSwrCache.dedupe(cacheKey, fetchFromNetwork).catch(() => {});
+      return cached.value;
+    }
+    return apiSwrCache.dedupe(cacheKey, fetchFromNetwork);
   }
-  return data;
+
+  return fetchFromNetwork();
 }
 
 export const adminClient = {

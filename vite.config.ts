@@ -207,25 +207,21 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (id.includes('node_modules')) {
-            if (id.includes('react') || id.includes('react-dom')) {
+            if (/[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) {
               return 'vendor-react';
             }
-            if (id.includes('recharts')) {
-              return 'vendor-charts';
-            }
-            if (id.includes('jsqr') || id.includes('qrcode')) {
-              return 'vendor-qr';
-            }
-            if (id.includes('lucide-react')) {
+            if (/[\\/]node_modules[\\/]lucide-react[\\/]/.test(id)) {
               return 'vendor-icons';
             }
-            if (id.includes('@supabase')) {
+            if (/[\\/]node_modules[\\/](jsqr|qrcode)[\\/]/.test(id)) {
+              return 'vendor-qr';
+            }
+            if (/[\\/]node_modules[\\/]@supabase[\\/]/.test(id)) {
               return 'vendor-supabase';
             }
-            if (id.includes('firebase')) {
+            if (/[\\/]node_modules[\\/](firebase|@firebase)[\\/]/.test(id)) {
               return 'vendor-firebase';
             }
-            return 'vendor-libs';
           }
         },
       },

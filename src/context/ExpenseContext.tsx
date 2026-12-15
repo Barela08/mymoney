@@ -49,6 +49,11 @@ import {
 import { udharDeletionApi, UdharContact } from '../lib/udharDeletionApi';
 import { adminClient } from '../lib/adminApi';
 import { getCurrentPortalScope } from '../lib/portalAuth';
+import {
+  resilientFetch,
+  getAdaptivePollingIntervalMs,
+  getNetworkStatus,
+} from '../lib/networkResilience';
 
 interface ExpenseContextType {
   transactions: Transaction[];
@@ -610,11 +615,20 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   // Primary database sync: SUPABASE with high-speed parallel fetching & Postgres Realtime
   const syncWithDatabase = useCallback(async (silent: boolean = false) => {
-    if (!silent) {
+    const hasLocalCache = Boolean(user && localStorage.getItem(getUserTxStorageKey(user.uid)));
+    if (!silent && !hasLocalCache) {
       setIsLoading(true);
+    } else if (hasLocalCache) {
+      setIsLoading(false);
     }
     setIsSyncing(true);
     setError(null);
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setIsLoading(false);
+      setIsSyncing(false);
+      return;
+    }
 
     const supabase = getSupabaseClient();
     if (supabase) {
@@ -624,7 +638,7 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
         // Fetch cached server site-config, sections, notifications, and user transactions in parallel.
         // Avoid redundant PostgREST app_settings queries whenever /api/public/site-config succeeds (cuts PostgREST Nano load by 50%).
         const [siteConfigRes, sectionsData, notifs, supaData] = await Promise.all([
-          fetch('/api/public/site-config', { cache: 'no-store' })
+          resilientFetch('/api/public/site-config', { baseTimeoutMs: 12000, maxRetries: 2 })
             .then((r) => (r.ok ? r.json() : null))
             .catch(() => null),
           fetchSectionsFromSupabase().catch(() => null),
@@ -791,8 +805,15 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   // Load public site config (all non-secret Control Center modules + maintenance + popup)
   const fetchPublicSiteConfig = useCallback(async () => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setConfigSyncStatus('offline');
+      return;
+    }
     try {
-      const siteRes = await fetch('/api/public/site-config', { cache: 'no-store' })
+      const siteRes = await resilientFetch('/api/public/site-config', {
+        baseTimeoutMs: 12000,
+        maxRetries: 2,
+      })
         .then((r) => (r.ok ? r.json() : null))
         .catch(() => null);
 
@@ -898,7 +919,9 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
           if (disposed) return;
           setConfigSyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'reconnecting');
           attempt += 1;
-          const delayMs = Math.min(30000, 1500 * Math.pow(2, Math.min(attempt, 4)));
+          const netQuality = getNetworkStatus().quality;
+          const baseDelay = netQuality === 'very-slow' ? 5000 : netQuality === 'slow' ? 3000 : 1500;
+          const delayMs = Math.min(60000, baseDelay * Math.pow(2, Math.min(attempt, 4)));
           if (reconnectTimer) window.clearTimeout(reconnectTimer);
           reconnectTimer = window.setTimeout(connectSse, delayMs);
         };
@@ -919,14 +942,20 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
       } catch {}
     }
 
+    let lastFocusSyncAt = Date.now();
     const handleFocus = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-        fetchPublicSiteConfig();
+        const minGap = getNetworkStatus().isLowBandwidth ? 90_000 : 25_000;
+        if (Date.now() - lastFocusSyncAt >= minGap) {
+          lastFocusSyncAt = Date.now();
+          fetchPublicSiteConfig();
+        }
         if (!es) connectSse();
       }
     };
     const handleOnlineSync = () => {
       setConfigSyncStatus('reconnecting');
+      lastFocusSyncAt = Date.now();
       fetchPublicSiteConfig();
       connectSse();
     };
@@ -956,11 +985,16 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
     window.addEventListener('offline', handleOfflineSync);
     document.addEventListener('visibilitychange', handleFocus);
     window.addEventListener('mymoney:maintenance-detected', handleMaintenanceDetected);
+    const pollMs = getAdaptivePollingIntervalMs(60_000);
     const interval = window.setInterval(() => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+      if (
+        typeof document !== 'undefined' &&
+        document.visibilityState === 'visible' &&
+        (typeof navigator === 'undefined' || navigator.onLine)
+      ) {
         fetchPublicSiteConfig();
       }
-    }, 45000);
+    }, pollMs);
 
     return () => {
       disposed = true;

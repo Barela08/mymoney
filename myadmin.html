@@ -22,9 +22,22 @@
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <link rel="manifest" href="/myadmin-manifest.json" />
     <title>My Money Manager Admin — HackifyPro</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <script>
+      (function() {
+        try {
+          var c = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+          var low = Boolean(c && (c.saveData || c.effectiveType === '2g' || c.effectiveType === 'slow-2g'));
+          if (low) {
+            document.documentElement.classList.add('low-bandwidth');
+            return;
+          }
+          var l = document.createElement('link');
+          l.rel = 'stylesheet';
+          l.href = 'https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap';
+          document.head.appendChild(l);
+        } catch (e) {}
+      })();
+    </script>
     <script>
       (function() {
         try {

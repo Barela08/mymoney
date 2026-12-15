@@ -119,6 +119,11 @@ import {
   updateStaffTask,
 } from './siteControlCenter.js';
 import { recordHttpRequestMetric, recordRateLimitEvent } from './telemetry.js';
+import {
+  attachGzipResponseCompression,
+  computeWeakEtag,
+  matchesIfNoneMatch,
+} from './httpCompression.js';
 import { processSecureUpload } from './uploadSecurity.js';
 import {
   verifySignedPrivateParams,
@@ -580,6 +585,11 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
     return false;
   }
 
+  // Enable transparent gzip compression for API responses >= 1KB (saves 70-85% bandwidth on 2G/3G)
+  if (pathname !== '/api/public/site-config/stream') {
+    attachGzipResponseCompression(req, res);
+  }
+
   // Real-time HTTP latency & status telemetry (skip long-lived SSE stream)
   if (
     pathname !== '/api/public/site-config/stream' &&
@@ -814,10 +824,19 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         () => getPublicSiteConfigPayload(),
         120_000
       );
-      sendJson(res, 200, payload, {
+      const serialized = JSON.stringify(payload);
+      const etag = computeWeakEtag(serialized);
+      const cacheHeaders = {
         'Cache-Control': 'public, max-age=60, stale-while-revalidate=120',
+        ETag: etag,
         'X-Cache': cacheStatus,
-      });
+      };
+      if (matchesIfNoneMatch(req, etag)) {
+        res.writeHead(304, cacheHeaders);
+        res.end();
+        return true;
+      }
+      sendJson(res, 200, payload, cacheHeaders);
     } catch {
       const [maintenance, appPopup] = await Promise.all([
         getMaintenanceSettings().catch(() => ({ isEnabled: false })),
