@@ -106,6 +106,7 @@ import {
   createNotification,
   recordStaffNotification,
 } from './notificationService.js';
+import { enrichActiveAdminSessions, filterAdminDevices } from './deviceDirectory.js';
 import {
   sbRestRequest,
   loadIntegrationsConfigFallback,
@@ -687,8 +688,17 @@ export async function handleAdminApiRequest(
       }
 
       if (sessions.length === 0) {
-        const sbRes = await sbRestRequest<any[]>('user_sessions?is_revoked=eq.false&select=*&order=last_active_at.desc&limit=50');
-        sessions = sbRes.ok && Array.isArray(sbRes.data) ? sbRes.data : [];
+        const [sbRes, fbUsers] = await Promise.all([
+          sbRestRequest<any[]>(
+            'user_sessions?is_revoked=eq.false&select=id,user_id,user_agent,ip_address,created_at,expires_at,is_revoked,last_active_at&order=created_at.desc&limit=100'
+          ),
+          listAllAppUsersFallback().catch(() => []),
+        ]);
+        const rawSessions = sbRes.ok && Array.isArray(sbRes.data) ? sbRes.data : [];
+        sessions = enrichActiveAdminSessions({
+          sessionRows: rawSessions,
+          users: fbUsers,
+        });
       }
 
       sendJson(res, 200, { success: true, sessions });
@@ -3385,7 +3395,7 @@ export async function handleAdminApiRequest(
       const [fbUsers, fbCampaigns, sbSubsRes, sbNotifsRes] = await Promise.all([
         listAllAppUsersFallback(),
         listCampaignsFallback(),
-        sbRestRequest<any[]>('push_subscriptions?select=id&is_active=eq.true'),
+        sbRestRequest<any[]>('push_subscriptions?select=id,user_id'),
         sbRestRequest<any[]>('user_notifications?select=id,is_read&is_deleted=eq.false'),
       ]);
       const activePushSubscribers =
@@ -3419,12 +3429,21 @@ export async function handleAdminApiRequest(
       const urlObj = new URL(req.url || '', `http://${req.headers.host || 'localhost'}`);
       const search = (urlObj.searchParams.get('q') || '').trim();
       const installedOnly = urlObj.searchParams.get('installed_only') === 'true';
+      const installedStatusParam = (urlObj.searchParams.get('installed_status') || '').trim().toLowerCase();
+      const installedStatus: 'all' | 'installed' | 'browser' =
+        installedStatusParam === 'installed' || installedOnly
+          ? 'installed'
+          : installedStatusParam === 'browser'
+          ? 'browser'
+          : 'all';
       const deviceType = (urlObj.searchParams.get('device_type') || '').trim();
       const pushPermission = (urlObj.searchParams.get('push_permission') || '').trim();
 
-      const devices = await getAdminInstalledDevices({
+      const allDevices = await getAdminInstalledDevices();
+      const devices = filterAdminDevices(allDevices, {
         search,
         installedOnly,
+        installedStatus,
         deviceType: deviceType || undefined,
         pushPermission: pushPermission || undefined,
       });
@@ -3435,6 +3454,13 @@ export async function handleAdminApiRequest(
         total: devices.length,
         installedCount: devices.filter((d) => d.is_installed).length,
         pushSubscribedCount: devices.filter((d) => d.push_subscription_status === 'active').length,
+        summary: {
+          totalDevices: allDevices.length,
+          installedCount: allDevices.filter((d) => d.is_installed).length,
+          pushSubscribedCount: allDevices.filter((d) => d.push_subscription_status === 'active').length,
+          mobileCount: allDevices.filter((d) => d.device_type?.toLowerCase() === 'mobile').length,
+          activeSessionsCount: allDevices.filter((d) => d.session_active).length,
+        },
       });
       return true;
     }
@@ -4269,12 +4295,32 @@ export async function handleAdminApiRequest(
       }
 
       if (admins.length === 0) {
-        const fbUsers = await listAllAppUsersFallback();
-        admins = fbUsers.filter((u) => {
-          const r = String(u.role || '').toLowerCase();
-          const rs = String(u.role_slug || '').toLowerCase();
-          return ['admin', 'superadmin', 'support', 'analyst'].includes(r) || (rs && rs !== 'user');
-        });
+        const [fbUsers, sbSessionsRes] = await Promise.all([
+          listAllAppUsersFallback(),
+          sbRestRequest<any[]>(
+            'user_sessions?is_revoked=eq.false&select=id,user_id,expires_at&limit=200'
+          ).catch(() => ({ ok: false, data: null as any })),
+        ]);
+        const nowMs = Date.now();
+        const activeCounts = new Map<string, number>();
+        if (sbSessionsRes.ok && Array.isArray(sbSessionsRes.data)) {
+          for (const s of sbSessionsRes.data) {
+            if (s?.user_id && s?.expires_at && new Date(s.expires_at).getTime() > nowMs) {
+              const uid = String(s.user_id);
+              activeCounts.set(uid, (activeCounts.get(uid) || 0) + 1);
+            }
+          }
+        }
+        admins = fbUsers
+          .filter((u) => {
+            const r = String(u.role || '').toLowerCase();
+            const rs = String(u.role_slug || '').toLowerCase();
+            return ['admin', 'superadmin', 'support', 'analyst'].includes(r) || (rs && rs !== 'user');
+          })
+          .map((u) => ({
+            ...u,
+            active_sessions_count: activeCounts.get(String(u.id)) || 0,
+          }));
       }
 
       sendJson(res, 200, { success: true, admins });

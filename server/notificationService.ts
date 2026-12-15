@@ -19,6 +19,15 @@ import {
   updateConnectionRequestNotificationsFallback,
   sbRestRequest,
 } from './supabaseRestFallback.js';
+import {
+  buildUnifiedAdminDevices,
+  filterAdminDevices,
+  type AdminDeviceFilters,
+  type DeviceDirectoryInstalledRow,
+  type DeviceDirectoryPushSubRow,
+  type DeviceDirectorySessionRow,
+  type DeviceDirectoryUser,
+} from './deviceDirectory.js';
 
 // Initialize web-push VAPID details (private key stays strictly server-side)
 try {
@@ -2331,12 +2340,59 @@ export interface RecordDeviceInstallationParams {
   portalScope?: 'user' | 'myadmin' | 'mystaff';
 }
 
-// In-memory fallback cache for resilience when PostgreSQL is offline or mocking
+// Persistent fallback cache for resilience when PostgreSQL or installed_devices table is unavailable
+const INSTALLED_DEVICES_STORE_DIRS = [
+  path.resolve(process.cwd(), '.data', 'runtime-store'),
+  path.resolve(os.tmpdir(), 'mymoney-runtime-store'),
+];
+const INSTALLED_DEVICES_STORE_FILE = 'installed-devices.json';
 const localInstalledDevices = new Map<string, any>();
+let localInstalledDevicesHydrated = false;
+let sbInstalledDevicesMissingUntil = 0;
+
+function hydrateLocalInstalledDevices(): void {
+  if (localInstalledDevicesHydrated) return;
+  localInstalledDevicesHydrated = true;
+  for (const dir of INSTALLED_DEVICES_STORE_DIRS) {
+    try {
+      const target = path.join(dir, INSTALLED_DEVICES_STORE_FILE);
+      if (!fs.existsSync(target)) continue;
+      const raw = fs.readFileSync(target, 'utf8');
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          if (item?.user_id) {
+            const key = `${item.user_id}:${item.portal_scope || 'user'}:${item.browser || 'Browser'}:${item.os || 'Unknown OS'}:${item.device_type || 'desktop'}`;
+            localInstalledDevices.set(key, item);
+          }
+        }
+        return;
+      }
+    } catch {
+      // try next store directory
+    }
+  }
+}
+
+function persistLocalInstalledDevices(): void {
+  const payload = JSON.stringify(Array.from(localInstalledDevices.values()), null, 2);
+  for (const dir of INSTALLED_DEVICES_STORE_DIRS) {
+    try {
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
+      fs.writeFileSync(path.join(dir, INSTALLED_DEVICES_STORE_FILE), payload, 'utf8');
+      return;
+    } catch {
+      // try fallback tmp dir
+    }
+  }
+}
 
 export async function recordDeviceInstallation(
   params: RecordDeviceInstallationParams
 ): Promise<{ success: boolean; isNewInstall: boolean; record: any }> {
+  hydrateLocalInstalledDevices();
   const {
     userId,
     deviceType = 'desktop',
@@ -2362,11 +2418,19 @@ export async function recordDeviceInstallation(
 
   let isNewInstall = false;
   const now = new Date();
-  const installedAt = isInstalled ? now.toISOString() : null;
+  const nowIso = now.toISOString();
+  const installedAt = isInstalled ? nowIso : null;
 
-  if (isDatabaseConfigured) {
+  const key = `${userId}:${normalizedScope}:${browser}:${os}:${deviceType}`;
+  const prevLocal = localInstalledDevices.get(key);
+  if (!prevLocal?.is_installed && isInstalled) {
+    isNewInstall = true;
+  }
+
+  let persistedRecord: any = null;
+
+  if (isDatabaseAvailable()) {
     try {
-      // Check if device already exists to detect first-time PWA install
       const existing = await query(
         `SELECT id, is_installed, installed_at FROM public.installed_devices
          WHERE user_id = $1 AND browser = $2 AND os = $3 AND device_type = $4`,
@@ -2404,21 +2468,7 @@ export async function recordDeviceInstallation(
             prev.id,
           ]
         );
-
-        const record = updateRes.rows && updateRes.rows[0];
-        if (record) {
-          if (isNewInstall) {
-            recordAdminNotification({
-              eventType: 'pwa_install',
-              title: `${scopeLabel} Installed`,
-              message: `User installed ${scopeLabel} on ${browser} (${os}, ${deviceType}).`,
-              userId,
-              metadata: { deviceType, browser, os, portalScope: normalizedScope, installedAt },
-            }).catch(() => {});
-          }
-
-          return { success: true, isNewInstall, record: { ...record, portal_scope: normalizedScope } };
-        }
+        persistedRecord = updateRes.rows?.[0] || null;
       } else {
         if (isInstalled) {
           isNewInstall = true;
@@ -2443,50 +2493,96 @@ export async function recordDeviceInstallation(
             ipAddress,
           ]
         );
-
-        const record = insertRes.rows && insertRes.rows[0];
-        if (record) {
-          if (isNewInstall) {
-            recordAdminNotification({
-              eventType: 'pwa_install',
-              title: `${scopeLabel} Installed`,
-              message: `User installed ${scopeLabel} on ${browser} (${os}, ${deviceType}).`,
-              userId,
-              metadata: { deviceType, browser, os, portalScope: normalizedScope, installedAt },
-            }).catch(() => {});
+        persistedRecord = insertRes.rows?.[0] || null;
+      }
+    } catch {
+      // Fallback to Supabase REST + persistent local store below
+    }
+  } else {
+    // Attempt Supabase REST installed_devices upsert if the table is provisioned
+    try {
+      const existingSb = await sbRestRequest<any[]>(
+        `installed_devices?user_id=eq.${encodeURIComponent(userId)}&browser=eq.${encodeURIComponent(browser)}&os=eq.${encodeURIComponent(os)}&device_type=eq.${encodeURIComponent(deviceType)}&select=id,is_installed,installed_at&limit=1`
+      );
+      if (existingSb.ok && Array.isArray(existingSb.data)) {
+        const prev = existingSb.data[0];
+        if (prev?.id) {
+          if (!prev.is_installed && isInstalled) isNewInstall = true;
+          const upd = await sbRestRequest<any[]>(
+            `installed_devices?id=eq.${encodeURIComponent(prev.id)}`,
+            {
+              method: 'PATCH',
+              prefer: 'return=representation',
+              body: {
+                installation_status: installationStatus,
+                is_installed: isInstalled || Boolean(prev.is_installed),
+                installed_at: prev.installed_at || installedAt,
+                last_active_at: nowIso,
+                push_permission: pushPermission,
+                push_subscription_status: pushSubscriptionStatus,
+                user_agent: userAgent,
+                ip_address: ipAddress,
+                updated_at: nowIso,
+              },
+            }
+          );
+          if (upd.ok && Array.isArray(upd.data) && upd.data[0]) {
+            persistedRecord = upd.data[0];
           }
-
-          return { success: true, isNewInstall, record: { ...record, portal_scope: normalizedScope } };
+        } else {
+          if (isInstalled) isNewInstall = true;
+          const ins = await sbRestRequest<any[]>('installed_devices', {
+            method: 'POST',
+            prefer: 'return=representation',
+            body: {
+              user_id: userId,
+              device_type: deviceType,
+              browser,
+              os,
+              user_agent: userAgent,
+              installation_status: installationStatus,
+              is_installed: isInstalled,
+              installed_at: installedAt,
+              last_active_at: nowIso,
+              push_permission: pushPermission,
+              push_subscription_status: pushSubscriptionStatus,
+              ip_address: ipAddress,
+            },
+          });
+          if (ins.ok && Array.isArray(ins.data) && ins.data[0]) {
+            persistedRecord = ins.data[0];
+          }
         }
       }
     } catch {
-      // Fallback to in-memory below
+      // Table may not exist yet in Supabase; persistent local store handles it seamlessly
     }
   }
 
-  // In-memory fallback
-  const key = `${userId}:${normalizedScope}:${browser}:${os}:${deviceType}`;
-  const prev = localInstalledDevices.get(key);
-  if (!prev?.is_installed && isInstalled) {
-    isNewInstall = true;
-  }
-  const record = {
-    id: prev?.id || `dev_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-    user_id: userId,
-    portal_scope: normalizedScope,
-    device_type: deviceType,
-    browser,
-    os,
-    user_agent: userAgent,
-    installation_status: installationStatus,
-    is_installed: isInstalled,
-    installed_at: prev?.installed_at || (isInstalled ? now.toISOString() : null),
-    last_active_at: now.toISOString(),
-    push_permission: pushPermission,
-    push_subscription_status: pushSubscriptionStatus,
-    last_delivery_result: prev?.last_delivery_result || 'none',
-  };
+  const record = persistedRecord
+    ? { ...persistedRecord, portal_scope: normalizedScope }
+    : {
+        id: prevLocal?.id || `dev_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        user_id: userId,
+        portal_scope: normalizedScope,
+        device_type: deviceType,
+        browser,
+        os,
+        user_agent: userAgent,
+        installation_status: isInstalled || prevLocal?.is_installed ? 'installed_pwa' : installationStatus,
+        is_installed: Boolean(isInstalled || prevLocal?.is_installed),
+        installed_at: prevLocal?.installed_at || installedAt,
+        last_active_at: nowIso,
+        push_permission: pushPermission,
+        push_subscription_status: pushSubscriptionStatus,
+        last_delivery_result: prevLocal?.last_delivery_result || 'none',
+        ip_address: ipAddress || prevLocal?.ip_address || null,
+        created_at: prevLocal?.created_at || nowIso,
+      };
+
   localInstalledDevices.set(key, record);
+  persistLocalInstalledDevices();
+
   if (isNewInstall) {
     recordAdminNotification({
       eventType: 'pwa_install',
@@ -2496,85 +2592,132 @@ export async function recordDeviceInstallation(
       metadata: { deviceType, browser, os, portalScope: normalizedScope, installedAt },
     }).catch(() => {});
   }
+
   return { success: true, isNewInstall, record };
 }
 
-export async function getAdminInstalledDevices(filters?: {
-  search?: string;
-  deviceType?: string;
-  installedOnly?: boolean;
-  pushPermission?: string;
-}): Promise<any[]> {
-  try {
-    const res = await query(`
-      SELECT 
-        d.id,
-        d.user_id,
-        COALESCE(u.full_name, u.email, 'Anonymous User') as user_name,
-        u.email as user_email,
-        d.device_type,
-        d.browser,
-        d.os,
-        d.installation_status,
-        d.is_installed,
-        d.installed_at,
-        d.last_active_at,
-        d.push_permission,
-        d.push_subscription_status,
-        d.last_delivery_result,
-        d.created_at,
-        d.updated_at
-      FROM public.installed_devices d
-      LEFT JOIN public.app_users u ON d.user_id = u.id
-      ORDER BY d.last_active_at DESC
-      LIMIT 200
-    `);
+export async function getAdminInstalledDevices(filters?: AdminDeviceFilters): Promise<any[]> {
+  hydrateLocalInstalledDevices();
 
-    if (res.rows && res.rows.length > 0) {
-      let rows = res.rows;
-      if (filters?.installedOnly) {
-        rows = rows.filter((r) => r.is_installed);
-      }
-      if (filters?.search) {
-        const q = filters.search.toLowerCase();
-        rows = rows.filter(
-          (r) =>
-            r.user_name?.toLowerCase().includes(q) ||
-            r.user_email?.toLowerCase().includes(q) ||
-            r.user_id?.toLowerCase().includes(q) ||
-            r.browser?.toLowerCase().includes(q) ||
-            r.os?.toLowerCase().includes(q)
-        );
-      }
-      return rows;
+  let installedRows: DeviceDirectoryInstalledRow[] = Array.from(localInstalledDevices.values());
+  let sessionRows: DeviceDirectorySessionRow[] = [];
+  let pushRows: DeviceDirectoryPushSubRow[] = [];
+  let users: DeviceDirectoryUser[] = [];
+
+  if (isDatabaseAvailable()) {
+    const [pgInstalled, pgSessions, pgPush, pgUsers] = await Promise.all([
+      query(
+        `SELECT 
+          d.id, d.user_id, COALESCE(u.full_name, u.email, 'Registered User') as user_name,
+          u.email as user_email, d.device_type, d.browser, d.os, d.user_agent,
+          d.installation_status, d.is_installed, d.installed_at, d.last_active_at,
+          d.push_permission, d.push_subscription_status, d.last_delivery_result,
+          d.ip_address, d.created_at, d.updated_at
+         FROM public.installed_devices d
+         LEFT JOIN public.app_users u ON d.user_id = u.id
+         ORDER BY d.last_active_at DESC
+         LIMIT 300`
+      ).catch(() => ({ rows: [] as any[] })),
+      query(
+        `SELECT id, user_id, user_agent, ip_address, expires_at, is_revoked, created_at, last_active_at
+         FROM public.user_sessions
+         ORDER BY COALESCE(last_active_at, created_at) DESC
+         LIMIT 300`
+      ).catch(() => ({ rows: [] as any[] })),
+      query(
+        `SELECT id, user_id, endpoint, user_agent, created_at, updated_at
+         FROM public.push_subscriptions
+         ORDER BY updated_at DESC
+         LIMIT 300`
+      ).catch(() => ({ rows: [] as any[] })),
+      query(
+        `SELECT id, full_name, email, role, status, last_login_at
+         FROM public.app_users
+         LIMIT 500`
+      ).catch(() => ({ rows: [] as any[] })),
+    ]);
+
+    if (pgInstalled.rows?.length) {
+      installedRows = [...pgInstalled.rows, ...installedRows];
     }
-  } catch (err) {
-    // If DB table not queried or empty, check in-memory devices
+    if (pgSessions.rows?.length) {
+      sessionRows = pgSessions.rows;
+    }
+    if (pgPush.rows?.length) {
+      pushRows = pgPush.rows;
+    }
+    if (pgUsers.rows?.length) {
+      users = pgUsers.rows;
+    }
   }
 
-  // Fallback to in-memory devices
-  let list = Array.from(localInstalledDevices.values());
-  if (filters?.installedOnly) {
-    list = list.filter((r) => r.is_installed);
+  // Hydrate from Supabase HTTPS REST whenever direct PG did not return records
+  if (sessionRows.length === 0 || pushRows.length === 0 || users.length === 0) {
+    const shouldQuerySbInstalled = Date.now() >= sbInstalledDevicesMissingUntil;
+    const [sbInstalled, sbSessions, sbPush, sbUsers] = await Promise.all([
+      shouldQuerySbInstalled
+        ? sbRestRequest<any[]>(
+            'installed_devices?select=*&order=last_active_at.desc&limit=300'
+          ).catch(() => ({ ok: false, status: 0, data: null as any }))
+        : Promise.resolve({ ok: false, status: 404, data: null as any }),
+      sessionRows.length === 0
+        ? sbRestRequest<any[]>(
+            'user_sessions?select=id,user_id,user_agent,ip_address,expires_at,is_revoked,created_at,last_active_at&order=created_at.desc&limit=300'
+          ).catch(() => ({ ok: false, data: null as any }))
+        : Promise.resolve({ ok: false, data: null as any }),
+      pushRows.length === 0
+        ? sbRestRequest<any[]>(
+            'push_subscriptions?select=id,user_id,endpoint,user_agent,created_at,updated_at&order=updated_at.desc&limit=300'
+          ).catch(() => ({ ok: false, data: null as any }))
+        : Promise.resolve({ ok: false, data: null as any }),
+      users.length === 0 ? listAllAppUsersFallback().catch(() => []) : Promise.resolve([]),
+    ]);
+
+    if (shouldQuerySbInstalled && !sbInstalled.ok && (sbInstalled as any).status === 404) {
+      sbInstalledDevicesMissingUntil = Date.now() + 5 * 60 * 1000;
+    }
+    if (sbInstalled.ok && Array.isArray(sbInstalled.data) && sbInstalled.data.length > 0) {
+      installedRows = [...sbInstalled.data, ...installedRows];
+    }
+    if (sbSessions.ok && Array.isArray(sbSessions.data)) {
+      sessionRows = sbSessions.data;
+    }
+    if (sbPush.ok && Array.isArray(sbPush.data)) {
+      pushRows = sbPush.data;
+    }
+    if (Array.isArray(sbUsers) && sbUsers.length > 0) {
+      users = sbUsers;
+    }
   }
-  if (filters?.deviceType) {
-    list = list.filter((r) => r.device_type === filters.deviceType);
+
+  // Include in-memory push subscriptions if any exist for active runtime users
+  for (const [uid, store] of memoryPushStore.entries()) {
+    for (const sub of store.subscriptions || []) {
+      if (sub.is_active !== false) {
+        pushRows.push({
+          id: sub.id,
+          user_id: uid,
+          endpoint: sub.endpoint,
+          user_agent: sub.user_agent,
+          browser: sub.browser,
+          os: sub.os,
+          is_active: true,
+          created_at: sub.created_at,
+          updated_at: sub.updated_at,
+          last_used_at: sub.last_used_at,
+        });
+      }
+    }
   }
-  if (filters?.pushPermission) {
-    list = list.filter((r) => r.push_permission === filters.pushPermission);
-  }
-  if (filters?.search) {
-    const q = filters.search.toLowerCase();
-    list = list.filter(
-      (r) =>
-        r.user_name?.toLowerCase().includes(q) ||
-        r.user_email?.toLowerCase().includes(q) ||
-        r.user_id?.toLowerCase().includes(q) ||
-        r.browser?.toLowerCase().includes(q) ||
-        r.os?.toLowerCase().includes(q)
-    );
-  }
-  return list;
+
+  const unified = buildUnifiedAdminDevices({
+    installedRows,
+    sessionRows,
+    pushRows,
+    users,
+  });
+
+  return filterAdminDevices(unified, filters);
 }
 
 // ==============================================================================

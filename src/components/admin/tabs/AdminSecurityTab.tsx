@@ -370,18 +370,27 @@ export const AdminSecurityTab: React.FC<AdminSecurityTabProps> = ({ initialSubVi
                   sessions.map((s) => (
                     <tr key={s.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40">
                       <td className="p-3.5">
-                        <p className="font-bold text-slate-800 dark:text-slate-200">{s.user_name || 'User'}</p>
-                        <p className="text-[11px] font-mono text-slate-400">{s.user_email}</p>
+                        <p className="font-bold text-slate-800 dark:text-slate-200">{s.user_name || 'Registered User'}</p>
+                        <p className="text-[11px] font-mono text-slate-400">{s.user_email || s.user_id}</p>
                       </td>
-                      <td className="p-3.5 text-slate-500 max-w-xs truncate text-[11px]">
-                        {s.user_agent || 'Standard Web Session'}
+                      <td className="p-3.5 text-slate-500 max-w-xs text-[11px]">
+                        {s.browser || s.os ? (
+                          <p className="font-semibold text-slate-700 dark:text-slate-300 capitalize">
+                            {s.device_type ? `${s.device_type} · ` : ''}{s.browser || 'Browser'} · {s.os || 'OS'}
+                          </p>
+                        ) : null}
+                        <p className="truncate text-[10px] text-slate-400">
+                          {s.user_agent || 'Standard Web Session'}
+                        </p>
                       </td>
                       <td className="p-3.5 font-mono text-slate-400">{s.ip_address || '127.0.0.1'}</td>
                       <td className="p-3.5 text-slate-500 text-[11px] whitespace-nowrap">
-                        {new Date(s.last_active_at).toLocaleString()}
+                        {s.last_active_at || s.created_at
+                          ? new Date(s.last_active_at || s.created_at).toLocaleString()
+                          : '—'}
                       </td>
                       <td className="p-3.5 text-slate-500 text-[11px] whitespace-nowrap">
-                        {new Date(s.expires_at).toLocaleDateString()}
+                        {s.expires_at ? new Date(s.expires_at).toLocaleDateString() : '—'}
                       </td>
                       <td className="p-3.5 text-right">
                         <button

@@ -440,12 +440,16 @@ export const adminClient = {
   async getInstalledDevices(params?: {
     q?: string;
     installed_only?: boolean;
+    installed_status?: 'all' | 'installed' | 'browser';
     device_type?: string;
     push_permission?: string;
   }) {
     const qs = new URLSearchParams();
     if (params?.q) qs.append('q', params.q);
     if (params?.installed_only) qs.append('installed_only', 'true');
+    if (params?.installed_status && params.installed_status !== 'all') {
+      qs.append('installed_status', params.installed_status);
+    }
     if (params?.device_type) qs.append('device_type', params.device_type);
     if (params?.push_permission) qs.append('push_permission', params.push_permission);
     return adminRequest(`/api/admin/installed-devices?${qs.toString()}`, { method: 'GET' });

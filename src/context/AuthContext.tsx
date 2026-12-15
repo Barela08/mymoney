@@ -189,6 +189,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (res.success && res.user) {
           setUser(res.user);
           setIsLoading(false);
+          syncDeviceRegistration();
           return;
         }
       } catch (err: any) {

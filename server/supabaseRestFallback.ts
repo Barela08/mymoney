@@ -2113,12 +2113,20 @@ export async function getAdminDashboardStatsFallback(): Promise<{
   charts: { registrations: any[]; logins: any[] };
   recentActivity: any[];
 }> {
-  const users = await listAllAppUsersFallback();
+  const [users, logsRes, sessionsRes] = await Promise.all([
+    listAllAppUsersFallback(),
+    sbRestRequest<any[]>('security_audit_logs?select=id,event_type,user_email,actor_role,created_at,details&order=created_at.desc&limit=10'),
+    sbRestRequest<any[]>('user_sessions?is_revoked=eq.false&select=id,expires_at&limit=300'),
+  ]);
   const activeUsers = users.filter((u: any) => !u.status || u.status === 'active').length;
   const suspendedUsers = users.filter((u: any) => u.status === 'suspended').length;
   const inactiveUsers = users.filter((u: any) => u.status === 'deactivated').length;
-  const logsRes = await sbRestRequest<any[]>('security_audit_logs?select=id,event_type,user_email,actor_role,created_at,details&order=created_at.desc&limit=10');
   const recentActivity = logsRes.ok && Array.isArray(logsRes.data) ? logsRes.data : [];
+  const nowMs = Date.now();
+  const activeSessions =
+    sessionsRes.ok && Array.isArray(sessionsRes.data)
+      ? sessionsRes.data.filter((s: any) => s?.expires_at && new Date(s.expires_at).getTime() > nowMs).length
+      : 0;
 
   return {
     stats: {
@@ -2132,9 +2140,9 @@ export async function getAdminDashboardStatsFallback(): Promise<{
       pendingDeletions: 0,
       failedLogins24h: 0,
       lockedAccounts: 0,
-      activeSessions: activeUsers,
+      activeSessions,
       openIncidents: 0,
-      dbHealth: 'Operational (Supabase REST Fallback)',
+      dbHealth: 'Operational (Supabase REST)',
       emailServiceStatus: process.env.SMTP_PASS ? 'Operational (SMTP Configured)' : 'SMTP_PASS Required',
     },
     charts: { registrations: [], logins: [] },

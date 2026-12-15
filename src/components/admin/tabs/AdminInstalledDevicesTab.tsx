@@ -37,12 +37,24 @@ export interface DeviceRecord {
   push_permission: 'granted' | 'denied' | 'default' | string;
   push_subscription_status: 'active' | 'inactive' | 'none' | string;
   last_delivery_result?: 'delivered' | 'failed' | 'pending' | 'none' | string;
+  session_active?: boolean;
+  source?: 'registered' | 'session' | 'push' | 'merged' | string;
+  ip_address?: string | null;
   created_at?: string;
+}
+
+interface DevicesSummary {
+  totalDevices: number;
+  installedCount: number;
+  pushSubscribedCount: number;
+  mobileCount: number;
+  activeSessionsCount: number;
 }
 
 export const AdminInstalledDevicesTab: React.FC = () => {
   const toast = useToast();
   const [devices, setDevices] = useState<DeviceRecord[]>([]);
+  const [summary, setSummary] = useState<DevicesSummary | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [installedFilter, setInstalledFilter] = useState<'all' | 'installed' | 'browser'>('all');
@@ -56,12 +68,16 @@ export const AdminInstalledDevicesTab: React.FC = () => {
       const res = await adminClient.getInstalledDevices({
         q: searchQuery,
         installed_only: installedFilter === 'installed',
+        installed_status: installedFilter,
         device_type: deviceTypeFilter !== 'all' ? deviceTypeFilter : undefined,
         push_permission: permissionFilter !== 'all' ? permissionFilter : undefined,
       });
 
       if (res.success) {
         setDevices(res.devices || []);
+        if (res.summary) {
+          setSummary(res.summary);
+        }
       }
     } catch (err: any) {
       toast.error('Failed to load devices', err.message);
@@ -110,9 +126,14 @@ export const AdminInstalledDevicesTab: React.FC = () => {
     );
   });
 
-  const totalInstalled = devices.filter((d) => d.is_installed).length;
-  const activePushCount = devices.filter((d) => d.push_subscription_status === 'active').length;
-  const mobileCount = devices.filter((d) => d.device_type?.toLowerCase() === 'mobile').length;
+  const totalDevices = summary ? summary.totalDevices : devices.length;
+  const totalInstalled = summary ? summary.installedCount : devices.filter((d) => d.is_installed).length;
+  const activePushCount = summary
+    ? summary.pushSubscribedCount
+    : devices.filter((d) => d.push_subscription_status === 'active').length;
+  const mobileCount = summary
+    ? summary.mobileCount
+    : devices.filter((d) => d.device_type?.toLowerCase() === 'mobile').length;
 
   return (
     <div className="space-y-6">
@@ -122,9 +143,11 @@ export const AdminInstalledDevicesTab: React.FC = () => {
           <div>
             <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">Total Devices</p>
             <p className="text-xl sm:text-2xl font-black text-slate-900 dark:text-slate-100 mt-1">
-              {devices.length}
+              {totalDevices}
             </p>
-            <p className="text-[10px] text-slate-500 mt-0.5 font-medium">Logged user sessions</p>
+            <p className="text-[10px] text-slate-500 mt-0.5 font-medium">
+              {summary?.activeSessionsCount ? `${summary.activeSessionsCount} live active sessions` : 'Logged user devices'}
+            </p>
           </div>
           <div className="w-10 h-10 rounded-2xl bg-blue-500/10 text-blue-600 flex items-center justify-center">
             <Laptop className="w-5 h-5" />
@@ -280,12 +303,19 @@ export const AdminInstalledDevicesTab: React.FC = () => {
                           <p className="font-bold text-slate-900 dark:text-slate-100 truncate">
                             {dev.user_name}
                           </p>
+                          {dev.user_email && (
+                            <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate max-w-[180px]">
+                              {dev.user_email}
+                            </p>
+                          )}
                           <div className="flex items-center gap-1 text-[10px] text-slate-400 font-mono">
                             <span className="truncate max-w-[100px]">{dev.user_id}</span>
                             <button
+                              type="button"
                               onClick={() => copyToClipboard(dev.user_id, dev.id)}
                               className="hover:text-slate-600 dark:hover:text-slate-300"
                               title="Copy User ID"
+                              aria-label={`Copy User ID for ${dev.user_name}`}
                             >
                               {copiedId === dev.id ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
                             </button>
@@ -296,16 +326,23 @@ export const AdminInstalledDevicesTab: React.FC = () => {
 
                     {/* Installation Status */}
                     <td className="p-4">
-                      {dev.is_installed ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                          <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                          <span>Installed PWA</span>
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
-                          <span>Web Browser</span>
-                        </span>
-                      )}
+                      <div className="flex flex-col items-start gap-1">
+                        {dev.is_installed ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                            <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                            <span>Installed PWA</span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+                            <span>Web Browser</span>
+                          </span>
+                        )}
+                        {dev.session_active && (
+                          <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                            ● Active Session
+                          </span>
+                        )}
+                      </div>
                     </td>
 
                     {/* Device & Platform */}
@@ -372,12 +409,18 @@ export const AdminInstalledDevicesTab: React.FC = () => {
 
                     {/* Last Active */}
                     <td className="p-4 text-slate-600 dark:text-slate-400 whitespace-nowrap">
-                      <p className="font-semibold text-slate-800 dark:text-slate-200">
-                        {formatDisplayDate(dev.last_active_at)}
-                      </p>
-                      <p className="text-[10px] text-slate-400">
-                        {formatDisplayTime(dev.last_active_at)}
-                      </p>
+                      {dev.last_active_at || dev.created_at ? (
+                        <>
+                          <p className="font-semibold text-slate-800 dark:text-slate-200">
+                            {formatDisplayDate(dev.last_active_at || dev.created_at || '')}
+                          </p>
+                          <p className="text-[10px] text-slate-400">
+                            {formatDisplayTime(dev.last_active_at || dev.created_at || '')}
+                          </p>
+                        </>
+                      ) : (
+                        <span className="text-slate-400 text-[11px]">—</span>
+                      )}
                     </td>
 
                     {/* Delivery Result */}
