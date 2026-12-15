@@ -256,6 +256,10 @@ export const UdharDetailModal: React.FC<UdharDetailModalProps> = ({
         notifyUdharChanged();
       }
     } catch (err: any) {
+      if (err?.status === 409 || err?.status === 404) {
+        await fetchDetails().catch(() => {});
+        notifyUdharChanged();
+      }
       toast.error('Confirmation Failed', err?.message || 'Could not accept this request.');
     } finally {
       setIsProcessingAction(false);
@@ -277,6 +281,11 @@ export const UdharDetailModal: React.FC<UdharDetailModalProps> = ({
         notifyUdharChanged();
       }
     } catch (err: any) {
+      if (err?.status === 409 || err?.status === 404) {
+        setIsRejectRequestOpen(false);
+        await fetchDetails().catch(() => {});
+        notifyUdharChanged();
+      }
       toast.error('Reject Failed', err?.message || 'Could not reject this request.');
     } finally {
       setIsProcessingAction(false);
@@ -294,6 +303,11 @@ export const UdharDetailModal: React.FC<UdharDetailModalProps> = ({
         notifyUdharChanged();
       }
     } catch (err: any) {
+      if (err?.status === 409 || err?.status === 404) {
+        setIsCancelRequestOpen(false);
+        await fetchDetails().catch(() => {});
+        notifyUdharChanged();
+      }
       toast.error('Cancel Failed', err?.message || 'Could not cancel this request.');
     } finally {
       setIsProcessingAction(false);

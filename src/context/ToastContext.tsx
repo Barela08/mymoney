@@ -232,8 +232,8 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   return (
     <ToastContext.Provider value={{ showToast, showToastOnce, success, error, info, warning, showUndoToast }}>
       {children}
-      {/* Toast container floating bottom-right with high z-index */}
-      <div className="fixed bottom-5 right-5 z-50 flex flex-col space-y-2.5 max-w-sm w-full pointer-events-none px-4 sm:px-0">
+      {/* Toast container floating cleanly above mobile bottom nav and bottom-right on desktop */}
+      <div className="fixed bottom-24 left-3 right-3 sm:left-auto sm:bottom-5 sm:right-5 sm:max-w-sm sm:w-full z-50 flex flex-col space-y-2.5 pointer-events-none">
         {toasts.map((t) => (
           <ToastItem key={t.id} toast={t} onDismiss={removeToast} />
         ))}

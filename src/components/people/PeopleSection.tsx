@@ -288,6 +288,10 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
       }
       setPendingConfirmAction(null);
     } catch (err: any) {
+      if (err?.status === 409 || err?.status === 404) {
+        setPendingConfirmAction(null);
+        void Promise.all([fetchUdharData(), refreshTransactions(), refreshNotifications()]);
+      }
       toast.error('Action Failed', err?.message || 'Unable to complete this action.');
     } finally {
       setConfirmBusy(false);
@@ -307,7 +311,10 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
         await refreshNotifications();
       }
     } catch (err: any) {
-      toast.error('Confirmation Failed', err.message || 'Failed to accept Udhar request.');
+      if (err?.status === 409 || err?.status === 404) {
+        void Promise.all([fetchUdharData(), refreshTransactions(), refreshNotifications()]);
+      }
+      toast.error('Confirmation Failed', err?.message || 'Failed to accept Udhar request.');
     } finally {
       setBusyTxId(null);
     }
@@ -982,9 +989,10 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
       <ConnectionRequestsPanel
         refreshKey={requestsRefreshKey}
         onChanged={() => {
-          fetchUdharData();
-          refreshContacts();
-          refreshTransactions();
+          void fetchUdharData();
+          void refreshContacts();
+          void refreshTransactions();
+          void refreshNotifications();
         }}
       />
 

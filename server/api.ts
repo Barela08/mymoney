@@ -1777,8 +1777,8 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         return true;
       }
       const isAdminUser = ['admin', 'superadmin'].includes(String(authUser.role || '').toLowerCase());
-      const includeDeleted = queryParams.includeDeleted === 'true';
-      const scopeAll = isAdminUser && queryParams.scope === 'all';
+      const includeDeleted = parsed.query.includeDeleted === 'true';
+      const scopeAll = isAdminUser && parsed.query.scope === 'all';
       const result = await listUserTransactionsViaProvider({
         userId: scopeAll ? undefined : authUser.id,
         includeDeleted,
@@ -1865,7 +1865,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       }
       const txId = txItemMatch[1];
       const isRestore = txItemMatch[2] === 'restore';
-      const isPermanent = queryParams.permanent === 'true';
+      const isPermanent = parsed.query.permanent === 'true';
       const isAdminUser = ['admin', 'superadmin'].includes(String(authUser.role || '').toLowerCase());
       const action = isRestore ? 'restore' : isPermanent ? 'permanent_delete' : 'soft_delete';
 
@@ -4463,6 +4463,58 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       );
 
       if (reqRes.rows.length === 0) {
+        // Idempotency check: if already connected, reconcile contacts and return 200
+        const alreadyRes = await query(
+          `SELECT uc.id, uc.user_a_id, uc.user_b_id,
+                  u.id AS peer_id, u.full_name, u.email, u.phone, u.avatar_url
+           FROM public.user_connections uc
+           JOIN public.app_users u ON u.id = (CASE WHEN uc.user_a_id = $1 THEN uc.user_b_id ELSE uc.user_a_id END)
+           WHERE (uc.user_a_id = $1 OR uc.user_b_id = $1)
+             AND uc.status = 'connected'
+             AND (uc.id::text = $2 OR uc.user_a_id::text = $2 OR uc.user_b_id::text = $2)
+           LIMIT 1`,
+          [authUser.id, lookupKey]
+        ).catch(() => ({ rows: [] as any[] }));
+
+        if (alreadyRes.rows.length > 0) {
+          const existing = alreadyRes.rows[0];
+          const peerName = (existing.full_name || existing.email?.split('@')[0] || 'Friend').trim();
+          await ensureReciprocalContact(
+            authUser.id,
+            {
+              id: existing.peer_id,
+              full_name: peerName,
+              email: existing.email,
+              phone: existing.phone,
+              avatar_url: existing.avatar_url,
+            },
+            'Friend'
+          ).catch(() => {});
+          await ensureReciprocalContact(existing.peer_id, authUser, 'Friend').catch(() => {});
+          await updateConnectionRequestNotificationsState({
+            requestId: String(existing.id),
+            requesterId: existing.peer_id,
+            receiverId: authUser.id,
+            status: 'accepted',
+          }).catch(() => {});
+          return {
+            status: 200,
+            body: {
+              success: true,
+              alreadyConnected: true,
+              status: 'connected',
+              message: `You are already connected with ${peerName}.`,
+              connectedUser: {
+                id: existing.peer_id,
+                name: peerName,
+                displayName: peerName,
+                fullName: peerName,
+                avatarUrl: existing.avatar_url || null,
+                isVerified: true,
+              },
+            },
+          };
+        }
         return { status: 404, body: { success: false, code: 'REQUEST_NOT_FOUND', message: 'Pending connection request not found.' } };
       }
 
@@ -7165,15 +7217,34 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         responded_at: nowIso,
       });
 
-      const updRes = await query(
-        `UPDATE public.udhar_transactions 
-         SET status = 'confirmed', confirmation_status = 'confirmed', notes = $2, updated_at = NOW() 
-         WHERE link_id = $1 AND status = 'pending_confirmation'
-         RETURNING id`,
-        [tx.link_id, updatedPackedNotes]
-      );
+      let updRows: any[] = [];
+      try {
+        const r = await query(
+          `UPDATE public.udhar_transactions 
+           SET status = 'confirmed', confirmation_status = 'confirmed', notes = $2, updated_at = NOW() 
+           WHERE link_id = $1 AND status = 'pending_confirmation'
+           RETURNING id`,
+          [tx.link_id, updatedPackedNotes]
+        );
+        updRows = r.rows;
+      } catch {
+        const r = await query(
+          `UPDATE public.udhar_transactions 
+           SET status = 'confirmed', notes = $2, updated_at = NOW() 
+           WHERE link_id = $1 AND status = 'pending_confirmation'
+           RETURNING id`,
+          [tx.link_id, updatedPackedNotes]
+        );
+        updRows = r.rows;
+      }
 
-      if (updRes.rows.length === 0) {
+      if (updRows.length === 0) {
+        await query(`UPDATE public.notifications SET is_active = FALSE WHERE related_entity_id = $1 OR related_entity_id = $2`, [tx.link_id, tx.id]).catch(() => {});
+        await query(
+          `UPDATE public.user_notifications SET is_deleted = TRUE, deleted_at = NOW()
+           WHERE related_entity_id = $1 OR related_entity_id = $2 OR metadata->>'linkId' = $1`,
+          [tx.link_id, tx.id]
+        ).catch(() => {});
         sendJson(res, 409, { success: false, code: 'CONCURRENT_MODIFICATION', message: 'This Udhar request has already been accepted, rejected, or cancelled.' });
         return true;
       }
@@ -9802,7 +9873,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       }
 
       if (method === 'PUT') {
-        const body = await readJsonBody(req);
+        const body = await parseJsonBody(req);
         const upiId = String(body.upiId || body.upi_id || '').trim();
         const payeeName = String(body.payeeName || body.payee_name || '').trim().slice(0, 100);
         const paymentNote = String(body.paymentNote || body.payment_note || '').trim().slice(0, 80);
@@ -9979,7 +10050,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
     }
 
     // 2B. RESPOND TO CONNECTION REQUEST NOTIFICATION INLINE: POST /api/notifications/:id/connection-action
-    const notifConnActionMatch = pathname.match(/^\/api\/notifications\/([a-zA-Z0-9_-]+)\/connection-action$/);
+    const notifConnActionMatch = pathname.match(/^\/api\/notifications\/([a-zA-Z0-9_.:%-]+)\/connection-action$/);
     if (notifConnActionMatch && method === 'POST') {
       const authUser = await authenticateRequest(req);
       if (!authUser) {
@@ -9987,7 +10058,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         return true;
       }
 
-      const notifId = notifConnActionMatch[1];
+      const notifId = decodeURIComponent(notifConnActionMatch[1]);
       const body = await parseJsonBody(req);
       const action = String(body.action || '').trim().toLowerCase();
       if (action !== 'accept' && action !== 'reject') {
@@ -10012,7 +10083,11 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       }
 
       const meta = (notifRow.metadata && typeof notifRow.metadata === 'object' ? notifRow.metadata : {}) as Record<string, any>;
-      if (meta.actionType !== 'udhar_connection_request') {
+      const isConnectionReqNotif =
+        meta.actionType === 'udhar_connection_request' ||
+        notifRow.type === 'udhar_connection_request' ||
+        notifRow.related_entity_type === 'user_connection';
+      if (!isConnectionReqNotif) {
         sendJson(res, 400, {
           success: false,
           message: 'This notification is informational and does not support connection approval actions.',
@@ -10031,44 +10106,52 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         return true;
       }
 
+      const requesterHint = String(meta.requesterUserId || meta.requesterId || '').trim() || null;
       const requestKey = String(
         meta.requestId ||
           meta.connectionId ||
           notifRow.related_entity_id ||
-          meta.requesterUserId ||
-          meta.requesterId ||
+          requesterHint ||
           ''
       ).trim();
-      if (!requestKey) {
+      if (!requestKey && !requesterHint) {
         sendJson(res, 400, { success: false, message: 'Missing connection request reference.' });
         return true;
       }
 
+      const restOpts = { requesterUserIdHint: requesterHint, notificationId: notifId };
       let actionResult: { status: number; body: Record<string, any> };
       if (isDatabaseAvailable()) {
         try {
           actionResult =
             action === 'accept'
-              ? await acceptConnectionRequestPg(authUser, requestKey)
-              : await rejectConnectionRequestPg(authUser, requestKey);
+              ? await acceptConnectionRequestPg(authUser, requestKey || requesterHint!)
+              : await rejectConnectionRequestPg(authUser, requestKey || requesterHint!);
+          if (actionResult.status === 404 && requesterHint) {
+            actionResult =
+              action === 'accept'
+                ? await acceptConnectionRequestRest(authUser, requestKey || requesterHint, restOpts)
+                : await rejectConnectionRequestRest(authUser, requestKey || requesterHint, restOpts);
+          }
         } catch {
           actionResult =
             action === 'accept'
-              ? await acceptConnectionRequestRest(authUser, requestKey)
-              : await rejectConnectionRequestRest(authUser, requestKey);
+              ? await acceptConnectionRequestRest(authUser, requestKey || requesterHint!, restOpts)
+              : await rejectConnectionRequestRest(authUser, requestKey || requesterHint!, restOpts);
         }
       } else {
         actionResult =
           action === 'accept'
-            ? await acceptConnectionRequestRest(authUser, requestKey)
-            : await rejectConnectionRequestRest(authUser, requestKey);
+            ? await acceptConnectionRequestRest(authUser, requestKey || requesterHint!, restOpts)
+            : await rejectConnectionRequestRest(authUser, requestKey || requesterHint!, restOpts);
       }
 
-      // If request was already accepted/rejected/cancelled elsewhere, sync notification state safely
+      // If request was genuinely cancelled/deleted elsewhere, sync notification state safely
       if (actionResult.status === 404) {
         await updateConnectionRequestNotificationsState({
+          notificationId: notifId,
           requestId: requestKey,
-          requesterId: meta.requesterUserId || meta.requesterId || null,
+          requesterId: requesterHint,
           receiverId: authUser.id,
           status: 'cancelled',
         }).catch(() => {});
@@ -10087,8 +10170,9 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
 
       const resolvedStatus = action === 'accept' ? 'accepted' : 'rejected';
       await updateConnectionRequestNotificationsState({
+        notificationId: notifId,
         requestId: requestKey,
-        requesterId: meta.requesterUserId || meta.requesterId || null,
+        requesterId: requesterHint,
         receiverId: authUser.id,
         status: resolvedStatus,
       }).catch(() => {});

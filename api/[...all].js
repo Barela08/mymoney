@@ -9097,29 +9097,50 @@ async function getUserNotificationByIdFallback(userId, notifId) {
     (n) => n && n.id === notifId && n.user_id === userId && !n.is_deleted
   ) || null;
 }
+function listConnectionRequestNotificationsFallback(authUserId) {
+  if (!authUserId) return [];
+  const store = readNotifStore();
+  return store.userNotifications.filter((n) => {
+    if (!n || n.is_deleted) return false;
+    const meta = n.metadata && typeof n.metadata === "object" ? n.metadata : {};
+    const isConnReq = n.type === "udhar_connection_request" || meta.actionType === "udhar_connection_request" || n.related_entity_type === "user_connection";
+    if (!isConnReq) return false;
+    return n.user_id === authUserId || meta.receiverId === authUserId || meta.requesterId === authUserId || meta.requesterUserId === authUserId;
+  });
+}
 async function updateConnectionRequestNotificationsFallback(params) {
   const now = (/* @__PURE__ */ new Date()).toISOString();
+  const notificationId = params.notificationId ? String(params.notificationId) : null;
   const requestId = params.requestId ? String(params.requestId) : null;
   const requesterId = params.requesterId ? String(params.requesterId) : null;
   const receiverId = params.receiverId ? String(params.receiverId) : null;
+  const pairComposite = requesterId && receiverId ? `${requesterId}:${receiverId}` : null;
   const targetUserIds = Array.from(new Set([receiverId, requesterId].filter(Boolean)));
+  const matchesNotificationRow = (row) => {
+    if (!row || row.is_deleted) return false;
+    const meta = row.metadata && typeof row.metadata === "object" ? row.metadata : {};
+    const isConnReq = row.type === "udhar_connection_request" || meta.actionType === "udhar_connection_request" || row.related_entity_type === "user_connection";
+    if (!isConnReq) return false;
+    const matchesId = Boolean(notificationId && String(row.id) === notificationId);
+    const matchesReqId = Boolean(
+      requestId && (row.related_entity_id === requestId || meta.connectionId === requestId || meta.requestId === requestId || pairComposite && (row.related_entity_id === pairComposite || meta.requestId === pairComposite))
+    );
+    const rowRequester = meta.requesterId || meta.requesterUserId;
+    const matchesPair = Boolean(
+      requesterId && receiverId && (rowRequester === requesterId && (meta.receiverId === receiverId || row.user_id === receiverId) || row.related_entity_id === requesterId && row.user_id === receiverId || pairComposite && row.related_entity_id === pairComposite)
+    );
+    if (!matchesId && !matchesReqId && !matchesPair) return false;
+    if (!matchesId && meta.requestStatus && meta.requestStatus !== "pending") return false;
+    return true;
+  };
   for (const uid of targetUserIds) {
     const sbRes = await sbRestRequest(
-      `user_notifications?user_id=eq.${encodeURIComponent(uid)}&is_deleted=eq.false&select=*&order=created_at.desc&limit=50`
+      `user_notifications?user_id=eq.${encodeURIComponent(uid)}&is_deleted=eq.false&select=*&order=created_at.desc&limit=100`
     );
     if (sbRes.ok && Array.isArray(sbRes.data)) {
       for (const row of sbRes.data) {
-        const meta = row?.metadata && typeof row.metadata === "object" ? row.metadata : {};
-        const isConnReq = meta.actionType === "udhar_connection_request" || row?.related_entity_type === "user_connection";
-        if (!isConnReq) continue;
-        const matchesReqId = Boolean(
-          requestId && (row.related_entity_id === requestId || meta.connectionId === requestId || meta.requestId === requestId)
-        );
-        const matchesPair = Boolean(
-          requesterId && receiverId && meta.actionType === "udhar_connection_request" && (meta.requesterId === requesterId && (meta.receiverId === receiverId || row.user_id === receiverId) || row.related_entity_id === requesterId && row.user_id === receiverId)
-        );
-        if (!matchesReqId && !matchesPair) continue;
-        if (meta.requestStatus && meta.requestStatus !== "pending") continue;
+        if (!matchesNotificationRow(row)) continue;
+        const meta = row.metadata && typeof row.metadata === "object" ? row.metadata : {};
         const nextMeta = {
           ...meta,
           requestStatus: params.status,
@@ -9136,21 +9157,30 @@ async function updateConnectionRequestNotificationsFallback(params) {
       }
     }
   }
+  if (notificationId) {
+    const directRes = await sbRestRequest(
+      `user_notifications?id=eq.${encodeURIComponent(notificationId)}&is_deleted=eq.false&select=*&limit=1`
+    );
+    if (directRes.ok && Array.isArray(directRes.data) && directRes.data[0]) {
+      const row = directRes.data[0];
+      const meta = row.metadata && typeof row.metadata === "object" ? row.metadata : {};
+      if (meta.requestStatus !== params.status) {
+        await sbRestRequest(`user_notifications?id=eq.${encodeURIComponent(notificationId)}`, {
+          method: "PATCH",
+          body: {
+            metadata: { ...meta, requestStatus: params.status, resolvedAt: now },
+            is_read: true,
+            read_at: row.read_at || now
+          }
+        });
+      }
+    }
+  }
   const store = readNotifStore();
   let changed = false;
   for (const n of store.userNotifications) {
-    if (!n || n.is_deleted) continue;
+    if (!matchesNotificationRow(n)) continue;
     const meta = n.metadata && typeof n.metadata === "object" ? n.metadata : {};
-    const isConnReq = meta.actionType === "udhar_connection_request" || n.related_entity_type === "user_connection";
-    if (!isConnReq) continue;
-    const matchesReqId = Boolean(
-      requestId && (n.related_entity_id === requestId || meta.connectionId === requestId || meta.requestId === requestId)
-    );
-    const matchesPair = Boolean(
-      requesterId && receiverId && meta.actionType === "udhar_connection_request" && (meta.requesterId === requesterId && (meta.receiverId === receiverId || n.user_id === receiverId) || n.related_entity_id === requesterId && n.user_id === receiverId)
-    );
-    if (!matchesReqId && !matchesPair) continue;
-    if (meta.requestStatus && meta.requestStatus !== "pending") continue;
     n.metadata = {
       ...meta,
       requestStatus: params.status,
@@ -41582,11 +41612,23 @@ async function notifyQrConnected(params) {
 }
 async function updateConnectionRequestNotificationsState(params) {
   const now = (/* @__PURE__ */ new Date()).toISOString();
+  const notificationId = params.notificationId ? String(params.notificationId) : null;
   const requestId = params.requestId ? String(params.requestId) : null;
   const requesterId = params.requesterId ? String(params.requesterId) : null;
   const receiverId = params.receiverId ? String(params.receiverId) : null;
   if (isDatabaseAvailable()) {
     try {
+      if (notificationId) {
+        await query(
+          `UPDATE public.user_notifications
+           SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('requestStatus', $2::text, 'resolvedAt', $3::text),
+               is_read = TRUE,
+               read_at = COALESCE(read_at, NOW())
+           WHERE id::text = $1 AND is_deleted = FALSE`,
+          [notificationId, params.status, now]
+        ).catch(() => {
+        });
+      }
       if (requestId) {
         await query(
           `UPDATE public.user_notifications
@@ -41599,7 +41641,7 @@ async function updateConnectionRequestNotificationsState(params) {
                OR metadata->>'connectionId' = $1
                OR metadata->>'requestId' = $1
              )
-             AND (metadata->>'actionType' = 'udhar_connection_request' OR related_entity_type = 'user_connection')`,
+             AND (type = 'udhar_connection_request' OR metadata->>'actionType' = 'udhar_connection_request' OR related_entity_type = 'user_connection')`,
           [requestId, params.status, now]
         ).catch(() => {
         });
@@ -41612,9 +41654,9 @@ async function updateConnectionRequestNotificationsState(params) {
                read_at = COALESCE(read_at, NOW())
            WHERE is_deleted = FALSE
              AND user_id = $2
-             AND metadata->>'actionType' = 'udhar_connection_request'
+             AND (type = 'udhar_connection_request' OR metadata->>'actionType' = 'udhar_connection_request')
              AND COALESCE(metadata->>'requestStatus', 'pending') = 'pending'
-             AND (metadata->>'requesterId' = $1 OR related_entity_id = $1)`,
+             AND (metadata->>'requesterId' = $1 OR metadata->>'requesterUserId' = $1 OR related_entity_id = $1 OR related_entity_id = ($1 || ':' || $2))`,
           [requesterId, receiverId, params.status, now]
         ).catch(() => {
         });
@@ -71946,16 +71988,16 @@ var Batches = class extends BaseModule {
     var _a2, _b, _c, _d;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = createBatchJobParametersToVertex(this.apiClient, params);
       path17 = formatMap("batchPredictionJobs", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -71970,12 +72012,12 @@ var Batches = class extends BaseModule {
     } else {
       const body = createBatchJobParametersToMldev(this.apiClient, params);
       path17 = formatMap("{model}:batchGenerateContent", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
         httpOptions: (_c = params.config) === null || _c === void 0 ? void 0 : _c.httpOptions,
@@ -72000,18 +72042,18 @@ var Batches = class extends BaseModule {
     var _a2, _b;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = createEmbeddingsBatchJobParametersToMldev(this.apiClient, params);
       path17 = formatMap("{model}:asyncBatchEmbedContent", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -72040,16 +72082,16 @@ var Batches = class extends BaseModule {
     var _a2, _b, _c, _d;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = getBatchJobParametersToVertex(this.apiClient, params);
       path17 = formatMap("batchPredictionJobs/{name}", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -72064,12 +72106,12 @@ var Batches = class extends BaseModule {
     } else {
       const body = getBatchJobParametersToMldev(this.apiClient, params);
       path17 = formatMap("batches/{name}", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
         httpOptions: (_c = params.config) === null || _c === void 0 ? void 0 : _c.httpOptions,
@@ -72097,16 +72139,16 @@ var Batches = class extends BaseModule {
   async cancel(params) {
     var _a2, _b, _c, _d;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = cancelBatchJobParametersToVertex(this.apiClient, params);
       path17 = formatMap("batchPredictionJobs/{name}:cancel", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       await this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -72115,12 +72157,12 @@ var Batches = class extends BaseModule {
     } else {
       const body = cancelBatchJobParametersToMldev(this.apiClient, params);
       path17 = formatMap("batches/{name}:cancel", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       await this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
         httpOptions: (_c = params.config) === null || _c === void 0 ? void 0 : _c.httpOptions,
@@ -72132,16 +72174,16 @@ var Batches = class extends BaseModule {
     var _a2, _b, _c, _d;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = listBatchJobsParametersToVertex(params);
       path17 = formatMap("batchPredictionJobs", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -72164,12 +72206,12 @@ var Batches = class extends BaseModule {
     } else {
       const body = listBatchJobsParametersToMldev(params);
       path17 = formatMap("batches", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
         httpOptions: (_c = params.config) === null || _c === void 0 ? void 0 : _c.httpOptions,
@@ -72206,16 +72248,16 @@ var Batches = class extends BaseModule {
     var _a2, _b, _c, _d;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = deleteBatchJobParametersToVertex(this.apiClient, params);
       path17 = formatMap("batchPredictionJobs/{name}", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "DELETE",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -72236,12 +72278,12 @@ var Batches = class extends BaseModule {
     } else {
       const body = deleteBatchJobParametersToMldev(this.apiClient, params);
       path17 = formatMap("batches/{name}", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "DELETE",
         httpOptions: (_c = params.config) === null || _c === void 0 ? void 0 : _c.httpOptions,
@@ -73182,16 +73224,16 @@ var Caches = class extends BaseModule {
     var _a2, _b, _c, _d;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = createCachedContentParametersToVertex(this.apiClient, params);
       path17 = formatMap("cachedContents", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -73205,12 +73247,12 @@ var Caches = class extends BaseModule {
     } else {
       const body = createCachedContentParametersToMldev(this.apiClient, params);
       path17 = formatMap("cachedContents", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
         httpOptions: (_c = params.config) === null || _c === void 0 ? void 0 : _c.httpOptions,
@@ -73238,16 +73280,16 @@ var Caches = class extends BaseModule {
     var _a2, _b, _c, _d;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = getCachedContentParametersToVertex(this.apiClient, params);
       path17 = formatMap("{name}", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -73261,12 +73303,12 @@ var Caches = class extends BaseModule {
     } else {
       const body = getCachedContentParametersToMldev(this.apiClient, params);
       path17 = formatMap("{name}", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
         httpOptions: (_c = params.config) === null || _c === void 0 ? void 0 : _c.httpOptions,
@@ -73294,16 +73336,16 @@ var Caches = class extends BaseModule {
     var _a2, _b, _c, _d;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = deleteCachedContentParametersToVertex(this.apiClient, params);
       path17 = formatMap("{name}", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "DELETE",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -73326,12 +73368,12 @@ var Caches = class extends BaseModule {
     } else {
       const body = deleteCachedContentParametersToMldev(this.apiClient, params);
       path17 = formatMap("{name}", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "DELETE",
         httpOptions: (_c = params.config) === null || _c === void 0 ? void 0 : _c.httpOptions,
@@ -73371,16 +73413,16 @@ var Caches = class extends BaseModule {
     var _a2, _b, _c, _d;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = updateCachedContentParametersToVertex(this.apiClient, params);
       path17 = formatMap("{name}", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "PATCH",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -73394,12 +73436,12 @@ var Caches = class extends BaseModule {
     } else {
       const body = updateCachedContentParametersToMldev(this.apiClient, params);
       path17 = formatMap("{name}", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "PATCH",
         httpOptions: (_c = params.config) === null || _c === void 0 ? void 0 : _c.httpOptions,
@@ -73416,16 +73458,16 @@ var Caches = class extends BaseModule {
     var _a2, _b, _c, _d;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = listCachedContentsParametersToVertex(params);
       path17 = formatMap("cachedContents", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -73448,12 +73490,12 @@ var Caches = class extends BaseModule {
     } else {
       const body = listCachedContentsParametersToMldev(params);
       path17 = formatMap("cachedContents", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
         httpOptions: (_c = params.config) === null || _c === void 0 ? void 0 : _c.httpOptions,
@@ -73993,18 +74035,18 @@ var Files$1 = class Files extends BaseModule {
     var _a2, _b;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = listFilesParametersToMldev(params);
       path17 = formatMap("files", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -74030,18 +74072,18 @@ var Files$1 = class Files extends BaseModule {
     var _a2, _b;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = createFileParametersToMldev(params);
       path17 = formatMap("upload/{api_version}/files", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -74076,18 +74118,18 @@ var Files$1 = class Files extends BaseModule {
     var _a2, _b;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = getFileParametersToMldev(params);
       path17 = formatMap("files/{file}", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -74117,18 +74159,18 @@ var Files$1 = class Files extends BaseModule {
     var _a2, _b;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = deleteFileParametersToMldev(params);
       path17 = formatMap("files/{file}", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "DELETE",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -74154,18 +74196,18 @@ var Files$1 = class Files extends BaseModule {
     var _a2, _b;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = internalRegisterFilesParametersToMldev(params);
       path17 = formatMap("files:register", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -89369,16 +89411,16 @@ var Models = class _Models extends BaseModule {
     var _a2, _b, _c, _d;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = generateContentParametersToVertex(this.apiClient, params);
       path17 = formatMap("{model}:generateContent", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -89401,12 +89443,12 @@ var Models = class _Models extends BaseModule {
     } else {
       const body = generateContentParametersToMldev(this.apiClient, params);
       path17 = formatMap("{model}:generateContent", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
         httpOptions: (_c = params.config) === null || _c === void 0 ? void 0 : _c.httpOptions,
@@ -89432,17 +89474,17 @@ var Models = class _Models extends BaseModule {
     var _a2, _b, _c, _d;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = generateContentParametersToVertex(this.apiClient, params);
       path17 = formatMap("{model}:streamGenerateContent?alt=sse", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       const apiClient = this.apiClient;
       response = apiClient.requestStream({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -89478,13 +89520,13 @@ var Models = class _Models extends BaseModule {
     } else {
       const body = generateContentParametersToMldev(this.apiClient, params);
       path17 = formatMap("{model}:streamGenerateContent?alt=sse", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       const apiClient = this.apiClient;
       response = apiClient.requestStream({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
         httpOptions: (_c = params.config) === null || _c === void 0 ? void 0 : _c.httpOptions,
@@ -89544,7 +89586,7 @@ var Models = class _Models extends BaseModule {
     var _a2, _b, _c, _d;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = embedContentParametersPrivateToVertex(this.apiClient, params, params);
       let endpointUrl = "{model}:predict";
@@ -89554,12 +89596,12 @@ var Models = class _Models extends BaseModule {
         endpointUrl = "{model}:embedContent";
       }
       path17 = formatMap(endpointUrl, body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -89582,12 +89624,12 @@ var Models = class _Models extends BaseModule {
     } else {
       const body = embedContentParametersPrivateToMldev(this.apiClient, params);
       path17 = formatMap("{model}:batchEmbedContents", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
         httpOptions: (_c = params.config) === null || _c === void 0 ? void 0 : _c.httpOptions,
@@ -89616,16 +89658,16 @@ var Models = class _Models extends BaseModule {
     var _a2, _b;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = generateImagesParametersToVertex(this.apiClient, params);
       path17 = formatMap("{model}:predict", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -89656,16 +89698,16 @@ var Models = class _Models extends BaseModule {
     var _a2, _b;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = editImageParametersInternalToVertex(this.apiClient, params);
       path17 = formatMap("{model}:predict", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -89696,16 +89738,16 @@ var Models = class _Models extends BaseModule {
     var _a2, _b;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = upscaleImageAPIParametersInternalToVertex(this.apiClient, params);
       path17 = formatMap("{model}:predict", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -89757,16 +89799,16 @@ var Models = class _Models extends BaseModule {
     var _a2, _b;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = recontextImageParametersToVertex(this.apiClient, params);
       path17 = formatMap("{model}:predict", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -89808,16 +89850,16 @@ var Models = class _Models extends BaseModule {
     var _a2, _b;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = segmentImageParametersToVertex(this.apiClient, params);
       path17 = formatMap("{model}:predict", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -89847,16 +89889,16 @@ var Models = class _Models extends BaseModule {
     var _a2, _b, _c, _d;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = getModelParametersToVertex(this.apiClient, params);
       path17 = formatMap("{name}", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -89871,12 +89913,12 @@ var Models = class _Models extends BaseModule {
     } else {
       const body = getModelParametersToMldev(this.apiClient, params);
       path17 = formatMap("{name}", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
         httpOptions: (_c = params.config) === null || _c === void 0 ? void 0 : _c.httpOptions,
@@ -89894,16 +89936,16 @@ var Models = class _Models extends BaseModule {
     var _a2, _b, _c, _d;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = listModelsParametersToVertex(this.apiClient, params);
       path17 = formatMap("{models_url}", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -89926,12 +89968,12 @@ var Models = class _Models extends BaseModule {
     } else {
       const body = listModelsParametersToMldev(this.apiClient, params);
       path17 = formatMap("{models_url}", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
         httpOptions: (_c = params.config) === null || _c === void 0 ? void 0 : _c.httpOptions,
@@ -89974,16 +90016,16 @@ var Models = class _Models extends BaseModule {
     var _a2, _b, _c, _d;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = updateModelParametersToVertex(this.apiClient, params);
       path17 = formatMap("{model}", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "PATCH",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -89998,12 +90040,12 @@ var Models = class _Models extends BaseModule {
     } else {
       const body = updateModelParametersToMldev(this.apiClient, params);
       path17 = formatMap("{name}", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "PATCH",
         httpOptions: (_c = params.config) === null || _c === void 0 ? void 0 : _c.httpOptions,
@@ -90032,16 +90074,16 @@ var Models = class _Models extends BaseModule {
     var _a2, _b, _c, _d;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = deleteModelParametersToVertex(this.apiClient, params);
       path17 = formatMap("{name}", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "DELETE",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -90064,12 +90106,12 @@ var Models = class _Models extends BaseModule {
     } else {
       const body = deleteModelParametersToMldev(this.apiClient, params);
       path17 = formatMap("{name}", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "DELETE",
         httpOptions: (_c = params.config) === null || _c === void 0 ? void 0 : _c.httpOptions,
@@ -90111,16 +90153,16 @@ var Models = class _Models extends BaseModule {
     var _a2, _b, _c, _d;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = countTokensParametersToVertex(this.apiClient, params);
       path17 = formatMap("{model}:countTokens", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -90143,12 +90185,12 @@ var Models = class _Models extends BaseModule {
     } else {
       const body = countTokensParametersToMldev(this.apiClient, params);
       path17 = formatMap("{model}:countTokens", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
         httpOptions: (_c = params.config) === null || _c === void 0 ? void 0 : _c.httpOptions,
@@ -90192,16 +90234,16 @@ var Models = class _Models extends BaseModule {
     var _a2, _b;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = computeTokensParametersToVertex(this.apiClient, params);
       path17 = formatMap("{model}:computeTokens", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -90232,16 +90274,16 @@ var Models = class _Models extends BaseModule {
     var _a2, _b;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = generateVideosParametersToVertex(this.apiClient, params);
       path17 = formatMap("{model}:predictLongRunning", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -90348,16 +90390,16 @@ var Operations = class extends BaseModule {
     var _a2, _b, _c, _d;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = getOperationParametersToVertex(params);
       path17 = formatMap("{operationName}", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -90369,12 +90411,12 @@ var Operations = class extends BaseModule {
     } else {
       const body = getOperationParametersToMldev(params);
       path17 = formatMap("{operationName}", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
         httpOptions: (_c = params.config) === null || _c === void 0 ? void 0 : _c.httpOptions,
@@ -90389,16 +90431,16 @@ var Operations = class extends BaseModule {
     var _a2, _b;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = fetchPredictOperationParametersToVertex(params);
       path17 = formatMap("{resourceName}:fetchPredictOperation", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -91079,20 +91121,20 @@ var Tokens = class extends BaseModule {
     var _a2, _b;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("The client.tokens.create method is only supported by the Gemini Developer API.");
     } else {
       const body = createAuthTokenParametersToMldev(this.apiClient, params);
       path17 = formatMap("auth_tokens", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["config"];
       delete body["_url"];
       delete body["_query"];
       const transformedBody = convertBidiSetupToTokenSetup(body, params.config);
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(transformedBody),
         httpMethod: "POST",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -91202,18 +91244,18 @@ var Documents = class extends BaseModule {
     var _a2, _b;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = getDocumentParametersToMldev(params);
       path17 = formatMap("{name}", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -91234,18 +91276,18 @@ var Documents = class extends BaseModule {
   async delete(params) {
     var _a2, _b;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = deleteDocumentParametersToMldev(params);
       path17 = formatMap("{name}", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       await this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "DELETE",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -91257,18 +91299,18 @@ var Documents = class extends BaseModule {
     var _a2, _b;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = listDocumentsParametersToMldev(params);
       path17 = formatMap("{parent}/documents", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -91356,16 +91398,16 @@ var FileSearchStores = class extends BaseModule {
     if (!pathname.includes("/media/")) {
       throw new Error(`Invalid uri format: ${uri}. Expected to contain /media/`);
     }
-    const queryParams2 = {};
+    const queryParams = {};
     parsedUri.searchParams.forEach((value, key) => {
-      queryParams2[key] = value;
+      queryParams[key] = value;
     });
-    queryParams2["alt"] = "media";
+    queryParams["alt"] = "media";
     const httpOptions = Object.assign({}, config === null || config === void 0 ? void 0 : config.httpOptions);
     const response = await this.apiClient.request({
       path: pathname,
       httpMethod: "GET",
-      queryParams: queryParams2,
+      queryParams,
       httpOptions
     });
     if (response instanceof HttpResponse) {
@@ -91385,18 +91427,18 @@ var FileSearchStores = class extends BaseModule {
     var _a2, _b;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = createFileSearchStoreParametersToMldev(this.apiClient, params);
       path17 = formatMap("fileSearchStores", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -91419,18 +91461,18 @@ var FileSearchStores = class extends BaseModule {
     var _a2, _b;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = getFileSearchStoreParametersToMldev(params);
       path17 = formatMap("{name}", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -91451,18 +91493,18 @@ var FileSearchStores = class extends BaseModule {
   async delete(params) {
     var _a2, _b;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = deleteFileSearchStoreParametersToMldev(params);
       path17 = formatMap("{name}", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       await this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "DELETE",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -91474,18 +91516,18 @@ var FileSearchStores = class extends BaseModule {
     var _a2, _b;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = listFileSearchStoresParametersToMldev(params);
       path17 = formatMap("fileSearchStores", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -91505,18 +91547,18 @@ var FileSearchStores = class extends BaseModule {
     var _a2, _b;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = uploadToFileSearchStoreParametersToMldev(params);
       path17 = formatMap("upload/{api_version}/{file_search_store_name}:uploadToFileSearchStore", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -91544,18 +91586,18 @@ var FileSearchStores = class extends BaseModule {
     var _a2, _b;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = importFileParametersToMldev(params);
       path17 = formatMap("{file_search_store_name}:importFile", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -93327,16 +93369,16 @@ var Tunings = class extends BaseModule {
     var _a2, _b, _c, _d;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = getTuningJobParametersToVertex(params);
       path17 = formatMap("{name}", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -93357,12 +93399,12 @@ var Tunings = class extends BaseModule {
     } else {
       const body = getTuningJobParametersToMldev(params);
       path17 = formatMap("{name}", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
         httpOptions: (_c = params.config) === null || _c === void 0 ? void 0 : _c.httpOptions,
@@ -93386,16 +93428,16 @@ var Tunings = class extends BaseModule {
     var _a2, _b;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = listTuningJobsParametersToVertex(params);
       path17 = formatMap("tuningJobs", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -93434,16 +93476,16 @@ var Tunings = class extends BaseModule {
     var _a2, _b, _c, _d;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = cancelTuningJobParametersToVertex(params);
       path17 = formatMap("{name}:cancel", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -93466,12 +93508,12 @@ var Tunings = class extends BaseModule {
     } else {
       const body = cancelTuningJobParametersToMldev(params);
       path17 = formatMap("{name}:cancel", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
         httpOptions: (_c = params.config) === null || _c === void 0 ? void 0 : _c.httpOptions,
@@ -93497,16 +93539,16 @@ var Tunings = class extends BaseModule {
     var _a2, _b;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = createTuningJobParametersPrivateToVertex(params, params);
       path17 = formatMap("tuningJobs", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -93532,18 +93574,18 @@ var Tunings = class extends BaseModule {
     var _a2, _b;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = createTuningJobParametersPrivateToMldev(params);
       path17 = formatMap("tunedModels", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -93567,16 +93609,16 @@ var Tunings = class extends BaseModule {
     var _a2, _b;
     let response;
     let path17 = "";
-    let queryParams2 = {};
+    let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = validateRewardParametersToVertex(params);
       path17 = formatMap("{parent}/tuningJobs:validateReinforcementTuningReward", body["_url"]);
-      queryParams2 = body["_query"];
+      queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
         path: path17,
-        queryParams: queryParams2,
+        queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
         httpOptions: (_a2 = params.config) === null || _a2 === void 0 ? void 0 : _a2.httpOptions,
@@ -95095,16 +95137,16 @@ async function handleAdminApiRequest(req, res, pathname, method) {
     if (pathname === "/api/admin/security/restrictions/release" && method === "POST") {
       const auth = await verifyAdminAuth(req, res, "security.write");
       if (!auth) return true;
-      const body = await parseBody(req);
+      const body = await parseJsonBody(req);
       const restrictionKey = String(body.restrictionKey || "").trim();
       if (!restrictionKey) {
         sendJson(res, 400, { success: false, message: "restrictionKey is required." });
         return true;
       }
-      await releaseSecurityRestrictionAsync(restrictionKey, auth.email || auth.id);
+      await releaseSecurityRestrictionAsync(restrictionKey, auth.authUser.email || auth.authUser.id);
       await logSecurityEvent("ADMIN_RELEASED_RESTRICTION", {
-        userId: auth.id,
-        userEmail: auth.email,
+        userId: auth.authUser.id,
+        userEmail: auth.authUser.email,
         actorRole: auth.role,
         ipAddress: clientIp,
         details: { restrictionKey, reason: body.reason || "Admin manual release" }
@@ -96435,7 +96477,7 @@ ${noteLine}` : noteLine;
       const memoryUsage = process.memoryUsage();
       const [scanner, healthMatrix, errorMonitor] = await Promise.all([
         getMalwareScannerStatus(),
-        getFullHealthMatrix().catch(() => null),
+        Promise.resolve().then(() => getFullHealthMatrix()).catch(() => null),
         getErrorMonitorSummary().catch(() => null)
       ]);
       const storage = getStorageUtilizationStats();
@@ -102151,6 +102193,92 @@ function parseConnectionRequestKey(rawKey) {
   }
   return { valid: false, kind: "invalid", raw, uuid: null, requesterUserId: null, targetUserId: null };
 }
+function extractPendingConnectionRequestsFromNotifications(rows, alreadyConnectedUserIds) {
+  const results = [];
+  const seenPairs = /* @__PURE__ */ new Set();
+  for (const row of rows || []) {
+    if (!row || row.is_deleted) continue;
+    const meta = row.metadata && typeof row.metadata === "object" ? row.metadata : {};
+    const actionType = String(meta.actionType || "").trim();
+    const isConnReq = row.type === "udhar_connection_request" || actionType === "udhar_connection_request" || row.related_entity_type === "user_connection";
+    if (!isConnReq) continue;
+    const reqStatus = String(meta.requestStatus || "pending").toLowerCase().trim();
+    if (reqStatus !== "pending") continue;
+    let requesterId = String(meta.requesterId || meta.requesterUserId || "").trim();
+    let receiverId = String(meta.receiverId || row.user_id || "").trim();
+    if ((!requesterId || !receiverId) && row.related_entity_id) {
+      const parsedEntity = parseConnectionRequestKey(String(row.related_entity_id));
+      if (parsedEntity.kind === "composite") {
+        if (!requesterId && parsedEntity.requesterUserId) requesterId = parsedEntity.requesterUserId;
+        if (!receiverId && parsedEntity.targetUserId) receiverId = parsedEntity.targetUserId;
+      } else if (parsedEntity.kind === "uuid" && parsedEntity.uuid) {
+        if (!requesterId && receiverId && parsedEntity.uuid !== receiverId) {
+          requesterId = parsedEntity.uuid;
+        }
+      }
+    }
+    if (!isValidUuid(requesterId) || !isValidUuid(receiverId) || requesterId === receiverId) {
+      continue;
+    }
+    if (alreadyConnectedUserIds && (alreadyConnectedUserIds.has(requesterId) && alreadyConnectedUserIds.has(receiverId))) {
+      continue;
+    }
+    const pairKey = `${requesterId}:${receiverId}`;
+    if (seenPairs.has(pairKey)) continue;
+    seenPairs.add(pairKey);
+    const requestId = String(meta.requestId || meta.connectionId || row.related_entity_id || pairKey).trim();
+    results.push({
+      id: requestId || pairKey,
+      notificationId: String(row.id || ""),
+      user_a_id: requesterId,
+      user_b_id: receiverId,
+      relationship_type: String(meta.relationshipType || "Friend"),
+      requested_via: String(meta.requestedVia || "search"),
+      connection_method: String(meta.connectionMethod || "SEARCH"),
+      created_at: row.created_at || (/* @__PURE__ */ new Date()).toISOString(),
+      requesterName: typeof meta.requesterName === "string" ? meta.requesterName : null,
+      requesterAvatar: typeof meta.requesterAvatar === "string" ? meta.requesterAvatar : null
+    });
+  }
+  return results;
+}
+function resolveUniqueContactName(desiredName, existingContacts, linkedUserId) {
+  const cleanName = (desiredName || "").trim() || "Contact";
+  const normalizedDesired = cleanName.toLowerCase();
+  const list = Array.isArray(existingContacts) ? existingContacts : [];
+  if (linkedUserId) {
+    const byLinked = list.find((c) => c.linked_user_id === linkedUserId && c.id);
+    if (byLinked && byLinked.id) {
+      return {
+        matchedContactId: String(byLinked.id),
+        resolvedName: cleanName
+      };
+    }
+  }
+  const safeSameName = list.find(
+    (c) => c.id && (c.name || "").trim().toLowerCase() === normalizedDesired && (!linkedUserId || !c.linked_user_id || c.linked_user_id === linkedUserId)
+  );
+  if (safeSameName && safeSameName.id) {
+    return {
+      matchedContactId: String(safeSameName.id),
+      resolvedName: cleanName
+    };
+  }
+  const takenNames = new Set(
+    list.map((c) => (c.name || "").trim().toLowerCase()).filter(Boolean)
+  );
+  if (!takenNames.has(normalizedDesired)) {
+    return { matchedContactId: null, resolvedName: cleanName };
+  }
+  let suffix = 2;
+  while (takenNames.has(`${normalizedDesired} (${suffix})`)) {
+    suffix += 1;
+  }
+  return {
+    matchedContactId: null,
+    resolvedName: `${cleanName} (${suffix})`
+  };
+}
 
 // src/lib/financialIntelligenceEngine.ts
 function isTransferTransaction(tx) {
@@ -102780,62 +102908,73 @@ async function upsertUserConnectionRest(userAId, userBId, status, meta) {
 }
 async function upsertUdharContactRest(payload) {
   const cleanName = payload.name.trim();
-  const normalizedName = cleanName.toLowerCase();
   const cleanPayload = { ...payload, name: cleanName };
-  if (cleanPayload.linked_user_id) {
-    const byLink = await sbRest2(
-      `udhar_contacts?user_id=eq.${encodeURIComponent(cleanPayload.user_id)}&linked_user_id=eq.${encodeURIComponent(cleanPayload.linked_user_id)}&limit=1`
-    );
-    if (byLink.ok && byLink.data && byLink.data.length > 0) {
-      const existing = byLink.data[0];
-      return sbRest2(`udhar_contacts?id=eq.${encodeURIComponent(existing.id)}`, {
-        method: "PATCH",
-        prefer: "return=representation",
-        body: {
-          ...cleanPayload,
-          email: cleanPayload.email ?? existing.email ?? null,
-          phone: cleanPayload.phone ?? existing.phone ?? null,
-          photo_url: cleanPayload.photo_url ?? existing.photo_url ?? null,
-          notes: cleanPayload.notes ?? existing.notes ?? null
-        }
-      });
-    }
-  }
   const allForUser = await sbRest2(
     `udhar_contacts?user_id=eq.${encodeURIComponent(cleanPayload.user_id)}&select=id,name,email,phone,photo_url,notes,linked_user_id`
   );
-  if (allForUser.ok && Array.isArray(allForUser.data)) {
-    const matchedByName = allForUser.data.find(
-      (c) => (c.name || "").trim().toLowerCase() === normalizedName && (!cleanPayload.linked_user_id || !c.linked_user_id || c.linked_user_id === cleanPayload.linked_user_id)
-    );
-    if (matchedByName) {
-      return sbRest2(`udhar_contacts?id=eq.${encodeURIComponent(matchedByName.id)}`, {
+  const existingRows = allForUser.ok && Array.isArray(allForUser.data) ? allForUser.data : [];
+  const resolution = resolveUniqueContactName(cleanName, existingRows, cleanPayload.linked_user_id);
+  if (resolution.matchedContactId) {
+    const matched = existingRows.find((c) => String(c.id) === resolution.matchedContactId);
+    const patchBody = {
+      ...cleanPayload,
+      name: resolution.resolvedName,
+      email: cleanPayload.email ?? matched?.email ?? null,
+      phone: cleanPayload.phone ?? matched?.phone ?? null,
+      photo_url: cleanPayload.photo_url ?? matched?.photo_url ?? null,
+      notes: cleanPayload.notes ?? matched?.notes ?? null,
+      linked_user_id: cleanPayload.linked_user_id || matched?.linked_user_id || null
+    };
+    let patchRes = await sbRest2(`udhar_contacts?id=eq.${encodeURIComponent(resolution.matchedContactId)}`, {
+      method: "PATCH",
+      prefer: "return=representation",
+      body: patchBody
+    });
+    if (!patchRes.ok && patchRes.status === 400) {
+      patchRes = await sbRest2(`udhar_contacts?id=eq.${encodeURIComponent(resolution.matchedContactId)}`, {
         method: "PATCH",
         prefer: "return=representation",
         body: {
-          ...cleanPayload,
-          email: cleanPayload.email ?? matchedByName.email ?? null,
-          phone: cleanPayload.phone ?? matchedByName.phone ?? null,
-          photo_url: cleanPayload.photo_url ?? matchedByName.photo_url ?? null,
-          notes: cleanPayload.notes ?? matchedByName.notes ?? null,
-          linked_user_id: cleanPayload.linked_user_id || matchedByName.linked_user_id || null
+          user_id: cleanPayload.user_id,
+          name: resolution.resolvedName,
+          email: patchBody.email,
+          phone: patchBody.phone,
+          relationship_type: cleanPayload.relationship_type,
+          linked_user_id: patchBody.linked_user_id
         }
       });
     }
+    return patchRes;
   }
-  const res = await sbRest2("udhar_contacts?on_conflict=user_id,name", {
-    method: "POST",
-    prefer: "resolution=merge-duplicates,return=representation",
-    body: cleanPayload
-  });
-  if (res.ok && res.data && res.data.length > 0) {
-    return res;
-  }
-  return sbRest2("udhar_contacts", {
+  const insertBody = { ...cleanPayload, name: resolution.resolvedName };
+  let insRes = await sbRest2("udhar_contacts", {
     method: "POST",
     prefer: "return=representation",
-    body: cleanPayload
+    body: insertBody
   });
+  if (!insRes.ok && insRes.status === 400) {
+    insRes = await sbRest2("udhar_contacts", {
+      method: "POST",
+      prefer: "return=representation",
+      body: {
+        user_id: cleanPayload.user_id,
+        name: resolution.resolvedName,
+        email: cleanPayload.email,
+        phone: cleanPayload.phone,
+        relationship_type: cleanPayload.relationship_type,
+        linked_user_id: cleanPayload.linked_user_id
+      }
+    });
+  }
+  if (!insRes.ok && (String(insRes.error || "").includes("23505") || insRes.status === 409)) {
+    const disambiguated = `${cleanName} (${Date.now().toString().slice(-4)})`;
+    insRes = await sbRest2("udhar_contacts", {
+      method: "POST",
+      prefer: "return=representation",
+      body: { ...insertBody, name: disambiguated }
+    });
+  }
+  return insRes;
 }
 async function ensureConnectionAndReciprocalContactsRest(authUser, targetUser, relationshipType = "Friend", opts) {
   const nowIso = (/* @__PURE__ */ new Date()).toISOString();
@@ -103152,7 +103291,8 @@ async function searchUsersRest(authUser, rawQuery) {
       }
     }
   }
-  for (const fb of fallbackPendingRequests.values()) {
+  const persistedForSearch = await fetchPersistedPendingRequestsRest(authUser.id);
+  for (const fb of [...fallbackPendingRequests.values(), ...persistedForSearch]) {
     if (fb.user_a_id === authUser.id || fb.user_b_id === authUser.id) {
       const isOutgoing = fb.user_a_id === authUser.id;
       const otherId = isOutgoing ? fb.user_b_id : fb.user_a_id;
@@ -103197,33 +103337,22 @@ async function searchUsersRest(authUser, rawQuery) {
 }
 var fallbackPendingRequests = /* @__PURE__ */ new Map();
 async function fetchPersistedPendingRequestsRest(authUserId) {
+  const encodedUser = encodeURIComponent(authUserId);
   const res = await sbRest2(
-    `user_notifications?type=eq.udhar_connection_request&is_deleted=eq.false&or=(user_id.eq.${encodeURIComponent(authUserId)},metadata->>requesterId.eq.${encodeURIComponent(authUserId)})&select=id,user_id,related_entity_id,metadata,created_at&order=created_at.desc`
+    `user_notifications?is_deleted=eq.false&or=(user_id.eq.${encodedUser},metadata->>requesterId.eq.${encodedUser},metadata->>requesterUserId.eq.${encodedUser})&select=id,user_id,type,category,related_entity_type,related_entity_id,metadata,created_at&order=created_at.desc&limit=100`
   ).catch(() => ({ ok: false, data: null }));
-  if (!res.ok || !Array.isArray(res.data)) return [];
-  const results = [];
-  const seenPairs = /* @__PURE__ */ new Set();
-  for (const row of res.data) {
-    const meta = row.metadata && typeof row.metadata === "object" ? row.metadata : {};
-    const reqStatus = String(meta.requestStatus || "pending").toLowerCase();
-    if (reqStatus !== "pending") continue;
-    const requesterId = String(meta.requesterId || meta.requesterUserId || "").trim();
-    const receiverId = String(meta.receiverId || row.user_id || "").trim();
-    if (!requesterId || !receiverId || requesterId === receiverId) continue;
-    const pairKey = `${requesterId}:${receiverId}`;
-    if (seenPairs.has(pairKey)) continue;
-    seenPairs.add(pairKey);
-    results.push({
-      id: String(meta.requestId || row.related_entity_id || pairKey),
-      user_a_id: requesterId,
-      user_b_id: receiverId,
-      relationship_type: String(meta.relationshipType || "Friend"),
-      requested_via: String(meta.requestedVia || "search"),
-      connection_method: String(meta.connectionMethod || "SEARCH"),
-      created_at: row.created_at || (/* @__PURE__ */ new Date()).toISOString()
-    });
+  const mergedRows = /* @__PURE__ */ new Map();
+  if (res.ok && Array.isArray(res.data)) {
+    for (const r2 of res.data) {
+      if (r2?.id) mergedRows.set(String(r2.id), r2);
+    }
   }
-  return results;
+  for (const localRow of listConnectionRequestNotificationsFallback(authUserId)) {
+    if (localRow?.id && !mergedRows.has(String(localRow.id))) {
+      mergedRows.set(String(localRow.id), localRow);
+    }
+  }
+  return extractPendingConnectionRequestsFromNotifications(Array.from(mergedRows.values()));
 }
 async function connectUserRest(authUser, body) {
   const targetUserId = (body.targetUserId || body.target_user_id || "").trim();
@@ -103449,8 +103578,8 @@ async function getConnectionRequestsRest(authUser) {
           id: r2.id,
           direction: "incoming",
           requesterUserId: r2.user_a_id,
-          displayName: u?.full_name || "My Money User",
-          avatarUrl: u?.avatar_url || null,
+          displayName: u?.full_name || r2.requesterName || "My Money User",
+          avatarUrl: u?.avatar_url || r2.requesterAvatar || null,
           isVerified: Boolean(u?.is_verified ?? true),
           status: "pending",
           relationshipType: r2.relationship_type || "Friend",
@@ -103504,9 +103633,10 @@ async function getConnectionRequestsRest(authUser) {
     }
   };
 }
-async function acceptConnectionRequestRest(authUser, requestIdOrUserId) {
+async function acceptConnectionRequestRest(authUser, requestIdOrUserId, options) {
   const parsedKey = parseConnectionRequestKey(requestIdOrUserId);
-  if (!parsedKey.valid) {
+  const hintRequesterId = options?.requesterUserIdHint && isValidUuid(options.requesterUserIdHint) ? options.requesterUserIdHint.trim() : null;
+  if (!parsedKey.valid && !hintRequesterId) {
     return { status: 400, body: { success: false, message: "Valid connection request ID is required." } };
   }
   let queryPath = "";
@@ -103515,8 +103645,10 @@ async function acceptConnectionRequestRest(authUser, requestIdOrUserId) {
     queryPath = `user_connections?user_b_id=eq.${encodeURIComponent(authUser.id)}&status=eq.pending&or=(id.eq.${encoded},user_a_id.eq.${encoded})&limit=1`;
   } else if (parsedKey.kind === "composite" && parsedKey.requesterUserId) {
     queryPath = `user_connections?user_a_id=eq.${encodeURIComponent(parsedKey.requesterUserId)}&user_b_id=eq.${encodeURIComponent(authUser.id)}&status=eq.pending&limit=1`;
+  } else if (hintRequesterId) {
+    queryPath = `user_connections?user_a_id=eq.${encodeURIComponent(hintRequesterId)}&user_b_id=eq.${encodeURIComponent(authUser.id)}&status=eq.pending&limit=1`;
   }
-  const reqRes = await sbRest2(queryPath);
+  const reqRes = queryPath ? await sbRest2(queryPath) : { ok: true, status: 200, data: [] };
   if (!reqRes.ok) {
     return { status: 503, body: { success: false, code: "REQUEST_FAILED", message: "Unable to verify connection request right now." } };
   }
@@ -103524,36 +103656,57 @@ async function acceptConnectionRequestRest(authUser, requestIdOrUserId) {
   if (!pendingRow) {
     const persisted = await fetchPersistedPendingRequestsRest(authUser.id);
     for (const fb of [...fallbackPendingRequests.values(), ...persisted]) {
-      if (fb.user_b_id === authUser.id && (fb.id === requestIdOrUserId || parsedKey.kind === "composite" && fb.user_a_id === parsedKey.requesterUserId || parsedKey.kind === "uuid" && fb.user_a_id === parsedKey.uuid)) {
+      if (fb.user_b_id === authUser.id && (fb.id === requestIdOrUserId || options?.notificationId && fb.notificationId === options.notificationId || parsedKey.kind === "composite" && fb.user_a_id === parsedKey.requesterUserId || parsedKey.kind === "uuid" && fb.user_a_id === parsedKey.uuid || hintRequesterId && fb.user_a_id === hintRequesterId)) {
         pendingRow = { ...fb, status: "pending" };
         break;
       }
     }
   }
-  if (!pendingRow) {
+  if (!pendingRow && hintRequesterId && hintRequesterId !== authUser.id) {
+    pendingRow = {
+      id: parsedKey.raw || `${hintRequesterId}:${authUser.id}`,
+      notificationId: options?.notificationId || void 0,
+      user_a_id: hintRequesterId,
+      user_b_id: authUser.id,
+      relationship_type: "Friend",
+      requested_via: "search",
+      connection_method: "SEARCH",
+      status: "pending"
+    };
+  }
+  const candidateRequesterId = pendingRow?.user_a_id || parsedKey.requesterUserId || hintRequesterId || (parsedKey.kind === "uuid" ? parsedKey.uuid : null);
+  let alreadyConnected = false;
+  if (candidateRequesterId && candidateRequesterId !== authUser.id) {
+    const connectedCheck = await sbRest2(
+      `user_connections?or=(and(user_a_id.eq.${encodeURIComponent(authUser.id)},user_b_id.eq.${encodeURIComponent(candidateRequesterId)}),and(user_a_id.eq.${encodeURIComponent(candidateRequesterId)},user_b_id.eq.${encodeURIComponent(authUser.id)}))&status=eq.connected&select=id&limit=1`
+    ).catch(() => ({ ok: false, data: null }));
+    alreadyConnected = Boolean(connectedCheck.ok && connectedCheck.data && connectedCheck.data.length > 0);
+  }
+  if (!pendingRow && !alreadyConnected) {
     return { status: 404, body: { success: false, code: "REQUEST_NOT_FOUND", message: "Pending connection request not found." } };
   }
-  fallbackPendingRequests.delete(`${pendingRow.user_a_id}:${authUser.id}`);
-  const requesterId = pendingRow.user_a_id;
+  const requesterId = pendingRow?.user_a_id || candidateRequesterId;
+  fallbackPendingRequests.delete(`${requesterId}:${authUser.id}`);
   const userMap = await fetchUsersByIds([requesterId]);
   const requester = userMap.get(requesterId);
-  if (!requester || requester.status !== "active") {
+  if (!requester || !isDiscoverableNormalUser(requester)) {
     return { status: 404, body: { success: false, message: "Requester account is no longer active." } };
   }
   const syncRes = await ensureConnectionAndReciprocalContactsRest(
     authUser,
     requester,
-    pendingRow.relationship_type || "Friend",
+    pendingRow?.relationship_type || "Friend",
     {
-      connectionMethod: pendingRow.connection_method || "SEARCH",
-      requestedVia: pendingRow.requested_via || "search"
+      connectionMethod: pendingRow?.connection_method || "SEARCH",
+      requestedVia: pendingRow?.requested_via || "search"
     }
   );
   if (!syncRes.ok) {
     return { status: 503, body: { success: false, code: "REQUEST_FAILED", message: syncRes.error || "Failed to finalize connection." } };
   }
   await updateConnectionRequestNotificationsState({
-    requestId: String(pendingRow.id),
+    notificationId: options?.notificationId || pendingRow?.notificationId || null,
+    requestId: String(pendingRow?.id || requestIdOrUserId),
     requesterId: requester.id,
     receiverId: authUser.id,
     status: "accepted"
@@ -103561,29 +103714,33 @@ async function acceptConnectionRequestRest(authUser, requestIdOrUserId) {
   });
   const acceptorName = (authUser.full_name || authUser.email?.split("@")[0] || "User").trim();
   const requesterName = (requester.full_name || requester.email?.split("@")[0] || "Friend").trim();
-  await createTargetedNotificationRest({
-    targetUserId: requester.id,
-    actorUserId: authUser.id,
-    title: "Connection Request Accepted",
-    message: `${acceptorName} accepted your connection request. Added to your Saved People.`,
-    type: "connection_accepted",
-    category: "udhar",
-    deepLink: "people",
-    relatedEntityId: authUser.id,
-    metadata: {
-      actionType: "udhar_connection_accepted",
-      acceptorId: authUser.id,
-      acceptorName,
-      acceptorAvatar: authUser.avatar_url || null,
-      connectionId: syncRes.connectionId || String(pendingRow.id)
-    }
-  });
+  if (!alreadyConnected) {
+    await createTargetedNotificationRest({
+      targetUserId: requester.id,
+      actorUserId: authUser.id,
+      title: "Connection Request Accepted",
+      message: `${acceptorName} accepted your connection request. Added to your Saved People.`,
+      type: "connection_accepted",
+      category: "udhar",
+      deepLink: "people",
+      relatedEntityId: authUser.id,
+      dedupeKey: `udhar_conn_acc_${requester.id}_${authUser.id}`,
+      metadata: {
+        actionType: "udhar_connection_accepted",
+        acceptorId: authUser.id,
+        acceptorName,
+        acceptorAvatar: authUser.avatar_url || null,
+        connectionId: syncRes.connectionId || String(pendingRow?.id || `${requester.id}:${authUser.id}`)
+      }
+    });
+  }
   return {
     status: 200,
     body: {
       success: true,
+      alreadyConnected,
       status: "connected",
-      message: `Connected with ${requesterName}! Added to your Saved People.`,
+      message: alreadyConnected ? `You are already connected with ${requesterName}.` : `Connected with ${requesterName}! Added to your Saved People.`,
       connectedUser: {
         id: requester.id,
         name: requesterName,
@@ -103595,9 +103752,10 @@ async function acceptConnectionRequestRest(authUser, requestIdOrUserId) {
     }
   };
 }
-async function rejectConnectionRequestRest(authUser, requestIdOrUserId) {
+async function rejectConnectionRequestRest(authUser, requestIdOrUserId, options) {
   const parsedKey = parseConnectionRequestKey(requestIdOrUserId);
-  if (!parsedKey.valid) {
+  const hintRequesterId = options?.requesterUserIdHint && isValidUuid(options.requesterUserIdHint) ? options.requesterUserIdHint.trim() : null;
+  if (!parsedKey.valid && !hintRequesterId) {
     return { status: 400, body: { success: false, message: "Valid connection request ID is required." } };
   }
   let queryPath = "";
@@ -103606,8 +103764,10 @@ async function rejectConnectionRequestRest(authUser, requestIdOrUserId) {
     queryPath = `user_connections?user_b_id=eq.${encodeURIComponent(authUser.id)}&status=eq.pending&or=(id.eq.${encoded},user_a_id.eq.${encoded})&limit=1`;
   } else if (parsedKey.kind === "composite" && parsedKey.requesterUserId) {
     queryPath = `user_connections?user_a_id=eq.${encodeURIComponent(parsedKey.requesterUserId)}&user_b_id=eq.${encodeURIComponent(authUser.id)}&status=eq.pending&limit=1`;
+  } else if (hintRequesterId) {
+    queryPath = `user_connections?user_a_id=eq.${encodeURIComponent(hintRequesterId)}&user_b_id=eq.${encodeURIComponent(authUser.id)}&status=eq.pending&limit=1`;
   }
-  const reqRes = await sbRest2(queryPath);
+  const reqRes = queryPath ? await sbRest2(queryPath) : { ok: true, status: 200, data: [] };
   if (!reqRes.ok) {
     return { status: 503, body: { success: false, code: "REQUEST_FAILED", message: "Unable to verify connection request right now." } };
   }
@@ -103616,12 +103776,22 @@ async function rejectConnectionRequestRest(authUser, requestIdOrUserId) {
   if (!pendingRow) {
     const persisted = await fetchPersistedPendingRequestsRest(authUser.id);
     for (const fb of [...fallbackPendingRequests.values(), ...persisted]) {
-      if (fb.user_b_id === authUser.id && (fb.id === requestIdOrUserId || parsedKey.kind === "composite" && fb.user_a_id === parsedKey.requesterUserId || parsedKey.kind === "uuid" && fb.user_a_id === parsedKey.uuid)) {
+      if (fb.user_b_id === authUser.id && (fb.id === requestIdOrUserId || options?.notificationId && fb.notificationId === options.notificationId || parsedKey.kind === "composite" && fb.user_a_id === parsedKey.requesterUserId || parsedKey.kind === "uuid" && fb.user_a_id === parsedKey.uuid || hintRequesterId && fb.user_a_id === hintRequesterId)) {
         pendingRow = { ...fb, status: "pending" };
         isFallbackOnly = true;
         break;
       }
     }
+  }
+  if (!pendingRow && hintRequesterId && hintRequesterId !== authUser.id) {
+    pendingRow = {
+      id: parsedKey.raw || `${hintRequesterId}:${authUser.id}`,
+      notificationId: options?.notificationId || void 0,
+      user_a_id: hintRequesterId,
+      user_b_id: authUser.id,
+      status: "pending"
+    };
+    isFallbackOnly = true;
   }
   if (!pendingRow) {
     return { status: 404, body: { success: false, code: "REQUEST_NOT_FOUND", message: "Pending connection request not found." } };
@@ -103649,6 +103819,7 @@ async function rejectConnectionRequestRest(authUser, requestIdOrUserId) {
     }
   }
   await updateConnectionRequestNotificationsState({
+    notificationId: options?.notificationId || pendingRow.notificationId || null,
     requestId: String(pendingRow.id),
     requesterId: pendingRow.user_a_id,
     receiverId: authUser.id,
@@ -103740,9 +103911,9 @@ async function cancelConnectionRequestRest(authUser, requestIdOrUserId) {
       }
     }
     const notifLookup = await sbRest2(
-      `user_notifications?type=eq.udhar_connection_request&metadata->>requesterId=eq.${encodeURIComponent(authUser.id)}&or=(related_entity_id.eq.${encodeURIComponent(requestIdOrUserId)},metadata->>requestId.eq.${encodeURIComponent(requestIdOrUserId)})&select=id,metadata&limit=1`
+      `user_notifications?is_deleted=eq.false&or=(metadata->>requesterId.eq.${encodeURIComponent(authUser.id)},metadata->>requesterUserId.eq.${encodeURIComponent(authUser.id)})&or=(related_entity_id.eq.${encodeURIComponent(requestIdOrUserId)},metadata->>requestId.eq.${encodeURIComponent(requestIdOrUserId)})&select=id,metadata&limit=5`
     ).catch(() => ({ ok: false, data: null }));
-    const notifRow = notifLookup.ok ? notifLookup.data?.[0] : null;
+    const notifRow = notifLookup.ok ? notifLookup.data?.find((r2) => r2?.metadata?.actionType === "udhar_connection_request") || notifLookup.data?.[0] : null;
     if (notifRow) {
       const nStatus = String(notifRow.metadata?.requestStatus || "").toLowerCase();
       if (nStatus === "cancelled" || nStatus === "rejected") {
@@ -104819,6 +104990,9 @@ async function connectQrRest(authUser, body) {
   const rawMethod = String(body.connectionMethod || body.entryMethod || "").trim().toUpperCase();
   const connectionMethod = rawMethod === "CONFIRMATION_CODE" || rawMethod === "CODE" || !body.qrData && !body.pairingToken && Boolean(body.pairingCode) ? "CONFIRMATION_CODE" : "QR_CODE";
   const owner = resolved.body.owner;
+  if (!owner || !owner.id) {
+    return { status: 404, body: { success: false, message: "QR code owner account not found." } };
+  }
   const targetId = owner.id;
   const targetName = (owner.fullName || owner.displayName || "User").trim();
   const relationshipType = (body.relationshipType || "Friend").trim();
@@ -105375,15 +105549,25 @@ async function createUdharViaQrRest(authUser, body) {
   return createUdharTransactionRest(authUser, body);
 }
 async function confirmUdharTransactionRest(authUser, txId) {
+  if (!isValidUuid(txId)) {
+    return { status: 400, body: { success: false, message: "Valid Udhar transaction ID is required." } };
+  }
   const txRes = await sbRest2(
     `udhar_transactions?or=(id.eq.${encodeURIComponent(txId)},link_id.eq.${encodeURIComponent(txId)})&user_id=eq.${encodeURIComponent(authUser.id)}&limit=1`
   );
-  if (!txRes.ok || !txRes.data || txRes.data.length === 0) {
+  if (!txRes.ok) {
+    return { status: 503, body: { success: false, message: "Unable to load Udhar transaction right now." } };
+  }
+  if (!txRes.data || txRes.data.length === 0) {
     return { status: 404, body: { success: false, message: "Transaction not found." } };
   }
   const tx = txRes.data[0];
   const guard = canAcceptUdhar(tx, authUser.id);
   if (!guard.allowed) {
+    if (guard.code === "ALREADY_CONFIRMED" || guard.code === "ALREADY_REJECTED" || guard.code === "ALREADY_CANCELLED") {
+      await deactivateUdharNotificationsRest(tx.link_id, tx.id).catch(() => {
+      });
+    }
     return { status: guard.httpStatus || 403, body: { success: false, code: guard.code, message: guard.reason } };
   }
   const nowIso = (/* @__PURE__ */ new Date()).toISOString();
@@ -105394,20 +105578,48 @@ async function confirmUdharTransactionRest(authUser, txId) {
     accepted_by: authUser.id,
     responded_at: nowIso
   });
-  const patchRes = await sbRest2(
-    `udhar_transactions?link_id=eq.${encodeURIComponent(tx.link_id)}&status=eq.pending_confirmation`,
-    {
+  const patchTarget = tx.link_id ? `udhar_transactions?link_id=eq.${encodeURIComponent(tx.link_id)}&status=eq.pending_confirmation` : `udhar_transactions?id=eq.${encodeURIComponent(tx.id)}&status=eq.pending_confirmation`;
+  let patchRes = await sbRest2(patchTarget, {
+    method: "PATCH",
+    prefer: "return=representation",
+    body: {
+      status: "confirmed",
+      confirmation_status: "confirmed",
+      notes: updatedPackedNotes,
+      updated_at: nowIso
+    }
+  });
+  if (!patchRes.ok && (patchRes.status === 400 || String(patchRes.error || "").includes("23514"))) {
+    patchRes = await sbRest2(patchTarget, {
       method: "PATCH",
       prefer: "return=representation",
       body: {
         status: "confirmed",
-        confirmation_status: "confirmed",
         notes: updatedPackedNotes,
         updated_at: nowIso
       }
+    });
+    if (!patchRes.ok && String(patchRes.error || "").includes("23514")) {
+      patchRes = await sbRest2(patchTarget, {
+        method: "PATCH",
+        prefer: "return=representation",
+        body: {
+          status: "active",
+          notes: updatedPackedNotes,
+          updated_at: nowIso
+        }
+      });
     }
-  );
-  if (!patchRes.ok || !Array.isArray(patchRes.data) || patchRes.data.length === 0) {
+  }
+  if (!patchRes.ok) {
+    return {
+      status: 503,
+      body: { success: false, code: "UPDATE_FAILED", message: patchRes.error || "Unable to confirm Udhar request right now." }
+    };
+  }
+  if (!Array.isArray(patchRes.data) || patchRes.data.length === 0) {
+    await deactivateUdharNotificationsRest(tx.link_id, tx.id).catch(() => {
+    });
     return {
       status: 409,
       body: { success: false, code: "CONCURRENT_MODIFICATION", message: "This Udhar request has already been accepted, rejected, or cancelled." }
@@ -105813,8 +106025,14 @@ async function repayUdharRest(authUser, txId, body) {
   };
 }
 async function confirmRepaymentRest(authUser, repaymentId) {
+  if (!isValidUuid(repaymentId)) {
+    return { status: 400, body: { success: false, message: "Valid repayment ID is required." } };
+  }
   const repRes = await sbRest2(`udhar_repayments?id=eq.${encodeURIComponent(repaymentId)}&limit=1`);
-  if (!repRes.ok || !repRes.data || repRes.data.length === 0) {
+  if (!repRes.ok) {
+    return { status: 503, body: { success: false, message: "Unable to load repayment record right now." } };
+  }
+  if (!repRes.data || repRes.data.length === 0) {
     return { status: 404, body: { success: false, message: "Repayment record not found." } };
   }
   const rep = repRes.data[0];
@@ -105835,10 +106053,21 @@ async function confirmRepaymentRest(authUser, repaymentId) {
     return { status: 403, body: { success: false, message: "Only the lender can confirm receipt of repayment." } };
   }
   const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-  await sbRest2(`udhar_repayments?id=eq.${encodeURIComponent(repaymentId)}`, {
+  let repPatch = await sbRest2(`udhar_repayments?id=eq.${encodeURIComponent(repaymentId)}&status=eq.pending_confirmation`, {
     method: "PATCH",
+    prefer: "return=representation",
     body: { status: "confirmed", confirmed_at: nowIso, confirmed_by: authUser.id, rejection_reason: null }
   });
+  if (!repPatch.ok && repPatch.status === 400) {
+    repPatch = await sbRest2(`udhar_repayments?id=eq.${encodeURIComponent(repaymentId)}&status=eq.pending_confirmation`, {
+      method: "PATCH",
+      prefer: "return=representation",
+      body: { status: "confirmed" }
+    });
+  }
+  if (!repPatch.ok) {
+    return { status: 503, body: { success: false, message: repPatch.error || "Failed to confirm repayment." } };
+  }
   const allRepsRes = await sbRest2(
     `udhar_repayments?link_id=eq.${encodeURIComponent(tx.link_id)}&status=eq.confirmed`
   );
@@ -105849,7 +106078,7 @@ async function confirmRepaymentRest(authUser, repaymentId) {
   const origAmt = parseFloat(tx.original_amount) || 0;
   const newBalance = roundMoney(Math.max(0, origAmt - totalConfirmed));
   const isSettled = newBalance <= 0.01;
-  await sbRest2(`udhar_transactions?link_id=eq.${encodeURIComponent(tx.link_id)}`, {
+  let txPatch = await sbRest2(`udhar_transactions?link_id=eq.${encodeURIComponent(tx.link_id)}`, {
     method: "PATCH",
     body: {
       current_balance: isSettled ? 0 : newBalance,
@@ -105859,6 +106088,19 @@ async function confirmRepaymentRest(authUser, repaymentId) {
       updated_at: nowIso
     }
   });
+  if (!txPatch.ok && txPatch.status === 400) {
+    txPatch = await sbRest2(`udhar_transactions?link_id=eq.${encodeURIComponent(tx.link_id)}`, {
+      method: "PATCH",
+      body: {
+        current_balance: isSettled ? 0 : newBalance,
+        status: isSettled ? "settled" : "confirmed",
+        updated_at: nowIso
+      }
+    });
+  }
+  if (!txPatch.ok) {
+    return { status: 503, body: { success: false, message: txPatch.error || "Failed to update Udhar balance after confirmation." } };
+  }
   if (rep.recorded_by_user_id && rep.recorded_by_user_id !== authUser.id) {
     await createTargetedNotificationRest({
       targetUserId: rep.recorded_by_user_id,
@@ -111335,8 +111577,8 @@ async function handleApiRequest(req, res) {
           return true;
         }
         const isAdminUser = ["admin", "superadmin"].includes(String(authUser.role || "").toLowerCase());
-        const includeDeleted = queryParams.includeDeleted === "true";
-        const scopeAll = isAdminUser && queryParams.scope === "all";
+        const includeDeleted = parsed.query.includeDeleted === "true";
+        const scopeAll = isAdminUser && parsed.query.scope === "all";
         const result = await listUserTransactionsViaProvider({
           userId: scopeAll ? void 0 : authUser.id,
           includeDeleted
@@ -111420,7 +111662,7 @@ async function handleApiRequest(req, res) {
         }
         const txId = txItemMatch[1];
         const isRestore = txItemMatch[2] === "restore";
-        const isPermanent = queryParams.permanent === "true";
+        const isPermanent = parsed.query.permanent === "true";
         const isAdminUser = ["admin", "superadmin"].includes(String(authUser.role || "").toLowerCase());
         const action = isRestore ? "restore" : isPermanent ? "permanent_delete" : "soft_delete";
         const result = await mutateUserTransactionDeleteStateViaProvider({
@@ -113636,6 +113878,59 @@ async function handleApiRequest(req, res) {
           [authUser.id, lookupKey]
         );
         if (reqRes.rows.length === 0) {
+          const alreadyRes = await query(
+            `SELECT uc.id, uc.user_a_id, uc.user_b_id,
+                  u.id AS peer_id, u.full_name, u.email, u.phone, u.avatar_url
+           FROM public.user_connections uc
+           JOIN public.app_users u ON u.id = (CASE WHEN uc.user_a_id = $1 THEN uc.user_b_id ELSE uc.user_a_id END)
+           WHERE (uc.user_a_id = $1 OR uc.user_b_id = $1)
+             AND uc.status = 'connected'
+             AND (uc.id::text = $2 OR uc.user_a_id::text = $2 OR uc.user_b_id::text = $2)
+           LIMIT 1`,
+            [authUser.id, lookupKey]
+          ).catch(() => ({ rows: [] }));
+          if (alreadyRes.rows.length > 0) {
+            const existing = alreadyRes.rows[0];
+            const peerName = (existing.full_name || existing.email?.split("@")[0] || "Friend").trim();
+            await ensureReciprocalContact(
+              authUser.id,
+              {
+                id: existing.peer_id,
+                full_name: peerName,
+                email: existing.email,
+                phone: existing.phone,
+                avatar_url: existing.avatar_url
+              },
+              "Friend"
+            ).catch(() => {
+            });
+            await ensureReciprocalContact(existing.peer_id, authUser, "Friend").catch(() => {
+            });
+            await updateConnectionRequestNotificationsState({
+              requestId: String(existing.id),
+              requesterId: existing.peer_id,
+              receiverId: authUser.id,
+              status: "accepted"
+            }).catch(() => {
+            });
+            return {
+              status: 200,
+              body: {
+                success: true,
+                alreadyConnected: true,
+                status: "connected",
+                message: `You are already connected with ${peerName}.`,
+                connectedUser: {
+                  id: existing.peer_id,
+                  name: peerName,
+                  displayName: peerName,
+                  fullName: peerName,
+                  avatarUrl: existing.avatar_url || null,
+                  isVerified: true
+                }
+              }
+            };
+          }
           return { status: 404, body: { success: false, code: "REQUEST_NOT_FOUND", message: "Pending connection request not found." } };
         }
         const pending = reqRes.rows[0];
@@ -114826,19 +115121,19 @@ async function handleApiRequest(req, res) {
         }
         try {
           let whereMatchSql = "";
-          let queryParams2 = [];
+          let queryParams = [];
           if (classified.mode === "email_exact") {
             whereMatchSql = `LOWER(TRIM(u.email)) = $2`;
-            queryParams2 = [authUser.id, classified.normalized];
+            queryParams = [authUser.id, classified.normalized];
           } else if (classified.mode === "phone_exact") {
             whereMatchSql = `(
             REGEXP_REPLACE(COALESCE(u.phone, ''), '[^0-9]', '', 'g') = $2
             OR RIGHT(REGEXP_REPLACE(COALESCE(u.phone, ''), '[^0-9]', '', 'g'), 10) = $3
           ) AND LENGTH(REGEXP_REPLACE(COALESCE(u.phone, ''), '[^0-9]', '', 'g')) >= 10`;
-            queryParams2 = [authUser.id, classified.digitsOnly, classified.last10Digits];
+            queryParams = [authUser.id, classified.digitsOnly, classified.last10Digits];
           } else {
             whereMatchSql = `(LOWER(u.full_name) LIKE $2 OR LOWER(COALESCE(u.email, '')) LIKE $2)`;
-            queryParams2 = [authUser.id, `%${classified.normalized}%`];
+            queryParams = [authUser.id, `%${classified.normalized}%`];
           }
           const usersRes = await query(
             `SELECT u.id, u.full_name, u.email, u.phone, u.avatar_url, u.role, u.status,
@@ -114880,7 +115175,7 @@ async function handleApiRequest(req, res) {
              AND ${whereMatchSql}
            ORDER BY (u.id = $1) ASC, u.full_name ASC
            LIMIT 15`,
-            queryParams2
+            queryParams
           );
           const sanitizedUsers = usersRes.rows.filter((u) => isDiscoverableNormalUser(u)).map((u) => {
             const isSelf = u.id === authUser.id;
@@ -116016,14 +116311,35 @@ async function handleApiRequest(req, res) {
           accepted_by: authUser.id,
           responded_at: nowIso
         });
-        const updRes = await query(
-          `UPDATE public.udhar_transactions 
-         SET status = 'confirmed', confirmation_status = 'confirmed', notes = $2, updated_at = NOW() 
-         WHERE link_id = $1 AND status = 'pending_confirmation'
-         RETURNING id`,
-          [tx.link_id, updatedPackedNotes]
-        );
-        if (updRes.rows.length === 0) {
+        let updRows = [];
+        try {
+          const r2 = await query(
+            `UPDATE public.udhar_transactions 
+           SET status = 'confirmed', confirmation_status = 'confirmed', notes = $2, updated_at = NOW() 
+           WHERE link_id = $1 AND status = 'pending_confirmation'
+           RETURNING id`,
+            [tx.link_id, updatedPackedNotes]
+          );
+          updRows = r2.rows;
+        } catch {
+          const r2 = await query(
+            `UPDATE public.udhar_transactions 
+           SET status = 'confirmed', notes = $2, updated_at = NOW() 
+           WHERE link_id = $1 AND status = 'pending_confirmation'
+           RETURNING id`,
+            [tx.link_id, updatedPackedNotes]
+          );
+          updRows = r2.rows;
+        }
+        if (updRows.length === 0) {
+          await query(`UPDATE public.notifications SET is_active = FALSE WHERE related_entity_id = $1 OR related_entity_id = $2`, [tx.link_id, tx.id]).catch(() => {
+          });
+          await query(
+            `UPDATE public.user_notifications SET is_deleted = TRUE, deleted_at = NOW()
+           WHERE related_entity_id = $1 OR related_entity_id = $2 OR metadata->>'linkId' = $1`,
+            [tx.link_id, tx.id]
+          ).catch(() => {
+          });
           sendJson6(res, 409, { success: false, code: "CONCURRENT_MODIFICATION", message: "This Udhar request has already been accepted, rejected, or cancelled." });
           return true;
         }
@@ -118313,7 +118629,7 @@ async function handleApiRequest(req, res) {
           return true;
         }
         if (method === "PUT") {
-          const body = await readJsonBody(req);
+          const body = await parseJsonBody6(req);
           const upiId = String(body.upiId || body.upi_id || "").trim();
           const payeeName = String(body.payeeName || body.payee_name || "").trim().slice(0, 100);
           const paymentNote = String(body.paymentNote || body.payment_note || "").trim().slice(0, 80);
@@ -118466,14 +118782,14 @@ async function handleApiRequest(req, res) {
         });
         return true;
       }
-      const notifConnActionMatch = pathname.match(/^\/api\/notifications\/([a-zA-Z0-9_-]+)\/connection-action$/);
+      const notifConnActionMatch = pathname.match(/^\/api\/notifications\/([a-zA-Z0-9_.:%-]+)\/connection-action$/);
       if (notifConnActionMatch && method === "POST") {
         const authUser = await authenticateRequest(req);
         if (!authUser) {
           sendJson6(res, 401, { success: false, message: "Authentication required." });
           return true;
         }
-        const notifId = notifConnActionMatch[1];
+        const notifId = decodeURIComponent(notifConnActionMatch[1]);
         const body = await parseJsonBody6(req);
         const action = String(body.action || "").trim().toLowerCase();
         if (action !== "accept" && action !== "reject") {
@@ -118496,7 +118812,8 @@ async function handleApiRequest(req, res) {
           return true;
         }
         const meta = notifRow.metadata && typeof notifRow.metadata === "object" ? notifRow.metadata : {};
-        if (meta.actionType !== "udhar_connection_request") {
+        const isConnectionReqNotif = meta.actionType === "udhar_connection_request" || notifRow.type === "udhar_connection_request" || notifRow.related_entity_type === "user_connection";
+        if (!isConnectionReqNotif) {
           sendJson6(res, 400, {
             success: false,
             message: "This notification is informational and does not support connection approval actions."
@@ -118513,27 +118830,33 @@ async function handleApiRequest(req, res) {
           });
           return true;
         }
+        const requesterHint = String(meta.requesterUserId || meta.requesterId || "").trim() || null;
         const requestKey = String(
-          meta.requestId || meta.connectionId || notifRow.related_entity_id || meta.requesterUserId || meta.requesterId || ""
+          meta.requestId || meta.connectionId || notifRow.related_entity_id || requesterHint || ""
         ).trim();
-        if (!requestKey) {
+        if (!requestKey && !requesterHint) {
           sendJson6(res, 400, { success: false, message: "Missing connection request reference." });
           return true;
         }
+        const restOpts = { requesterUserIdHint: requesterHint, notificationId: notifId };
         let actionResult;
         if (isDatabaseAvailable()) {
           try {
-            actionResult = action === "accept" ? await acceptConnectionRequestPg(authUser, requestKey) : await rejectConnectionRequestPg(authUser, requestKey);
+            actionResult = action === "accept" ? await acceptConnectionRequestPg(authUser, requestKey || requesterHint) : await rejectConnectionRequestPg(authUser, requestKey || requesterHint);
+            if (actionResult.status === 404 && requesterHint) {
+              actionResult = action === "accept" ? await acceptConnectionRequestRest(authUser, requestKey || requesterHint, restOpts) : await rejectConnectionRequestRest(authUser, requestKey || requesterHint, restOpts);
+            }
           } catch {
-            actionResult = action === "accept" ? await acceptConnectionRequestRest(authUser, requestKey) : await rejectConnectionRequestRest(authUser, requestKey);
+            actionResult = action === "accept" ? await acceptConnectionRequestRest(authUser, requestKey || requesterHint, restOpts) : await rejectConnectionRequestRest(authUser, requestKey || requesterHint, restOpts);
           }
         } else {
-          actionResult = action === "accept" ? await acceptConnectionRequestRest(authUser, requestKey) : await rejectConnectionRequestRest(authUser, requestKey);
+          actionResult = action === "accept" ? await acceptConnectionRequestRest(authUser, requestKey || requesterHint, restOpts) : await rejectConnectionRequestRest(authUser, requestKey || requesterHint, restOpts);
         }
         if (actionResult.status === 404) {
           await updateConnectionRequestNotificationsState({
+            notificationId: notifId,
             requestId: requestKey,
-            requesterId: meta.requesterUserId || meta.requesterId || null,
+            requesterId: requesterHint,
             receiverId: authUser.id,
             status: "cancelled"
           }).catch(() => {
@@ -118551,8 +118874,9 @@ async function handleApiRequest(req, res) {
         }
         const resolvedStatus = action === "accept" ? "accepted" : "rejected";
         await updateConnectionRequestNotificationsState({
+          notificationId: notifId,
           requestId: requestKey,
-          requesterId: meta.requesterUserId || meta.requesterId || null,
+          requesterId: requesterHint,
           receiverId: authUser.id,
           status: resolvedStatus
         }).catch(() => {

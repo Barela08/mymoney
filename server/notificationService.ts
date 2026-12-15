@@ -1706,18 +1706,30 @@ export async function notifyQrConnected(params: {
  * Updates in-app notification metadata when a Method A connection request is accepted, rejected, cancelled, or auto-resolved.
  */
 export async function updateConnectionRequestNotificationsState(params: {
+  notificationId?: string | null;
   requestId?: string | null;
   requesterId?: string | null;
   receiverId?: string | null;
   status: 'accepted' | 'rejected' | 'cancelled';
 }) {
   const now = new Date().toISOString();
+  const notificationId = params.notificationId ? String(params.notificationId) : null;
   const requestId = params.requestId ? String(params.requestId) : null;
   const requesterId = params.requesterId ? String(params.requesterId) : null;
   const receiverId = params.receiverId ? String(params.receiverId) : null;
 
   if (isDatabaseAvailable()) {
     try {
+      if (notificationId) {
+        await query(
+          `UPDATE public.user_notifications
+           SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('requestStatus', $2::text, 'resolvedAt', $3::text),
+               is_read = TRUE,
+               read_at = COALESCE(read_at, NOW())
+           WHERE id::text = $1 AND is_deleted = FALSE`,
+          [notificationId, params.status, now]
+        ).catch(() => {});
+      }
       if (requestId) {
         await query(
           `UPDATE public.user_notifications
@@ -1730,7 +1742,7 @@ export async function updateConnectionRequestNotificationsState(params: {
                OR metadata->>'connectionId' = $1
                OR metadata->>'requestId' = $1
              )
-             AND (metadata->>'actionType' = 'udhar_connection_request' OR related_entity_type = 'user_connection')`,
+             AND (type = 'udhar_connection_request' OR metadata->>'actionType' = 'udhar_connection_request' OR related_entity_type = 'user_connection')`,
           [requestId, params.status, now]
         ).catch(() => {});
       }
@@ -1742,9 +1754,9 @@ export async function updateConnectionRequestNotificationsState(params: {
                read_at = COALESCE(read_at, NOW())
            WHERE is_deleted = FALSE
              AND user_id = $2
-             AND metadata->>'actionType' = 'udhar_connection_request'
+             AND (type = 'udhar_connection_request' OR metadata->>'actionType' = 'udhar_connection_request')
              AND COALESCE(metadata->>'requestStatus', 'pending') = 'pending'
-             AND (metadata->>'requesterId' = $1 OR related_entity_id = $1)`,
+             AND (metadata->>'requesterId' = $1 OR metadata->>'requesterUserId' = $1 OR related_entity_id = $1 OR related_entity_id = ($1 || ':' || $2))`,
           [requesterId, receiverId, params.status, now]
         ).catch(() => {});
       }

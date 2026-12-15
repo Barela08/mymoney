@@ -974,44 +974,80 @@ export async function getUserNotificationByIdFallback(userId: string, notifId: s
   );
 }
 
+export function listConnectionRequestNotificationsFallback(authUserId: string): any[] {
+  if (!authUserId) return [];
+  const store = readNotifStore();
+  return store.userNotifications.filter((n) => {
+    if (!n || n.is_deleted) return false;
+    const meta = (n.metadata && typeof n.metadata === 'object' ? n.metadata : {}) as Record<string, any>;
+    const isConnReq =
+      n.type === 'udhar_connection_request' ||
+      meta.actionType === 'udhar_connection_request' ||
+      n.related_entity_type === 'user_connection';
+    if (!isConnReq) return false;
+    return (
+      n.user_id === authUserId ||
+      meta.receiverId === authUserId ||
+      meta.requesterId === authUserId ||
+      meta.requesterUserId === authUserId
+    );
+  });
+}
+
 export async function updateConnectionRequestNotificationsFallback(params: {
+  notificationId?: string | null;
   requestId?: string | null;
   requesterId?: string | null;
   receiverId?: string | null;
   status: 'accepted' | 'rejected' | 'cancelled';
 }): Promise<void> {
   const now = new Date().toISOString();
+  const notificationId = params.notificationId ? String(params.notificationId) : null;
   const requestId = params.requestId ? String(params.requestId) : null;
   const requesterId = params.requesterId ? String(params.requesterId) : null;
   const receiverId = params.receiverId ? String(params.receiverId) : null;
+  const pairComposite = requesterId && receiverId ? `${requesterId}:${receiverId}` : null;
 
   const targetUserIds = Array.from(new Set([receiverId, requesterId].filter(Boolean) as string[]));
 
+  const matchesNotificationRow = (row: any) => {
+    if (!row || row.is_deleted) return false;
+    const meta = (row.metadata && typeof row.metadata === 'object' ? row.metadata : {}) as Record<string, any>;
+    const isConnReq =
+      row.type === 'udhar_connection_request' ||
+      meta.actionType === 'udhar_connection_request' ||
+      row.related_entity_type === 'user_connection';
+    if (!isConnReq) return false;
+
+    const matchesId = Boolean(notificationId && String(row.id) === notificationId);
+    const matchesReqId = Boolean(
+      requestId &&
+        (row.related_entity_id === requestId ||
+          meta.connectionId === requestId ||
+          meta.requestId === requestId ||
+          (pairComposite && (row.related_entity_id === pairComposite || meta.requestId === pairComposite)))
+    );
+    const rowRequester = meta.requesterId || meta.requesterUserId;
+    const matchesPair = Boolean(
+      requesterId &&
+        receiverId &&
+        ((rowRequester === requesterId && (meta.receiverId === receiverId || row.user_id === receiverId)) ||
+          (row.related_entity_id === requesterId && row.user_id === receiverId) ||
+          (pairComposite && row.related_entity_id === pairComposite))
+    );
+    if (!matchesId && !matchesReqId && !matchesPair) return false;
+    if (!matchesId && meta.requestStatus && meta.requestStatus !== 'pending') return false;
+    return true;
+  };
+
   for (const uid of targetUserIds) {
     const sbRes = await sbRestRequest<any[]>(
-      `user_notifications?user_id=eq.${encodeURIComponent(uid)}&is_deleted=eq.false&select=*&order=created_at.desc&limit=50`
+      `user_notifications?user_id=eq.${encodeURIComponent(uid)}&is_deleted=eq.false&select=*&order=created_at.desc&limit=100`
     );
     if (sbRes.ok && Array.isArray(sbRes.data)) {
       for (const row of sbRes.data) {
-        const meta = (row?.metadata && typeof row.metadata === 'object' ? row.metadata : {}) as Record<string, any>;
-        const isConnReq =
-          meta.actionType === 'udhar_connection_request' ||
-          row?.related_entity_type === 'user_connection';
-        if (!isConnReq) continue;
-        const matchesReqId = Boolean(
-          requestId &&
-            (row.related_entity_id === requestId || meta.connectionId === requestId || meta.requestId === requestId)
-        );
-        const matchesPair = Boolean(
-          requesterId &&
-            receiverId &&
-            meta.actionType === 'udhar_connection_request' &&
-            ((meta.requesterId === requesterId && (meta.receiverId === receiverId || row.user_id === receiverId)) ||
-              (row.related_entity_id === requesterId && row.user_id === receiverId))
-        );
-        if (!matchesReqId && !matchesPair) continue;
-        if (meta.requestStatus && meta.requestStatus !== 'pending') continue;
-
+        if (!matchesNotificationRow(row)) continue;
+        const meta = (row.metadata && typeof row.metadata === 'object' ? row.metadata : {}) as Record<string, any>;
         const nextMeta = {
           ...meta,
           requestStatus: params.status,
@@ -1029,29 +1065,32 @@ export async function updateConnectionRequestNotificationsFallback(params: {
     }
   }
 
+  // Also ensure direct update if notificationId was outside top 100
+  if (notificationId) {
+    const directRes = await sbRestRequest<any[]>(
+      `user_notifications?id=eq.${encodeURIComponent(notificationId)}&is_deleted=eq.false&select=*&limit=1`
+    );
+    if (directRes.ok && Array.isArray(directRes.data) && directRes.data[0]) {
+      const row = directRes.data[0];
+      const meta = (row.metadata && typeof row.metadata === 'object' ? row.metadata : {}) as Record<string, any>;
+      if (meta.requestStatus !== params.status) {
+        await sbRestRequest(`user_notifications?id=eq.${encodeURIComponent(notificationId)}`, {
+          method: 'PATCH',
+          body: {
+            metadata: { ...meta, requestStatus: params.status, resolvedAt: now },
+            is_read: true,
+            read_at: row.read_at || now,
+          },
+        });
+      }
+    }
+  }
+
   const store = readNotifStore();
   let changed = false;
   for (const n of store.userNotifications) {
-    if (!n || n.is_deleted) continue;
+    if (!matchesNotificationRow(n)) continue;
     const meta = (n.metadata && typeof n.metadata === 'object' ? n.metadata : {}) as Record<string, any>;
-    const isConnReq =
-      meta.actionType === 'udhar_connection_request' ||
-      n.related_entity_type === 'user_connection';
-    if (!isConnReq) continue;
-    const matchesReqId = Boolean(
-      requestId &&
-        (n.related_entity_id === requestId || meta.connectionId === requestId || meta.requestId === requestId)
-    );
-    const matchesPair = Boolean(
-      requesterId &&
-        receiverId &&
-        meta.actionType === 'udhar_connection_request' &&
-        ((meta.requesterId === requesterId && (meta.receiverId === receiverId || n.user_id === receiverId)) ||
-          (n.related_entity_id === requesterId && n.user_id === receiverId))
-    );
-    if (!matchesReqId && !matchesPair) continue;
-    if (meta.requestStatus && meta.requestStatus !== 'pending') continue;
-
     n.metadata = {
       ...meta,
       requestStatus: params.status,

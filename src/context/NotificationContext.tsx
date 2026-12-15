@@ -263,6 +263,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     };
 
     window.addEventListener('mymoney:notifications-refresh', onRefreshEvent);
+    window.addEventListener('mymoney:udhar-updated', onRefreshEvent);
     window.addEventListener('focus', onFocusOrVisible);
     document.addEventListener('visibilitychange', onFocusOrVisible);
     const unsubRealtime = user?.id
@@ -274,6 +275,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     return () => {
       clearInterval(interval);
       window.removeEventListener('mymoney:notifications-refresh', onRefreshEvent);
+      window.removeEventListener('mymoney:udhar-updated', onRefreshEvent);
       window.removeEventListener('focus', onFocusOrVisible);
       document.removeEventListener('visibilitychange', onFocusOrVisible);
       unsubRealtime();
@@ -350,7 +352,10 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       void refreshNotifications();
       return { success: true, message: res.message, status: res.status || resolvedStatus };
     } catch (err: any) {
-      void refreshNotifications();
+      if (err?.status === 409 || err?.status === 404) {
+        dispatchUdharUpdated();
+      }
+      await refreshNotifications().catch(() => {});
       throw err;
     }
   };
@@ -392,7 +397,10 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       void refreshNotifications();
       return { success: true, message: res.message, status: resolvedStatus };
     } catch (err: any) {
-      void refreshNotifications();
+      if (err?.status === 409 || err?.status === 404) {
+        dispatchUdharUpdated();
+      }
+      await refreshNotifications().catch(() => {});
       throw err;
     }
   };

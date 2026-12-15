@@ -1328,3 +1328,163 @@ export function parseConnectionRequestKey(rawKey: string | null | undefined): Pa
   return { valid: false, kind: 'invalid', raw, uuid: null, requesterUserId: null, targetUserId: null };
 }
 
+export interface ExtractedPendingConnectionRequest {
+  id: string;
+  notificationId: string;
+  user_a_id: string;
+  user_b_id: string;
+  relationship_type: string;
+  requested_via: string;
+  connection_method: string;
+  created_at: string;
+  requesterName?: string | null;
+  requesterAvatar?: string | null;
+}
+
+/**
+ * Extracts active pending Udhar connection requests stored inside `user_notifications` rows.
+ * Note: `createNotification` stores `type = 'info'` while placing `'udhar_connection_request'`
+ * inside `metadata.actionType`, so callers MUST NOT filter by `type = 'udhar_connection_request'`.
+ */
+export function extractPendingConnectionRequestsFromNotifications(
+  rows: Array<{
+    id?: string | null;
+    user_id?: string | null;
+    type?: string | null;
+    category?: string | null;
+    related_entity_type?: string | null;
+    related_entity_id?: string | null;
+    is_deleted?: boolean | null;
+    metadata?: Record<string, any> | null;
+    created_at?: string | null;
+  }>,
+  alreadyConnectedUserIds?: Set<string>
+): ExtractedPendingConnectionRequest[] {
+  const results: ExtractedPendingConnectionRequest[] = [];
+  const seenPairs = new Set<string>();
+
+  for (const row of rows || []) {
+    if (!row || row.is_deleted) continue;
+    const meta = row.metadata && typeof row.metadata === 'object' ? row.metadata : {};
+    const actionType = String(meta.actionType || '').trim();
+    const isConnReq =
+      row.type === 'udhar_connection_request' ||
+      actionType === 'udhar_connection_request' ||
+      row.related_entity_type === 'user_connection';
+    if (!isConnReq) continue;
+
+    const reqStatus = String(meta.requestStatus || 'pending').toLowerCase().trim();
+    if (reqStatus !== 'pending') continue;
+
+    let requesterId = String(meta.requesterId || meta.requesterUserId || '').trim();
+    let receiverId = String(meta.receiverId || row.user_id || '').trim();
+
+    if ((!requesterId || !receiverId) && row.related_entity_id) {
+      const parsedEntity = parseConnectionRequestKey(String(row.related_entity_id));
+      if (parsedEntity.kind === 'composite') {
+        if (!requesterId && parsedEntity.requesterUserId) requesterId = parsedEntity.requesterUserId;
+        if (!receiverId && parsedEntity.targetUserId) receiverId = parsedEntity.targetUserId;
+      } else if (parsedEntity.kind === 'uuid' && parsedEntity.uuid) {
+        if (!requesterId && receiverId && parsedEntity.uuid !== receiverId) {
+          requesterId = parsedEntity.uuid;
+        }
+      }
+    }
+
+    if (!isValidUuid(requesterId) || !isValidUuid(receiverId) || requesterId === receiverId) {
+      continue;
+    }
+
+    if (alreadyConnectedUserIds && (alreadyConnectedUserIds.has(requesterId) && alreadyConnectedUserIds.has(receiverId))) {
+      continue;
+    }
+
+    const pairKey = `${requesterId}:${receiverId}`;
+    if (seenPairs.has(pairKey)) continue;
+    seenPairs.add(pairKey);
+
+    const requestId = String(meta.requestId || meta.connectionId || row.related_entity_id || pairKey).trim();
+
+    results.push({
+      id: requestId || pairKey,
+      notificationId: String(row.id || ''),
+      user_a_id: requesterId,
+      user_b_id: receiverId,
+      relationship_type: String(meta.relationshipType || 'Friend'),
+      requested_via: String(meta.requestedVia || 'search'),
+      connection_method: String(meta.connectionMethod || 'SEARCH'),
+      created_at: row.created_at || new Date().toISOString(),
+      requesterName: typeof meta.requesterName === 'string' ? meta.requesterName : null,
+      requesterAvatar: typeof meta.requesterAvatar === 'string' ? meta.requesterAvatar : null,
+    });
+  }
+
+  return results;
+}
+
+/**
+ * Resolves how a contact should be upserted into `udhar_contacts` without overwriting
+ * another connected person who happens to share the same display name.
+ */
+export function resolveUniqueContactName(
+  desiredName: string,
+  existingContacts: Array<{
+    id?: string | null;
+    name?: string | null;
+    linked_user_id?: string | null;
+  }>,
+  linkedUserId: string | null
+): {
+  matchedContactId: string | null;
+  resolvedName: string;
+} {
+  const cleanName = (desiredName || '').trim() || 'Contact';
+  const normalizedDesired = cleanName.toLowerCase();
+  const list = Array.isArray(existingContacts) ? existingContacts : [];
+
+  // 1. Exact match by linked_user_id first
+  if (linkedUserId) {
+    const byLinked = list.find((c) => c.linked_user_id === linkedUserId && c.id);
+    if (byLinked && byLinked.id) {
+      return {
+        matchedContactId: String(byLinked.id),
+        resolvedName: cleanName,
+      };
+    }
+  }
+
+  // 2. Same-name contact only merges when it is unlinked OR shares the same linked_user_id
+  const safeSameName = list.find(
+    (c) =>
+      c.id &&
+      (c.name || '').trim().toLowerCase() === normalizedDesired &&
+      (!linkedUserId || !c.linked_user_id || c.linked_user_id === linkedUserId)
+  );
+  if (safeSameName && safeSameName.id) {
+    return {
+      matchedContactId: String(safeSameName.id),
+      resolvedName: cleanName,
+    };
+  }
+
+  // 3. Disambiguate if another person already holds this exact (user_id, name) key
+  const takenNames = new Set(
+    list
+      .map((c) => (c.name || '').trim().toLowerCase())
+      .filter(Boolean)
+  );
+
+  if (!takenNames.has(normalizedDesired)) {
+    return { matchedContactId: null, resolvedName: cleanName };
+  }
+
+  // Also verify if the matched name belongs to a different linked_user_id or local contact when linkedUserId is null
+  let suffix = 2;
+  while (takenNames.has(`${normalizedDesired} (${suffix})`)) {
+    suffix += 1;
+  }
+  return {
+    matchedContactId: null,
+    resolvedName: `${cleanName} (${suffix})`,
+  };
+}

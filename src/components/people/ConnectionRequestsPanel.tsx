@@ -61,6 +61,9 @@ export const ConnectionRequestsPanel: React.FC<ConnectionRequestsPanelProps> = (
     try {
       setActingId(request.id);
       const res = await udharDeletionApi.respondToConnectionRequest(request.id, action);
+      setIncoming((prev) =>
+        prev.filter((item) => item.id !== request.id && item.requesterUserId !== request.requesterUserId)
+      );
       toast.success(
         action === 'accept' ? 'Connection Accepted' : 'Request Declined',
         res.message ||
@@ -71,6 +74,10 @@ export const ConnectionRequestsPanel: React.FC<ConnectionRequestsPanelProps> = (
       await load();
       if (onChanged) onChanged();
     } catch (err: any) {
+      if (err?.status === 409 || err?.status === 404) {
+        await load();
+        if (onChanged) onChanged();
+      }
       toast.error('Action Failed', err?.message || 'Could not update this request.');
     } finally {
       setActingId(null);

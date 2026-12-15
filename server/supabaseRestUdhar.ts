@@ -1,6 +1,9 @@
 import crypto from 'crypto';
 import { isDiscoverableNormalUser, type AuthenticatedUser } from './auth.js';
-import { purgeUdharNotificationsFallback } from './supabaseRestFallback.js';
+import {
+  listConnectionRequestNotificationsFallback,
+  purgeUdharNotificationsFallback,
+} from './supabaseRestFallback.js';
 import { getSavedUpiProfileForUser, getLatestUpiConsentInfo } from './userAccountExtensions.js';
 import {
   createNotification,
@@ -36,6 +39,9 @@ import {
   unpackStructuredNote,
   roundMoney,
   parseConnectionRequestKey,
+  extractPendingConnectionRequestsFromNotifications,
+  resolveUniqueContactName,
+  isValidUuid,
   type UdharCreationMethod,
 } from '../src/lib/sharedUdharEngine.js';
 
@@ -314,71 +320,78 @@ async function upsertUdharContactRest(payload: {
   updated_at: string;
 }): Promise<{ ok: boolean; status: number; data: any[] | null; error?: string }> {
   const cleanName = payload.name.trim();
-  const normalizedName = cleanName.toLowerCase();
   const cleanPayload = { ...payload, name: cleanName };
 
-  // 1. Deduplicate by linked_user_id first (prevents duplicate rows when user renames or connects)
-  if (cleanPayload.linked_user_id) {
-    const byLink = await sbRest<any[]>(
-      `udhar_contacts?user_id=eq.${encodeURIComponent(cleanPayload.user_id)}&linked_user_id=eq.${encodeURIComponent(cleanPayload.linked_user_id)}&limit=1`
-    );
-    if (byLink.ok && byLink.data && byLink.data.length > 0) {
-      const existing = byLink.data[0];
-      return sbRest<any[]>(`udhar_contacts?id=eq.${encodeURIComponent(existing.id)}`, {
-        method: 'PATCH',
-        prefer: 'return=representation',
-        body: {
-          ...cleanPayload,
-          email: cleanPayload.email ?? existing.email ?? null,
-          phone: cleanPayload.phone ?? existing.phone ?? null,
-          photo_url: cleanPayload.photo_url ?? existing.photo_url ?? null,
-          notes: cleanPayload.notes ?? existing.notes ?? null,
-        },
-      });
-    }
-  }
-
-  // 2. Deduplicate case-insensitively by trimmed name so "Rahul" and "rahul" never duplicate
+  // Fetch existing contacts for this user so we can match safely by linked_user_id
+  // or disambiguate same-name collisions without overwriting a different connected person.
   const allForUser = await sbRest<any[]>(
     `udhar_contacts?user_id=eq.${encodeURIComponent(cleanPayload.user_id)}&select=id,name,email,phone,photo_url,notes,linked_user_id`
   );
-  if (allForUser.ok && Array.isArray(allForUser.data)) {
-    const matchedByName = allForUser.data.find(
-      (c) =>
-        (c.name || '').trim().toLowerCase() === normalizedName &&
-        (!cleanPayload.linked_user_id || !c.linked_user_id || c.linked_user_id === cleanPayload.linked_user_id)
-    );
-    if (matchedByName) {
-      return sbRest<any[]>(`udhar_contacts?id=eq.${encodeURIComponent(matchedByName.id)}`, {
+  const existingRows = allForUser.ok && Array.isArray(allForUser.data) ? allForUser.data : [];
+  const resolution = resolveUniqueContactName(cleanName, existingRows, cleanPayload.linked_user_id);
+
+  if (resolution.matchedContactId) {
+    const matched = existingRows.find((c) => String(c.id) === resolution.matchedContactId);
+    const patchBody = {
+      ...cleanPayload,
+      name: resolution.resolvedName,
+      email: cleanPayload.email ?? matched?.email ?? null,
+      phone: cleanPayload.phone ?? matched?.phone ?? null,
+      photo_url: cleanPayload.photo_url ?? matched?.photo_url ?? null,
+      notes: cleanPayload.notes ?? matched?.notes ?? null,
+      linked_user_id: cleanPayload.linked_user_id || matched?.linked_user_id || null,
+    };
+    let patchRes = await sbRest<any[]>(`udhar_contacts?id=eq.${encodeURIComponent(resolution.matchedContactId)}`, {
+      method: 'PATCH',
+      prefer: 'return=representation',
+      body: patchBody,
+    });
+    if (!patchRes.ok && patchRes.status === 400) {
+      patchRes = await sbRest<any[]>(`udhar_contacts?id=eq.${encodeURIComponent(resolution.matchedContactId)}`, {
         method: 'PATCH',
         prefer: 'return=representation',
         body: {
-          ...cleanPayload,
-          email: cleanPayload.email ?? matchedByName.email ?? null,
-          phone: cleanPayload.phone ?? matchedByName.phone ?? null,
-          photo_url: cleanPayload.photo_url ?? matchedByName.photo_url ?? null,
-          notes: cleanPayload.notes ?? matchedByName.notes ?? null,
-          linked_user_id: cleanPayload.linked_user_id || matchedByName.linked_user_id || null,
+          user_id: cleanPayload.user_id,
+          name: resolution.resolvedName,
+          email: patchBody.email,
+          phone: patchBody.phone,
+          relationship_type: cleanPayload.relationship_type,
+          linked_user_id: patchBody.linked_user_id,
         },
       });
     }
+    return patchRes;
   }
 
-  // 3. Insert / merge on unique constraint fallback
-  const res = await sbRest<any[]>('udhar_contacts?on_conflict=user_id,name', {
-    method: 'POST',
-    prefer: 'resolution=merge-duplicates,return=representation',
-    body: cleanPayload,
-  });
-  if (res.ok && res.data && res.data.length > 0) {
-    return res;
-  }
-
-  return sbRest<any[]>('udhar_contacts', {
+  const insertBody = { ...cleanPayload, name: resolution.resolvedName };
+  let insRes = await sbRest<any[]>('udhar_contacts', {
     method: 'POST',
     prefer: 'return=representation',
-    body: cleanPayload,
+    body: insertBody,
   });
+  if (!insRes.ok && insRes.status === 400) {
+    insRes = await sbRest<any[]>('udhar_contacts', {
+      method: 'POST',
+      prefer: 'return=representation',
+      body: {
+        user_id: cleanPayload.user_id,
+        name: resolution.resolvedName,
+        email: cleanPayload.email,
+        phone: cleanPayload.phone,
+        relationship_type: cleanPayload.relationship_type,
+        linked_user_id: cleanPayload.linked_user_id,
+      },
+    });
+  }
+  if (!insRes.ok && (String(insRes.error || '').includes('23505') || insRes.status === 409)) {
+    const disambiguated = `${cleanName} (${Date.now().toString().slice(-4)})`;
+    insRes = await sbRest<any[]>('udhar_contacts', {
+      method: 'POST',
+      prefer: 'return=representation',
+      body: { ...insertBody, name: disambiguated },
+    });
+  }
+  return insRes;
 }
 
 async function ensureConnectionAndReciprocalContactsRest(
@@ -743,7 +756,8 @@ export async function searchUsersRest(authUser: AuthenticatedUser, rawQuery: str
       }
     }
   }
-  for (const fb of fallbackPendingRequests.values()) {
+  const persistedForSearch = await fetchPersistedPendingRequestsRest(authUser.id);
+  for (const fb of [...fallbackPendingRequests.values(), ...persistedForSearch]) {
     if (fb.user_a_id === authUser.id || fb.user_b_id === authUser.id) {
       const isOutgoing = fb.user_a_id === authUser.id;
       const otherId = isOutgoing ? fb.user_b_id : fb.user_a_id;
@@ -808,44 +822,37 @@ export async function searchUsersRest(authUser: AuthenticatedUser, rawQuery: str
 // ============================================================================
 interface FallbackPendingRequest {
   id: string;
+  notificationId?: string;
   user_a_id: string;
   user_b_id: string;
   relationship_type: string;
   requested_via: string;
   connection_method: string;
   created_at: string;
+  requesterName?: string | null;
+  requesterAvatar?: string | null;
 }
 const fallbackPendingRequests = new Map<string, FallbackPendingRequest>();
 
 async function fetchPersistedPendingRequestsRest(authUserId: string): Promise<FallbackPendingRequest[]> {
+  const encodedUser = encodeURIComponent(authUserId);
   const res = await sbRest<any[]>(
-    `user_notifications?type=eq.udhar_connection_request&is_deleted=eq.false&or=(user_id.eq.${encodeURIComponent(authUserId)},metadata->>requesterId.eq.${encodeURIComponent(authUserId)})&select=id,user_id,related_entity_id,metadata,created_at&order=created_at.desc`
+    `user_notifications?is_deleted=eq.false&or=(user_id.eq.${encodedUser},metadata->>requesterId.eq.${encodedUser},metadata->>requesterUserId.eq.${encodedUser})&select=id,user_id,type,category,related_entity_type,related_entity_id,metadata,created_at&order=created_at.desc&limit=100`
   ).catch(() => ({ ok: false, data: null as any[] | null }));
 
-  if (!res.ok || !Array.isArray(res.data)) return [];
-  const results: FallbackPendingRequest[] = [];
-  const seenPairs = new Set<string>();
-  for (const row of res.data) {
-    const meta = row.metadata && typeof row.metadata === 'object' ? row.metadata : {};
-    const reqStatus = String(meta.requestStatus || 'pending').toLowerCase();
-    if (reqStatus !== 'pending') continue;
-    const requesterId = String(meta.requesterId || meta.requesterUserId || '').trim();
-    const receiverId = String(meta.receiverId || row.user_id || '').trim();
-    if (!requesterId || !receiverId || requesterId === receiverId) continue;
-    const pairKey = `${requesterId}:${receiverId}`;
-    if (seenPairs.has(pairKey)) continue;
-    seenPairs.add(pairKey);
-    results.push({
-      id: String(meta.requestId || row.related_entity_id || pairKey),
-      user_a_id: requesterId,
-      user_b_id: receiverId,
-      relationship_type: String(meta.relationshipType || 'Friend'),
-      requested_via: String(meta.requestedVia || 'search'),
-      connection_method: String(meta.connectionMethod || 'SEARCH'),
-      created_at: row.created_at || new Date().toISOString(),
-    });
+  const mergedRows = new Map<string, any>();
+  if (res.ok && Array.isArray(res.data)) {
+    for (const r of res.data) {
+      if (r?.id) mergedRows.set(String(r.id), r);
+    }
   }
-  return results;
+  for (const localRow of listConnectionRequestNotificationsFallback(authUserId)) {
+    if (localRow?.id && !mergedRows.has(String(localRow.id))) {
+      mergedRows.set(String(localRow.id), localRow);
+    }
+  }
+
+  return extractPendingConnectionRequestsFromNotifications(Array.from(mergedRows.values()));
 }
 
 export async function connectUserRest(
@@ -1106,8 +1113,8 @@ export async function getConnectionRequestsRest(authUser: AuthenticatedUser) {
           id: r.id,
           direction: 'incoming',
           requesterUserId: r.user_a_id,
-          displayName: u?.full_name || 'My Money User',
-          avatarUrl: u?.avatar_url || null,
+          displayName: u?.full_name || r.requesterName || 'My Money User',
+          avatarUrl: u?.avatar_url || r.requesterAvatar || null,
           isVerified: Boolean(u?.is_verified ?? true),
           status: 'pending',
           relationshipType: r.relationship_type || 'Friend',
@@ -1163,9 +1170,18 @@ export async function getConnectionRequestsRest(authUser: AuthenticatedUser) {
   };
 }
 
-export async function acceptConnectionRequestRest(authUser: AuthenticatedUser, requestIdOrUserId: string) {
+export async function acceptConnectionRequestRest(
+  authUser: AuthenticatedUser,
+  requestIdOrUserId: string,
+  options?: { requesterUserIdHint?: string | null; notificationId?: string | null }
+) {
   const parsedKey = parseConnectionRequestKey(requestIdOrUserId);
-  if (!parsedKey.valid) {
+  const hintRequesterId =
+    options?.requesterUserIdHint && isValidUuid(options.requesterUserIdHint)
+      ? options.requesterUserIdHint.trim()
+      : null;
+
+  if (!parsedKey.valid && !hintRequesterId) {
     return { status: 400, body: { success: false, message: 'Valid connection request ID is required.' } };
   }
 
@@ -1175,12 +1191,15 @@ export async function acceptConnectionRequestRest(authUser: AuthenticatedUser, r
     queryPath = `user_connections?user_b_id=eq.${encodeURIComponent(authUser.id)}&status=eq.pending&or=(id.eq.${encoded},user_a_id.eq.${encoded})&limit=1`;
   } else if (parsedKey.kind === 'composite' && parsedKey.requesterUserId) {
     queryPath = `user_connections?user_a_id=eq.${encodeURIComponent(parsedKey.requesterUserId)}&user_b_id=eq.${encodeURIComponent(authUser.id)}&status=eq.pending&limit=1`;
+  } else if (hintRequesterId) {
+    queryPath = `user_connections?user_a_id=eq.${encodeURIComponent(hintRequesterId)}&user_b_id=eq.${encodeURIComponent(authUser.id)}&status=eq.pending&limit=1`;
   }
 
-  const reqRes = await sbRest<any[]>(queryPath);
+  const reqRes = queryPath ? await sbRest<any[]>(queryPath) : { ok: true, status: 200, data: [] as any[] };
   if (!reqRes.ok) {
     return { status: 503, body: { success: false, code: 'REQUEST_FAILED', message: 'Unable to verify connection request right now.' } };
   }
+
   let pendingRow = reqRes.data?.[0];
   if (!pendingRow) {
     const persisted = await fetchPersistedPendingRequestsRest(authUser.id);
@@ -1188,32 +1207,66 @@ export async function acceptConnectionRequestRest(authUser: AuthenticatedUser, r
       if (
         fb.user_b_id === authUser.id &&
         (fb.id === requestIdOrUserId ||
+          (options?.notificationId && fb.notificationId === options.notificationId) ||
           (parsedKey.kind === 'composite' && fb.user_a_id === parsedKey.requesterUserId) ||
-          (parsedKey.kind === 'uuid' && fb.user_a_id === parsedKey.uuid))
+          (parsedKey.kind === 'uuid' && fb.user_a_id === parsedKey.uuid) ||
+          (hintRequesterId && fb.user_a_id === hintRequesterId))
       ) {
         pendingRow = { ...fb, status: 'pending' };
         break;
       }
     }
   }
-  if (!pendingRow) {
+
+  // Fallback for verified pending notification row belonging to authUser when outside top-100 notifications
+  if (!pendingRow && hintRequesterId && hintRequesterId !== authUser.id) {
+    pendingRow = {
+      id: parsedKey.raw || `${hintRequesterId}:${authUser.id}`,
+      notificationId: options?.notificationId || undefined,
+      user_a_id: hintRequesterId,
+      user_b_id: authUser.id,
+      relationship_type: 'Friend',
+      requested_via: 'search',
+      connection_method: 'SEARCH',
+      status: 'pending',
+    };
+  }
+
+  const candidateRequesterId =
+    pendingRow?.user_a_id ||
+    parsedKey.requesterUserId ||
+    hintRequesterId ||
+    (parsedKey.kind === 'uuid' ? parsedKey.uuid : null);
+
+  // Check if they are already connected (idempotent accept)
+  let alreadyConnected = false;
+  if (candidateRequesterId && candidateRequesterId !== authUser.id) {
+    const connectedCheck = await sbRest<any[]>(
+      `user_connections?or=(and(user_a_id.eq.${encodeURIComponent(authUser.id)},user_b_id.eq.${encodeURIComponent(candidateRequesterId)}),and(user_a_id.eq.${encodeURIComponent(candidateRequesterId)},user_b_id.eq.${encodeURIComponent(authUser.id)}))&status=eq.connected&select=id&limit=1`
+    ).catch(() => ({ ok: false, data: null as any[] | null }));
+    alreadyConnected = Boolean(connectedCheck.ok && connectedCheck.data && connectedCheck.data.length > 0);
+  }
+
+  if (!pendingRow && !alreadyConnected) {
     return { status: 404, body: { success: false, code: 'REQUEST_NOT_FOUND', message: 'Pending connection request not found.' } };
   }
-  fallbackPendingRequests.delete(`${pendingRow.user_a_id}:${authUser.id}`);
-  const requesterId = pendingRow.user_a_id;
+
+  const requesterId = pendingRow?.user_a_id || candidateRequesterId!;
+  fallbackPendingRequests.delete(`${requesterId}:${authUser.id}`);
+
   const userMap = await fetchUsersByIds([requesterId]);
   const requester = userMap.get(requesterId);
-  if (!requester || requester.status !== 'active') {
+  if (!requester || !isDiscoverableNormalUser(requester)) {
     return { status: 404, body: { success: false, message: 'Requester account is no longer active.' } };
   }
 
   const syncRes = await ensureConnectionAndReciprocalContactsRest(
     authUser,
     requester,
-    pendingRow.relationship_type || 'Friend',
+    pendingRow?.relationship_type || 'Friend',
     {
-      connectionMethod: pendingRow.connection_method || 'SEARCH',
-      requestedVia: pendingRow.requested_via || 'search',
+      connectionMethod: pendingRow?.connection_method || 'SEARCH',
+      requestedVia: pendingRow?.requested_via || 'search',
     }
   );
   if (!syncRes.ok) {
@@ -1221,7 +1274,8 @@ export async function acceptConnectionRequestRest(authUser: AuthenticatedUser, r
   }
 
   await updateConnectionRequestNotificationsState({
-    requestId: String(pendingRow.id),
+    notificationId: options?.notificationId || pendingRow?.notificationId || null,
+    requestId: String(pendingRow?.id || requestIdOrUserId),
     requesterId: requester.id,
     receiverId: authUser.id,
     status: 'accepted',
@@ -1230,30 +1284,36 @@ export async function acceptConnectionRequestRest(authUser: AuthenticatedUser, r
   const acceptorName = (authUser.full_name || authUser.email?.split('@')[0] || 'User').trim();
   const requesterName = (requester.full_name || requester.email?.split('@')[0] || 'Friend').trim();
 
-  await createTargetedNotificationRest({
-    targetUserId: requester.id,
-    actorUserId: authUser.id,
-    title: 'Connection Request Accepted',
-    message: `${acceptorName} accepted your connection request. Added to your Saved People.`,
-    type: 'connection_accepted',
-    category: 'udhar',
-    deepLink: 'people',
-    relatedEntityId: authUser.id,
-    metadata: {
-      actionType: 'udhar_connection_accepted',
-      acceptorId: authUser.id,
-      acceptorName,
-      acceptorAvatar: authUser.avatar_url || null,
-      connectionId: syncRes.connectionId || String(pendingRow.id),
-    },
-  });
+  if (!alreadyConnected) {
+    await createTargetedNotificationRest({
+      targetUserId: requester.id,
+      actorUserId: authUser.id,
+      title: 'Connection Request Accepted',
+      message: `${acceptorName} accepted your connection request. Added to your Saved People.`,
+      type: 'connection_accepted',
+      category: 'udhar',
+      deepLink: 'people',
+      relatedEntityId: authUser.id,
+      dedupeKey: `udhar_conn_acc_${requester.id}_${authUser.id}`,
+      metadata: {
+        actionType: 'udhar_connection_accepted',
+        acceptorId: authUser.id,
+        acceptorName,
+        acceptorAvatar: authUser.avatar_url || null,
+        connectionId: syncRes.connectionId || String(pendingRow?.id || `${requester.id}:${authUser.id}`),
+      },
+    });
+  }
 
   return {
     status: 200,
     body: {
       success: true,
+      alreadyConnected,
       status: 'connected',
-      message: `Connected with ${requesterName}! Added to your Saved People.`,
+      message: alreadyConnected
+        ? `You are already connected with ${requesterName}.`
+        : `Connected with ${requesterName}! Added to your Saved People.`,
       connectedUser: {
         id: requester.id,
         name: requesterName,
@@ -1266,9 +1326,18 @@ export async function acceptConnectionRequestRest(authUser: AuthenticatedUser, r
   };
 }
 
-export async function rejectConnectionRequestRest(authUser: AuthenticatedUser, requestIdOrUserId: string) {
+export async function rejectConnectionRequestRest(
+  authUser: AuthenticatedUser,
+  requestIdOrUserId: string,
+  options?: { requesterUserIdHint?: string | null; notificationId?: string | null }
+) {
   const parsedKey = parseConnectionRequestKey(requestIdOrUserId);
-  if (!parsedKey.valid) {
+  const hintRequesterId =
+    options?.requesterUserIdHint && isValidUuid(options.requesterUserIdHint)
+      ? options.requesterUserIdHint.trim()
+      : null;
+
+  if (!parsedKey.valid && !hintRequesterId) {
     return { status: 400, body: { success: false, message: 'Valid connection request ID is required.' } };
   }
 
@@ -1278,9 +1347,11 @@ export async function rejectConnectionRequestRest(authUser: AuthenticatedUser, r
     queryPath = `user_connections?user_b_id=eq.${encodeURIComponent(authUser.id)}&status=eq.pending&or=(id.eq.${encoded},user_a_id.eq.${encoded})&limit=1`;
   } else if (parsedKey.kind === 'composite' && parsedKey.requesterUserId) {
     queryPath = `user_connections?user_a_id=eq.${encodeURIComponent(parsedKey.requesterUserId)}&user_b_id=eq.${encodeURIComponent(authUser.id)}&status=eq.pending&limit=1`;
+  } else if (hintRequesterId) {
+    queryPath = `user_connections?user_a_id=eq.${encodeURIComponent(hintRequesterId)}&user_b_id=eq.${encodeURIComponent(authUser.id)}&status=eq.pending&limit=1`;
   }
 
-  const reqRes = await sbRest<any[]>(queryPath);
+  const reqRes = queryPath ? await sbRest<any[]>(queryPath) : { ok: true, status: 200, data: [] as any[] };
   if (!reqRes.ok) {
     return { status: 503, body: { success: false, code: 'REQUEST_FAILED', message: 'Unable to verify connection request right now.' } };
   }
@@ -1292,14 +1363,26 @@ export async function rejectConnectionRequestRest(authUser: AuthenticatedUser, r
       if (
         fb.user_b_id === authUser.id &&
         (fb.id === requestIdOrUserId ||
+          (options?.notificationId && fb.notificationId === options.notificationId) ||
           (parsedKey.kind === 'composite' && fb.user_a_id === parsedKey.requesterUserId) ||
-          (parsedKey.kind === 'uuid' && fb.user_a_id === parsedKey.uuid))
+          (parsedKey.kind === 'uuid' && fb.user_a_id === parsedKey.uuid) ||
+          (hintRequesterId && fb.user_a_id === hintRequesterId))
       ) {
         pendingRow = { ...fb, status: 'pending' };
         isFallbackOnly = true;
         break;
       }
     }
+  }
+  if (!pendingRow && hintRequesterId && hintRequesterId !== authUser.id) {
+    pendingRow = {
+      id: parsedKey.raw || `${hintRequesterId}:${authUser.id}`,
+      notificationId: options?.notificationId || undefined,
+      user_a_id: hintRequesterId,
+      user_b_id: authUser.id,
+      status: 'pending',
+    };
+    isFallbackOnly = true;
   }
   if (!pendingRow) {
     return { status: 404, body: { success: false, code: 'REQUEST_NOT_FOUND', message: 'Pending connection request not found.' } };
@@ -1328,6 +1411,7 @@ export async function rejectConnectionRequestRest(authUser: AuthenticatedUser, r
   }
 
   await updateConnectionRequestNotificationsState({
+    notificationId: options?.notificationId || pendingRow.notificationId || null,
     requestId: String(pendingRow.id),
     requesterId: pendingRow.user_a_id,
     receiverId: authUser.id,
@@ -1430,9 +1514,11 @@ export async function cancelConnectionRequestRest(authUser: AuthenticatedUser, r
     }
     // Also check if a notification for this request was already cancelled
     const notifLookup = await sbRest<any[]>(
-      `user_notifications?type=eq.udhar_connection_request&metadata->>requesterId=eq.${encodeURIComponent(authUser.id)}&or=(related_entity_id.eq.${encodeURIComponent(requestIdOrUserId)},metadata->>requestId.eq.${encodeURIComponent(requestIdOrUserId)})&select=id,metadata&limit=1`
+      `user_notifications?is_deleted=eq.false&or=(metadata->>requesterId.eq.${encodeURIComponent(authUser.id)},metadata->>requesterUserId.eq.${encodeURIComponent(authUser.id)})&or=(related_entity_id.eq.${encodeURIComponent(requestIdOrUserId)},metadata->>requestId.eq.${encodeURIComponent(requestIdOrUserId)})&select=id,metadata&limit=5`
     ).catch(() => ({ ok: false, data: null as any[] | null }));
-    const notifRow = notifLookup.ok ? notifLookup.data?.[0] : null;
+    const notifRow = notifLookup.ok
+      ? notifLookup.data?.find((r) => r?.metadata?.actionType === 'udhar_connection_request') || notifLookup.data?.[0]
+      : null;
     if (notifRow) {
       const nStatus = String(notifRow.metadata?.requestStatus || '').toLowerCase();
       if (nStatus === 'cancelled' || nStatus === 'rejected') {
@@ -2681,6 +2767,9 @@ export async function connectQrRest(authUser: AuthenticatedUser, body: any) {
       : 'QR_CODE';
 
   const owner = resolved.body.owner;
+  if (!owner || !owner.id) {
+    return { status: 404, body: { success: false, message: 'QR code owner account not found.' } };
+  }
   const targetId = owner.id;
   const targetName = (owner.fullName || owner.displayName || 'User').trim();
   const relationshipType = (body.relationshipType || 'Friend').trim();
@@ -3297,15 +3386,25 @@ export async function createUdharViaQrRest(authUser: AuthenticatedUser, body: an
 }
 
 export async function confirmUdharTransactionRest(authUser: AuthenticatedUser, txId: string) {
+  if (!isValidUuid(txId)) {
+    return { status: 400, body: { success: false, message: 'Valid Udhar transaction ID is required.' } };
+  }
+
   const txRes = await sbRest<any[]>(
     `udhar_transactions?or=(id.eq.${encodeURIComponent(txId)},link_id.eq.${encodeURIComponent(txId)})&user_id=eq.${encodeURIComponent(authUser.id)}&limit=1`
   );
-  if (!txRes.ok || !txRes.data || txRes.data.length === 0) {
+  if (!txRes.ok) {
+    return { status: 503, body: { success: false, message: 'Unable to load Udhar transaction right now.' } };
+  }
+  if (!txRes.data || txRes.data.length === 0) {
     return { status: 404, body: { success: false, message: 'Transaction not found.' } };
   }
   const tx = txRes.data[0];
   const guard = canAcceptUdhar(tx, authUser.id);
   if (!guard.allowed) {
+    if (guard.code === 'ALREADY_CONFIRMED' || guard.code === 'ALREADY_REJECTED' || guard.code === 'ALREADY_CANCELLED') {
+      await deactivateUdharNotificationsRest(tx.link_id, tx.id).catch(() => {});
+    }
     return { status: guard.httpStatus || 403, body: { success: false, code: guard.code, message: guard.reason } };
   }
 
@@ -3318,22 +3417,54 @@ export async function confirmUdharTransactionRest(authUser: AuthenticatedUser, t
     responded_at: nowIso,
   });
 
+  const patchTarget = tx.link_id
+    ? `udhar_transactions?link_id=eq.${encodeURIComponent(tx.link_id)}&status=eq.pending_confirmation`
+    : `udhar_transactions?id=eq.${encodeURIComponent(tx.id)}&status=eq.pending_confirmation`;
+
   // Atomic conditional update: only transition pending_confirmation -> confirmed once
-  const patchRes = await sbRest<any[]>(
-    `udhar_transactions?link_id=eq.${encodeURIComponent(tx.link_id)}&status=eq.pending_confirmation`,
-    {
+  let patchRes = await sbRest<any[]>(patchTarget, {
+    method: 'PATCH',
+    prefer: 'return=representation',
+    body: {
+      status: 'confirmed',
+      confirmation_status: 'confirmed',
+      notes: updatedPackedNotes,
+      updated_at: nowIso,
+    },
+  });
+
+  if (!patchRes.ok && (patchRes.status === 400 || String(patchRes.error || '').includes('23514'))) {
+    patchRes = await sbRest<any[]>(patchTarget, {
       method: 'PATCH',
       prefer: 'return=representation',
       body: {
         status: 'confirmed',
-        confirmation_status: 'confirmed',
         notes: updatedPackedNotes,
         updated_at: nowIso,
       },
+    });
+    if (!patchRes.ok && String(patchRes.error || '').includes('23514')) {
+      patchRes = await sbRest<any[]>(patchTarget, {
+        method: 'PATCH',
+        prefer: 'return=representation',
+        body: {
+          status: 'active',
+          notes: updatedPackedNotes,
+          updated_at: nowIso,
+        },
+      });
     }
-  );
+  }
 
-  if (!patchRes.ok || !Array.isArray(patchRes.data) || patchRes.data.length === 0) {
+  if (!patchRes.ok) {
+    return {
+      status: 503,
+      body: { success: false, code: 'UPDATE_FAILED', message: patchRes.error || 'Unable to confirm Udhar request right now.' },
+    };
+  }
+
+  if (!Array.isArray(patchRes.data) || patchRes.data.length === 0) {
+    await deactivateUdharNotificationsRest(tx.link_id, tx.id).catch(() => {});
     return {
       status: 409,
       body: { success: false, code: 'CONCURRENT_MODIFICATION', message: 'This Udhar request has already been accepted, rejected, or cancelled.' },
@@ -3779,8 +3910,15 @@ export async function repayUdharRest(authUser: AuthenticatedUser, txId: string, 
 }
 
 export async function confirmRepaymentRest(authUser: AuthenticatedUser, repaymentId: string) {
+  if (!isValidUuid(repaymentId)) {
+    return { status: 400, body: { success: false, message: 'Valid repayment ID is required.' } };
+  }
+
   const repRes = await sbRest<any[]>(`udhar_repayments?id=eq.${encodeURIComponent(repaymentId)}&limit=1`);
-  if (!repRes.ok || !repRes.data || repRes.data.length === 0) {
+  if (!repRes.ok) {
+    return { status: 503, body: { success: false, message: 'Unable to load repayment record right now.' } };
+  }
+  if (!repRes.data || repRes.data.length === 0) {
     return { status: 404, body: { success: false, message: 'Repayment record not found.' } };
   }
   const rep = repRes.data[0];
@@ -3803,10 +3941,21 @@ export async function confirmRepaymentRest(authUser: AuthenticatedUser, repaymen
   }
 
   const nowIso = new Date().toISOString();
-  await sbRest(`udhar_repayments?id=eq.${encodeURIComponent(repaymentId)}`, {
+  let repPatch = await sbRest(`udhar_repayments?id=eq.${encodeURIComponent(repaymentId)}&status=eq.pending_confirmation`, {
     method: 'PATCH',
+    prefer: 'return=representation',
     body: { status: 'confirmed', confirmed_at: nowIso, confirmed_by: authUser.id, rejection_reason: null },
   });
+  if (!repPatch.ok && repPatch.status === 400) {
+    repPatch = await sbRest(`udhar_repayments?id=eq.${encodeURIComponent(repaymentId)}&status=eq.pending_confirmation`, {
+      method: 'PATCH',
+      prefer: 'return=representation',
+      body: { status: 'confirmed' },
+    });
+  }
+  if (!repPatch.ok) {
+    return { status: 503, body: { success: false, message: repPatch.error || 'Failed to confirm repayment.' } };
+  }
 
   const allRepsRes = await sbRest<any[]>(
     `udhar_repayments?link_id=eq.${encodeURIComponent(tx.link_id)}&status=eq.confirmed`
@@ -3819,7 +3968,7 @@ export async function confirmRepaymentRest(authUser: AuthenticatedUser, repaymen
   const newBalance = roundMoney(Math.max(0, origAmt - totalConfirmed));
   const isSettled = newBalance <= 0.01;
 
-  await sbRest(`udhar_transactions?link_id=eq.${encodeURIComponent(tx.link_id)}`, {
+  let txPatch = await sbRest(`udhar_transactions?link_id=eq.${encodeURIComponent(tx.link_id)}`, {
     method: 'PATCH',
     body: {
       current_balance: isSettled ? 0 : newBalance,
@@ -3829,6 +3978,19 @@ export async function confirmRepaymentRest(authUser: AuthenticatedUser, repaymen
       updated_at: nowIso,
     },
   });
+  if (!txPatch.ok && txPatch.status === 400) {
+    txPatch = await sbRest(`udhar_transactions?link_id=eq.${encodeURIComponent(tx.link_id)}`, {
+      method: 'PATCH',
+      body: {
+        current_balance: isSettled ? 0 : newBalance,
+        status: isSettled ? 'settled' : 'confirmed',
+        updated_at: nowIso,
+      },
+    });
+  }
+  if (!txPatch.ok) {
+    return { status: 503, body: { success: false, message: txPatch.error || 'Failed to update Udhar balance after confirmation.' } };
+  }
 
   if (rep.recorded_by_user_id && rep.recorded_by_user_id !== authUser.id) {
     await createTargetedNotificationRest({

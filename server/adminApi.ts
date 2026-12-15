@@ -805,17 +805,17 @@ export async function handleAdminApiRequest(
       const auth = await verifyAdminAuth(req, res, 'security.write');
       if (!auth) return true;
 
-      const body = await parseBody(req);
+      const body = await parseJsonBody(req);
       const restrictionKey = String(body.restrictionKey || '').trim();
       if (!restrictionKey) {
         sendJson(res, 400, { success: false, message: 'restrictionKey is required.' });
         return true;
       }
 
-      await releaseSecurityRestrictionAsync(restrictionKey, auth.email || auth.id);
+      await releaseSecurityRestrictionAsync(restrictionKey, auth.authUser.email || auth.authUser.id);
       await logSecurityEvent('ADMIN_RELEASED_RESTRICTION', {
-        userId: auth.id,
-        userEmail: auth.email,
+        userId: auth.authUser.id,
+        userEmail: auth.authUser.email,
         actorRole: auth.role,
         ipAddress: clientIp,
         details: { restrictionKey, reason: body.reason || 'Admin manual release' },
@@ -2344,7 +2344,7 @@ export async function handleAdminApiRequest(
       const memoryUsage = process.memoryUsage();
       const [scanner, healthMatrix, errorMonitor] = await Promise.all([
         getMalwareScannerStatus(),
-        getFullHealthMatrix().catch(() => null),
+        Promise.resolve().then(() => getFullHealthMatrix()).catch(() => null),
         getErrorMonitorSummary().catch(() => null),
       ]);
       const storage = getStorageUtilizationStats();

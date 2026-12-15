@@ -681,13 +681,13 @@ export const udharDeletionApi = {
   },
 
   async confirmUdharTransaction(id: string): Promise<{ success: boolean; status?: string; message: string }> {
-    const res = await apiRequest(`/api/udhar/transactions/${id}/confirm`, { method: 'POST' });
+    const res = await apiRequest(`/api/udhar/transactions/${encodeURIComponent(id)}/confirm`, { method: 'POST' });
     dispatchUdharUpdated();
     return res;
   },
 
   async rejectUdharTransaction(id: string, reason?: string): Promise<{ success: boolean; status?: string; message: string }> {
-    const res = await apiRequest(`/api/udhar/transactions/${id}/reject`, {
+    const res = await apiRequest(`/api/udhar/transactions/${encodeURIComponent(id)}/reject`, {
       method: 'POST',
       body: JSON.stringify(reason ? { reason } : {}),
     });
@@ -696,7 +696,7 @@ export const udharDeletionApi = {
   },
 
   async cancelUdharRequest(id: string, reason?: string): Promise<{ success: boolean; status?: string; message: string }> {
-    const res = await apiRequest(`/api/udhar/transactions/${id}/cancel-request`, {
+    const res = await apiRequest(`/api/udhar/transactions/${encodeURIComponent(id)}/cancel-request`, {
       method: 'POST',
       body: JSON.stringify(reason ? { reason } : {}),
     });
@@ -705,7 +705,7 @@ export const udharDeletionApi = {
   },
 
   async disputeUdharTransaction(id: string, reason: string): Promise<{ success: boolean; message: string }> {
-    const res = await apiRequest(`/api/udhar/transactions/${id}/dispute`, {
+    const res = await apiRequest(`/api/udhar/transactions/${encodeURIComponent(id)}/dispute`, {
       method: 'POST',
       body: JSON.stringify({ reason }),
     });
@@ -734,7 +734,7 @@ export const udharDeletionApi = {
     isPendingConfirmation?: boolean;
     repayment?: UdharRepayment;
   }> {
-    const res = await apiRequest(`/api/udhar/transactions/${id}/repay`, {
+    const res = await apiRequest(`/api/udhar/transactions/${encodeURIComponent(id)}/repay`, {
       method: 'POST',
       body: JSON.stringify(payload),
     });
@@ -748,7 +748,7 @@ export const udharDeletionApi = {
     remainingBalance?: number;
     isSettled?: boolean;
   }> {
-    const res = await apiRequest(`/api/udhar/repayments/${repaymentId}/confirm`, { method: 'POST' });
+    const res = await apiRequest(`/api/udhar/repayments/${encodeURIComponent(repaymentId)}/confirm`, { method: 'POST' });
     dispatchUdharUpdated();
     return res;
   },
@@ -758,7 +758,7 @@ export const udharDeletionApi = {
     message: string;
     rejectionReason?: string;
   }> {
-    const res = await apiRequest(`/api/udhar/repayments/${repaymentId}/reject`, {
+    const res = await apiRequest(`/api/udhar/repayments/${encodeURIComponent(repaymentId)}/reject`, {
       method: 'POST',
       body: JSON.stringify({ reason }),
     });
@@ -784,7 +784,7 @@ export const udharDeletionApi = {
     remainingBalance?: number;
     isSettled?: boolean;
   }> {
-    const res = await apiRequest(`/api/udhar/transactions/${id}`, {
+    const res = await apiRequest(`/api/udhar/transactions/${encodeURIComponent(id)}`, {
       method: 'PUT',
       body: JSON.stringify(payload),
     });
@@ -798,14 +798,14 @@ export const udharDeletionApi = {
     editHistory: UdharEditHistoryItem[];
     repayments: UdharRepayment[];
   }> {
-    return apiRequest(`/api/udhar/transactions/${id}/history`, { method: 'GET' });
+    return apiRequest(`/api/udhar/transactions/${encodeURIComponent(id)}/history`, { method: 'GET' });
   },
 
   async settleUdharTransaction(
     id: string,
     payload?: { notes?: string; settlement_date?: string; payment_method?: string }
   ): Promise<{ success: boolean; message: string; isSettled: boolean }> {
-    const res = await apiRequest(`/api/udhar/transactions/${id}/settle`, {
+    const res = await apiRequest(`/api/udhar/transactions/${encodeURIComponent(id)}/settle`, {
       method: 'POST',
       body: JSON.stringify(payload || {}),
     });
@@ -817,7 +817,7 @@ export const udharDeletionApi = {
     id: string,
     reason?: string
   ): Promise<{ success: boolean; deletedTransactionId?: string; linkId?: string; message: string }> {
-    const res = await apiRequest(`/api/udhar/transactions/${id}`, {
+    const res = await apiRequest(`/api/udhar/transactions/${encodeURIComponent(id)}`, {
       method: 'DELETE',
       body: reason ? JSON.stringify({ reason }) : undefined,
     });
@@ -839,7 +839,7 @@ export const udharDeletionApi = {
     isSettled: boolean;
     message: string;
   }> {
-    const res = await apiRequest(`/api/udhar/repayments/${repaymentId}`, {
+    const res = await apiRequest(`/api/udhar/repayments/${encodeURIComponent(repaymentId)}`, {
       method: 'DELETE',
       body: reason ? JSON.stringify({ reason }) : undefined,
     });

@@ -233,6 +233,13 @@ export const PersonDetailsView: React.FC<PersonDetailsViewProps> = ({
         await refreshNotifications();
       }
     } catch (err: any) {
+      if (err?.status === 409 || err?.status === 404) {
+        void Promise.all([
+          onRefreshUdhar ? onRefreshUdhar() : Promise.resolve(),
+          refreshTransactions(),
+          refreshNotifications(),
+        ]);
+      }
       toast.error('Confirmation Failed', err?.message || 'Could not confirm this request.');
     } finally {
       setBusyTxId(null);
