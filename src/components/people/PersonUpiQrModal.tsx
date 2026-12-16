@@ -21,6 +21,7 @@ import { useToast } from '../../context/ToastContext';
 import { buildNormalUpiUri, buildAmountUpiUri, validateAmountForUpiQr, copyTextToClipboard } from '../../lib/upiQrUtils';
 import { formatINR } from '../../lib/dateUtils';
 import { ModalPortal } from '../common/ModalPortal';
+import { UserAvatar } from '../common/UserAvatar';
 
 export interface PersonUpiQrModalProps {
   isOpen: boolean;
@@ -363,17 +364,14 @@ export const PersonUpiQrModal: React.FC<PersonUpiQrModalProps> = ({
               {/* Recipient Profile Card */}
               <div className="p-3.5 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-900/50 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  {profile.avatarUrl ? (
-                    <img
-                      src={profile.avatarUrl}
-                      alt={verifiedRecipientName}
-                      className="w-10 h-10 rounded-xl object-cover border border-emerald-300 dark:border-emerald-700"
-                    />
-                  ) : (
-                    <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white font-bold text-sm flex items-center justify-center shrink-0 shadow-xs">
-                      {verifiedRecipientName.charAt(0).toUpperCase()}
-                    </div>
-                  )}
+                  <UserAvatar
+                    src={profile.avatarUrl}
+                    name={verifiedRecipientName}
+                    alt={verifiedRecipientName}
+                    className="w-10 h-10 rounded-xl border border-emerald-300 dark:border-emerald-700 shadow-xs"
+                    imgClassName="w-full h-full object-cover"
+                    fallbackClassName="bg-emerald-600 text-white font-bold text-sm"
+                  />
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="font-bold text-xs sm:text-sm text-slate-900 dark:text-slate-100 truncate">

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Check, X, Loader2, Inbox, Clock, AlertCircle } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
 import { udharDeletionApi, ConnectionRequestItem } from '../../lib/udharDeletionApi';
+import { UserAvatar } from '../common/UserAvatar';
 
 interface ConnectionRequestsPanelProps {
   /** Bump this value to force a reload (e.g. after scanning a QR). */
@@ -157,13 +158,14 @@ export const ConnectionRequestsPanel: React.FC<ConnectionRequestsPanelProps> = (
           className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700"
         >
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-emerald-600 to-teal-500 text-white font-bold text-xs flex items-center justify-center shrink-0 overflow-hidden">
-              {request.avatarUrl ? (
-                <img src={request.avatarUrl} alt="" className="w-full h-full object-cover" />
-              ) : (
-                request.displayName.charAt(0).toUpperCase()
-              )}
-            </div>
+            <UserAvatar
+              src={request.avatarUrl}
+              name={request.displayName}
+              alt={request.displayName}
+              className="w-9 h-9 rounded-full"
+              imgClassName="w-full h-full object-cover"
+              fallbackClassName="bg-gradient-to-tr from-emerald-600 to-teal-500 text-white font-bold text-xs"
+            />
             <div className="min-w-0">
               <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
                 {request.displayName} wants to connect with you
@@ -207,13 +209,14 @@ export const ConnectionRequestsPanel: React.FC<ConnectionRequestsPanelProps> = (
           className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-slate-50/60 dark:bg-slate-800/40 border border-dashed border-slate-200 dark:border-slate-700"
         >
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 font-bold text-[11px] flex items-center justify-center shrink-0 overflow-hidden">
-              {request.avatarUrl ? (
-                <img src={request.avatarUrl} alt="" className="w-full h-full object-cover" />
-              ) : (
-                request.displayName.charAt(0).toUpperCase()
-              )}
-            </div>
+            <UserAvatar
+              src={request.avatarUrl}
+              name={request.displayName}
+              alt={request.displayName}
+              className="w-8 h-8 rounded-full"
+              imgClassName="w-full h-full object-cover"
+              fallbackClassName="bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 font-bold text-[11px]"
+            />
             <div className="min-w-0">
               <p className="text-[11px] text-slate-700 dark:text-slate-200 truncate">
                 <strong>{request.displayName}</strong>

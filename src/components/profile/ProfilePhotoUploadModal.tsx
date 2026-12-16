@@ -10,6 +10,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { ConfirmModal } from '../common/ConfirmModal';
 import { ModalPortal } from '../common/ModalPortal';
+import { UserAvatar } from '../common/UserAvatar';
 import { validateReceiptFileSignature } from '../../lib/financialIntelligenceEngine';
 
 import {
@@ -214,17 +215,14 @@ export const ProfilePhotoUploadModal: React.FC<ProfilePhotoUploadModalProps> = (
 
         {/* Avatar Preview */}
         <div className="relative w-32 h-32 mx-auto">
-          {previewUrl ? (
-            <img
-              src={previewUrl}
-              alt={user?.displayName || 'Profile Photo'}
-              className="w-32 h-32 rounded-full object-cover border-4 border-emerald-500/30 shadow-xl mx-auto"
-            />
-          ) : (
-            <div className="w-32 h-32 rounded-full bg-gradient-to-tr from-emerald-600 to-teal-500 text-white font-black text-4xl flex items-center justify-center border-4 border-emerald-500/20 shadow-xl mx-auto">
-              {user?.displayName ? user.displayName.charAt(0).toUpperCase() : 'U'}
-            </div>
-          )}
+          <UserAvatar
+            src={previewUrl}
+            name={user?.displayName || 'User'}
+            alt={user?.displayName || 'Profile Photo'}
+            className="w-32 h-32 rounded-full border-4 border-emerald-500/30 shadow-xl mx-auto"
+            imgClassName="w-full h-full object-cover"
+            fallbackClassName="bg-gradient-to-tr from-emerald-600 to-teal-500 text-white font-black text-4xl"
+          />
 
           <button
             type="button"

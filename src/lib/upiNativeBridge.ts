@@ -215,7 +215,10 @@ export function syncConfigToNativeBridge(params: {
       bridge.setAutoAddOnReasonEnabled(Boolean(params.autoSaveOnReason));
     }
     if (typeof bridge.setSessionAuthConfig === 'function' && typeof window !== 'undefined') {
-      const token = localStorage.getItem('mmm_session_token') || '';
+      const token =
+        localStorage.getItem('my_money_auth_token') ||
+        localStorage.getItem('mmm_session_token') ||
+        '';
       bridge.setSessionAuthConfig(window.location.origin, token);
     }
     const enabledCsv = Object.entries(params.supportedApps)

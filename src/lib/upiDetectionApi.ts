@@ -10,7 +10,9 @@ import type {
   UpiExpenseCategoryId,
 } from './upiDetectionEngine';
 
-const SESSION_TOKEN_KEY = 'mmm_session_token';
+import { getStoredSessionToken } from './authApi';
+
+const LEGACY_SESSION_TOKEN_KEY = 'mmm_session_token';
 const OFFLINE_QUEUE_PREFIX = 'mmm_upi_offline_queue_v1_';
 
 function getAuthHeaders(): Record<string, string> {
@@ -18,7 +20,10 @@ function getAuthHeaders(): Record<string, string> {
     'Content-Type': 'application/json',
   };
   if (typeof window !== 'undefined') {
-    const token = localStorage.getItem(SESSION_TOKEN_KEY);
+    const token =
+      getStoredSessionToken() ||
+      localStorage.getItem('my_money_auth_token') ||
+      localStorage.getItem(LEGACY_SESSION_TOKEN_KEY);
     if (token) {
       headers.Authorization = `Bearer ${token}`;
     }

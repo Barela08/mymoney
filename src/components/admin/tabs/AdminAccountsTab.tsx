@@ -19,6 +19,7 @@ import { adminClient } from '../../../lib/adminApi';
 import { useAuth } from '../../../context/AuthContext';
 import { useToast } from '../../../context/ToastContext';
 import { ConfirmModal } from '../../common/ConfirmModal';
+import { UserAvatar } from '../../common/UserAvatar';
 
 interface AdminAccount {
   id: string;
@@ -247,17 +248,14 @@ export const AdminAccountsTab: React.FC = () => {
                     <tr key={adm.id} className="hover:bg-slate-800/30 transition-colors">
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-2.5">
-                          {adm.avatar_url ? (
-                            <img
-                              src={adm.avatar_url}
-                              alt={adm.full_name}
-                              className="w-8 h-8 rounded-full object-cover border border-slate-700"
-                            />
-                          ) : (
-                            <div className="w-8 h-8 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center font-bold text-white text-xs">
-                              {(adm.full_name || adm.email).charAt(0).toUpperCase()}
-                            </div>
-                          )}
+                          <UserAvatar
+                            src={adm.avatar_url}
+                            name={adm.full_name || adm.email}
+                            alt={adm.full_name || adm.email}
+                            className="w-8 h-8 rounded-full border border-slate-700"
+                            imgClassName="w-full h-full object-cover"
+                            fallbackClassName="bg-slate-800 font-bold text-white text-xs"
+                          />
                           <div>
                             <p className="font-semibold text-white flex items-center gap-1.5">
                               {adm.full_name || 'Staff User'}

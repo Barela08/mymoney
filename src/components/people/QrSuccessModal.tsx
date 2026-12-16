@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { ModalPortal } from '../common/ModalPortal';
+import { UserAvatar } from '../common/UserAvatar';
 
 interface QrSuccessModalProps {
   isOpen: boolean;
@@ -75,17 +76,14 @@ export const QrSuccessModal: React.FC<QrSuccessModalProps> = ({
         <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800 flex items-center justify-around gap-2">
           {/* Current User */}
           <div className="text-center space-y-1">
-            {(user?.avatar_url || user?.avatarUrl) ? (
-              <img
-                src={user?.avatar_url || user?.avatarUrl || ''}
-                alt={user?.displayName || 'You'}
-                className="w-12 h-12 rounded-2xl object-cover border-2 border-emerald-500/30 shadow-xs mx-auto"
-              />
-            ) : (
-              <div className="w-12 h-12 rounded-2xl bg-emerald-600 text-white font-bold flex items-center justify-center text-sm shadow-xs mx-auto">
-                {user?.displayName ? user.displayName.charAt(0).toUpperCase() : 'U'}
-              </div>
-            )}
+            <UserAvatar
+              src={user?.avatar_url || user?.avatarUrl}
+              name={user?.displayName || 'You'}
+              alt={user?.displayName || 'You'}
+              className="w-12 h-12 rounded-2xl border-2 border-emerald-500/30 shadow-xs mx-auto"
+              imgClassName="w-full h-full object-cover"
+              fallbackClassName="bg-emerald-600 text-white font-bold text-sm"
+            />
             <p className="font-semibold text-xs text-slate-800 dark:text-slate-200 truncate max-w-[90px]">
               {user?.displayName || 'You'}
             </p>
@@ -100,17 +98,14 @@ export const QrSuccessModal: React.FC<QrSuccessModalProps> = ({
 
           {/* Connected Person */}
           <div className="text-center space-y-1">
-            {connectedPerson.avatarUrl ? (
-              <img
-                src={connectedPerson.avatarUrl}
-                alt={connectedPerson.name}
-                className="w-12 h-12 rounded-2xl object-cover border-2 border-indigo-500/30 shadow-xs mx-auto"
-              />
-            ) : (
-              <div className="w-12 h-12 rounded-2xl bg-indigo-600 text-white font-bold flex items-center justify-center text-sm shadow-xs mx-auto">
-                {connectedPerson.name.charAt(0).toUpperCase()}
-              </div>
-            )}
+            <UserAvatar
+              src={connectedPerson.avatarUrl}
+              name={connectedPerson.name}
+              alt={connectedPerson.name}
+              className="w-12 h-12 rounded-2xl border-2 border-indigo-500/30 shadow-xs mx-auto"
+              imgClassName="w-full h-full object-cover"
+              fallbackClassName="bg-indigo-600 text-white font-bold text-sm"
+            />
             <p className="font-semibold text-xs text-slate-800 dark:text-slate-200 truncate max-w-[90px]">
               {connectedPerson.name}
             </p>

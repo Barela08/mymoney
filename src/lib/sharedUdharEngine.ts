@@ -1265,32 +1265,42 @@ export function unpackStructuredNote(rawNote: string | null | undefined): {
     return { note: '', meta: {} };
   }
   const inlineMarker = '<!--MM_META:';
-  let idx = rawNote.indexOf(META_MARKER);
-  let markerLen = META_MARKER.length;
-  if (idx === -1) {
-    idx = rawNote.indexOf(inlineMarker);
-    markerLen = inlineMarker.length;
-  }
-  if (idx === -1) {
-    return { note: rawNote.trim(), meta: {} };
-  }
-  const endIdx = rawNote.indexOf(META_END, idx + markerLen);
-  if (endIdx === -1) {
-    return { note: rawNote.trim(), meta: {} };
-  }
-  const beforePart = rawNote.slice(0, idx).trim();
-  const afterPart = rawNote.slice(endIdx + META_END.length).trim();
-  const notePart = [beforePart, afterPart].filter(Boolean).join('\n').trim();
-  const jsonPart = rawNote.slice(idx + markerLen, endIdx);
-  try {
-    const parsed = JSON.parse(jsonPart);
-    if (parsed && typeof parsed === 'object') {
-      return { note: notePart, meta: parsed as UdharRichMetadata };
+  const mergedMeta: UdharRichMetadata = {};
+  let working = rawNote;
+  let foundAny = false;
+
+  // Iteratively extract and merge ALL <!--MM_META:...--> blocks strictly left-to-right
+  // so newer trailing metadata blocks override older blocks (handles legacy double-packed rows)
+  for (let guard = 0; guard < 10; guard++) {
+    const idx = working.indexOf(inlineMarker);
+    const markerLen = inlineMarker.length;
+    if (idx === -1) break;
+
+    const endIdx = working.indexOf(META_END, idx + markerLen);
+    if (endIdx === -1) break;
+
+    const jsonPart = working.slice(idx + markerLen, endIdx);
+    const beforePart = working.slice(0, idx).trim();
+    const afterPart = working.slice(endIdx + META_END.length).trim();
+
+    try {
+      const parsed = JSON.parse(jsonPart);
+      if (parsed && typeof parsed === 'object') {
+        Object.assign(mergedMeta, parsed as UdharRichMetadata);
+        foundAny = true;
+      }
+    } catch {
+      // Even if malformed, strip the broken MM_META comment so raw HTML never leaks into UI
+      foundAny = true;
     }
-  } catch {
-    // fallback to raw text
+
+    working = [beforePart, afterPart].filter(Boolean).join('\n').trim();
   }
-  return { note: rawNote.trim(), meta: {} };
+
+  return {
+    note: working.trim(),
+    meta: foundAny ? mergedMeta : {},
+  };
 }
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

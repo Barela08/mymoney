@@ -14,6 +14,7 @@ import { NavTab } from './Sidebar';
 import { SyncStatusIndicator } from './SyncStatusIndicator';
 import { NotificationBell } from '../notifications/NotificationBell';
 import { sanitizePublicUrl } from '../../lib/siteConfigDefaults';
+import { UserAvatar } from './UserAvatar';
 
 interface NavbarProps {
   currentTab: NavTab;
@@ -241,16 +242,15 @@ export const Navbar: React.FC<NavbarProps> = ({
             title="My Account"
             aria-label="My Account"
           >
-            {(user?.avatar_url || user?.avatarUrl) ? (
-              <img
-                src={(user?.avatar_url || user?.avatarUrl) as string}
+            {user ? (
+              <UserAvatar
+                src={user?.avatar_url || user?.avatarUrl}
+                name={user?.displayName || user?.full_name || user?.email}
                 alt={user?.displayName || 'User'}
-                className="w-full h-full rounded-[10px] object-cover"
+                className="w-full h-full rounded-[10px]"
+                imgClassName="w-full h-full object-cover"
+                fallbackClassName="bg-gradient-to-tr from-emerald-600 to-teal-500 text-white font-black text-xs"
               />
-            ) : user ? (
-              <div className="w-full h-full rounded-[10px] bg-gradient-to-tr from-emerald-600 to-teal-500 text-white font-black text-xs flex items-center justify-center">
-                {(user?.displayName || user?.full_name || user?.email || 'U').charAt(0).toUpperCase()}
-              </div>
             ) : (
               <User className="w-4 h-4 text-slate-600 dark:text-slate-300" />
             )}

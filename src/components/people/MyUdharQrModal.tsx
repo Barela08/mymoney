@@ -330,6 +330,7 @@ export const MyUdharQrModal: React.FC<MyUdharQrModalProps> = ({
                 <img
                   src={avatarUrl}
                   alt={displayName}
+                  referrerPolicy="no-referrer"
                   onError={() => setAvatarError(true)}
                   className="w-11 h-11 rounded-2xl object-cover border-2 border-emerald-500/40 shrink-0"
                 />

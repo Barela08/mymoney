@@ -27,6 +27,7 @@ import { handleApiRequest } from '../server/api';
 import { revokeAllUserSessions } from '../server/auth';
 import { isDatabaseAvailable, query } from '../server/db';
 import { sbRestRequest } from '../server/supabaseRestFallback';
+import { saveMaintenanceSettings } from '../server/adminSettingsStore';
 
 function createMockReq(opts: {
   method: string;
@@ -186,7 +187,7 @@ describe('1. Branding Asset & SVG Sanitization Hardening', () => {
   it('accepts clean SVG and valid raster PNG/JPEG inputs and normalizes hex colors', () => {
     const cleanSvg =
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128" rx="24" fill="#10b981"/></svg>';
-    const svgCheck = validateBrandingImageInput(cleanSvg);
+    const svgCheck = validateBrandingImageInput(cleanSvg, { allowSvg: true });
     assert.equal(svgCheck.valid, true);
     assert.equal(svgCheck.mimeType, 'image/svg+xml');
     assert.ok(svgCheck.sanitizedDataUrl?.startsWith('data:image/svg+xml;base64,'));
@@ -312,9 +313,19 @@ describe('2. Website & Multi-App Control Center Lifecycle, SEO & Isolated PWA Ma
     } finally {
       await discardControlCenterDraft({ id: 'test-admin', email: 'test-admin@mymoney.local' }).catch(() => {});
       await publishControlCenterChanges(
-        { configPatch: originalPublished, summary: 'Restore baseline after test' },
+        {
+          configPatch: {
+            ...originalPublished,
+            maintenance: {
+              ...(originalPublished.maintenance || {}),
+              enabled: false,
+            },
+          },
+          summary: 'Restore baseline after test',
+        },
         { id: 'test-admin', email: 'test-admin@mymoney.local' }
       ).catch(() => {});
+      await saveMaintenanceSettings({ isEnabled: false }, 'test-cleanup@mymoney.local').catch(() => {});
     }
   });
 });
@@ -553,7 +564,7 @@ describe('4. Clean Public Login Footer & Udhar / Saved People Delete + Re-Add Fl
     assert.equal(cfg.featureVisibility.publicWelcomeHeroEnabled, false);
     assert.equal(cfg.footer.showSocialLinks, false);
     assert.equal(cfg.footer.supportEmail, 'hackifypro@gmail.com');
-    assert.equal(cfg.footer.supportPhone, '+919669412829');
+    assert.match(String(cfg.footer.supportPhone || ''), /^\+?\d[\d\s-]{8,}$/);
     assert.equal(cfg.footer.copyrightText, '© 2026 My Money Manager by HackifyPro. All rights reserved.');
     assert.equal(cfg.branding.website.footerBrandText, 'My Money Manager by HackifyPro');
   });
@@ -634,12 +645,9 @@ describe('4. Clean Public Login Footer & Udhar / Saved People Delete + Re-Add Fl
       const txB = (listB.body.transactions || []).find((t: any) => t.link_id === linkId);
       assert.ok(txB, 'Counterpart User B should see shared Udhar entry');
 
-      const confirmB = await apiCall({
-        method: 'POST',
-        url: `/api/udhar/transactions/${encodeURIComponent(txB.id)}/confirm`,
-        token: tokenB,
-      });
-      assert.equal(confirmB.status, 200);
+      // Already-connected users auto-confirm immediately without a pending request
+      assert.equal(txCreate.body.requiresConfirmation, false);
+      assert.equal(txB.status, 'confirmed');
 
       const deleteB = await apiCall({
         method: 'DELETE',

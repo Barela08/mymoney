@@ -41,6 +41,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { formatINR } from '../../lib/dateUtils';
 import { ThemeToggle } from './ThemeToggle';
+import { UserAvatar } from './UserAvatar';
 
 export type NavTab =
   | 'dashboard'
@@ -353,17 +354,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
           title={`Signed in as ${user?.email || 'User'} · Click to view Profile`}
         >
           <div className="flex items-center gap-2.5 min-w-0 flex-1 mr-2">
-            {user?.avatar_url || user?.avatarUrl ? (
-              <img
-                src={user?.avatar_url || user?.avatarUrl || ''}
-                alt={user?.displayName}
-                className="w-8 h-8 rounded-xl object-cover shrink-0 border border-emerald-500/30"
-              />
-            ) : (
-              <div className="w-8 h-8 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-200 font-semibold flex items-center justify-center text-xs shrink-0">
-                {user?.displayName ? user.displayName.charAt(0).toUpperCase() : 'U'}
-              </div>
-            )}
+            <UserAvatar
+              src={user?.avatar_url || user?.avatarUrl}
+              name={user?.displayName || user?.full_name || user?.email}
+              alt={user?.displayName || 'User'}
+              className="w-8 h-8 rounded-xl border border-emerald-500/30"
+              imgClassName="w-full h-full object-cover"
+              fallbackClassName="bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-200 font-semibold text-xs"
+            />
             <div className="min-w-0 flex-1">
               <p className="font-semibold text-xs text-slate-900 dark:text-slate-100 truncate">
                 {user?.displayName || 'User'}

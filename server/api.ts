@@ -1578,6 +1578,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
     const isMaintenanceExemptPath =
       pathname === '/api/health' ||
       pathname === '/api/system/client-error' ||
+      pathname === '/api/public/maintenance-status' ||
       pathname === '/api/public/site-config' ||
       pathname === '/api/public/site-config/stream' ||
       pathname.startsWith('/api/branding/assets/') ||
