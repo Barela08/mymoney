@@ -10,6 +10,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { adminClient } from '../../../lib/adminApi';
+import { subscribeAdminRealtimeEvent } from '../../../lib/useAdminRealtime';
 import { useToast } from '../../../context/ToastContext';
 
 export const AdminLegalTab: React.FC = () => {
@@ -45,6 +46,11 @@ export const AdminLegalTab: React.FC = () => {
 
   useEffect(() => {
     loadPolicies();
+    return subscribeAdminRealtimeEvent((ev) => {
+      if (ev.table === 'legal_policies' || ev.table === 'app_settings' || ev.table === 'all') {
+        void loadPolicies();
+      }
+    });
   }, []);
 
   const handleOpenEdit = (p: any) => {

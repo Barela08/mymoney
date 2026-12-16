@@ -19,6 +19,7 @@ import { useExpense } from '../../context/ExpenseContext';
 import { useToast } from '../../context/ToastContext';
 import { usePwaInstall } from '../../context/PwaInstallContext';
 import { sanitizePublicUrl } from '../../lib/siteConfigDefaults';
+import { isValidEmailAddress } from '../../lib/authApi';
 
 interface StaffLoginPageProps {
   onReturnHome?: () => void;
@@ -82,8 +83,8 @@ export const StaffLoginPage: React.FC<StaffLoginPageProps> = ({ onReturnHome, on
     setRequiresAdminPortal(false);
 
     const trimmedEmail = email.trim().toLowerCase();
-    if (!trimmedEmail || !trimmedEmail.includes('@')) {
-      setErrorMessage('Please enter a valid staff email address.');
+    if (!trimmedEmail || !isValidEmailAddress(trimmedEmail)) {
+      setErrorMessage('Please enter a valid staff email address (e.g. name@example.com).');
       return;
     }
     if (!password) {
@@ -216,7 +217,7 @@ export const StaffLoginPage: React.FC<StaffLoginPageProps> = ({ onReturnHome, on
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} noValidate className="space-y-4">
             <div>
               <label
                 htmlFor="staff-login-email"

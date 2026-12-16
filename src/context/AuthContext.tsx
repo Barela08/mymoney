@@ -65,7 +65,7 @@ interface AuthContextType {
     pass: string,
     confirmPass: string,
     phone?: string
-  ) => Promise<{ success: boolean; message?: string; errors?: string[] }>;
+  ) => Promise<{ success: boolean; code?: string; message?: string; errors?: string[] }>;
   logout: () => Promise<void>;
   logoutAllDevices: () => Promise<void>;
   requestPasswordReset: (email: string) => Promise<{ success: boolean; message: string }>;
@@ -584,19 +584,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (err: any) {
       if (
         err?.data?.code === 'MAINTENANCE_MODE' ||
-        err?.status === 503 ||
-        err?.status === 400 ||
-        err?.status === 409
+        (typeof err?.status === 'number' && !err?.isNonJson)
       ) {
         const errors = err?.data?.errors;
         return {
           success: false,
-          message: err.message || 'Registration failed.',
+          code: err?.data?.code,
+          message: err?.data?.message || err.message || 'Registration failed.',
           errors,
         };
       }
 
-      // If API failed or is unreachable, try direct Supabase sign up
+      // If API is genuinely unreachable, try direct Supabase sign up
       if (supabase) {
         try {
           const { data, error } = await supabase.auth.signUp({
@@ -605,7 +604,30 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             options: { data: { full_name: name, role: 'user' } },
           });
 
-          if (!error && data?.user) {
+          if (error) {
+            const msgLower = String(error.message || '').toLowerCase();
+            if (msgLower.includes('already registered') || msgLower.includes('already exists')) {
+              return {
+                success: false,
+                code: 'EMAIL_ALREADY_REGISTERED',
+                message: 'This email address is already registered. Please sign in or reset your password.',
+              };
+            }
+            return {
+              success: false,
+              message: error.message || 'Registration failed.',
+            };
+          }
+
+          if (data?.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+            return {
+              success: false,
+              code: 'EMAIL_ALREADY_REGISTERED',
+              message: 'This email address is already registered. Please sign in or reset your password.',
+            };
+          }
+
+          if (data?.user) {
             await supabase.from('profiles').upsert({
               id: data.user.id,
               email: cleanEmail,
@@ -637,7 +659,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const errors = err?.data?.errors;
       return {
         success: false,
-        message: err.message || 'Registration failed.',
+        code: err?.data?.code,
+        message: err?.data?.message || err.message || 'Registration failed.',
         errors,
       };
     }
@@ -673,14 +696,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const requestPasswordReset = async (email: string) => {
     try {
       const res = await authApi.forgotPassword(email);
+      if (!res?.success) {
+        return {
+          success: false,
+          message: res?.message || 'Failed to dispatch reset request.',
+        };
+      }
       return {
         success: true,
-        message: res.message || 'If an account exists with this email, a password reset link has been sent.',
+        message: res.message || 'Password reset link has been sent to your email.',
       };
     } catch (err: any) {
       return {
         success: false,
-        message: err.message || 'Failed to dispatch reset request.',
+        message: err?.data?.message || err?.message || 'Failed to dispatch reset request.',
       };
     }
   };

@@ -28,7 +28,6 @@ import { usePwaInstall } from '../../context/PwaInstallContext';
 import { udharDeletionApi, ResolveQrResponse, UdharTransactionItem } from '../../lib/udharDeletionApi';
 import { parseQrPayload } from '../../lib/sharedUdharEngine';
 import { ModalPortal } from '../common/ModalPortal';
-import { UserAvatar } from '../common/UserAvatar';
 
 interface ScanQrModalProps {
   isOpen: boolean;
@@ -1018,14 +1017,17 @@ export const ScanQrModal: React.FC<ScanQrModalProps> = ({
           <div className="space-y-4 animate-fade-in">
             <div className="p-5 bg-gradient-to-br from-emerald-50 via-teal-50/50 to-blue-50/40 dark:from-emerald-950/40 dark:via-slate-800 dark:to-slate-900 rounded-3xl border border-emerald-200 dark:border-emerald-800 text-center space-y-3">
               <div className="relative inline-block mx-auto">
-                <UserAvatar
-                  src={resolvedOwner.owner.avatarUrl}
-                  name={resolvedOwner.owner.displayName}
-                  alt={resolvedOwner.owner.displayName}
-                  className="w-16 h-16 rounded-2xl border-2 border-emerald-500/40 shadow-lg"
-                  imgClassName="w-full h-full object-cover"
-                  fallbackClassName="bg-gradient-to-tr from-emerald-600 to-teal-500 text-white font-black text-2xl shadow-emerald-600/30"
-                />
+                {resolvedOwner.owner.avatarUrl ? (
+                  <img
+                    src={resolvedOwner.owner.avatarUrl}
+                    alt={resolvedOwner.owner.displayName}
+                    className="w-16 h-16 rounded-2xl object-cover border-2 border-emerald-500/40 shadow-lg"
+                  />
+                ) : (
+                  <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white font-black text-2xl flex items-center justify-center shadow-lg shadow-emerald-600/30">
+                    {resolvedOwner.owner.displayName.charAt(0).toUpperCase()}
+                  </div>
+                )}
                 <span
                   className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[10px] shadow border-2 border-white dark:border-slate-900"
                   title="Verified Account"

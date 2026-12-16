@@ -10,6 +10,17 @@ interface MaintenanceScreenProps {
   onRefresh?: () => void;
 }
 
+function formatRemainingCountdown(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const days = Math.floor(safe / 86400);
+  const hours = Math.floor((safe % 86400) / 3600);
+  const minutes = Math.floor((safe % 3600) / 60);
+  const seconds = safe % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const hms = `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
+  return days > 0 ? `${days}d ${hms}` : hms;
+}
+
 export const MaintenanceScreen: React.FC<MaintenanceScreenProps> = ({ settings, onRefresh }) => {
   const { user, logout } = useAuth();
   const { appBranding, siteConfig } = useExpense();
@@ -17,6 +28,38 @@ export const MaintenanceScreen: React.FC<MaintenanceScreenProps> = ({ settings, 
   const supportPhone = siteConfig?.footer?.supportPhone || SUPPORT_CONTACT.displayPhone;
   const companyName = siteConfig?.footer?.companyName || SUPPORT_CONTACT.companyName;
   const telHref = `tel:${supportPhone.replace(/[^\d+]/g, '')}`;
+
+  const [nowMs, setNowMs] = React.useState<number>(() => Date.now());
+  const autoRefreshedForTargetRef = React.useRef<string | null>(null);
+
+  const autoDisableAtMs = React.useMemo(() => {
+    if (!settings.isEnabled || !settings.autoDisableAt) return null;
+    const parsed = Date.parse(settings.autoDisableAt);
+    return Number.isFinite(parsed) ? parsed : null;
+  }, [settings.isEnabled, settings.autoDisableAt]);
+
+  React.useEffect(() => {
+    if (!autoDisableAtMs) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [autoDisableAtMs]);
+
+  const remainingSeconds = autoDisableAtMs !== null ? Math.max(0, Math.ceil((autoDisableAtMs - nowMs) / 1000)) : null;
+
+  React.useEffect(() => {
+    if (
+      autoDisableAtMs !== null &&
+      remainingSeconds === 0 &&
+      settings.autoDisableAt &&
+      autoRefreshedForTargetRef.current !== settings.autoDisableAt
+    ) {
+      autoRefreshedForTargetRef.current = settings.autoDisableAt;
+      onRefresh?.();
+    }
+  }, [autoDisableAtMs, remainingSeconds, settings.autoDisableAt, onRefresh]);
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-950 to-slate-900 text-slate-100 flex flex-col justify-between p-6 sm:p-12 relative overflow-hidden select-none">
@@ -74,14 +117,33 @@ export const MaintenanceScreen: React.FC<MaintenanceScreenProps> = ({ settings, 
             'We are improving the application to provide a better, faster, and more secure financial management experience. All your personal data and transactions are completely secure and preserved.'}
         </p>
 
-        {/* Expected Restoration Box */}
-        {settings.expectedRestoration && (
-          <div className="p-4 rounded-2xl bg-slate-800/60 border border-slate-700/80 max-w-sm mx-auto mb-8 flex items-center justify-center gap-3 text-xs text-slate-300">
-            <Clock className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span>
-              Expected Return:{' '}
-              <strong className="text-white font-mono">{settings.expectedRestoration}</strong>
-            </span>
+        {/* Live Countdown & Expected Restoration Box */}
+        {(remainingSeconds !== null || settings.expectedRestoration) && (
+          <div className="p-4 rounded-2xl bg-slate-800/60 border border-slate-700/80 max-w-sm mx-auto mb-8 space-y-2 text-xs text-slate-300">
+            {remainingSeconds !== null && (
+              <div className="flex items-center justify-center gap-2 text-emerald-300 font-bold">
+                <Clock className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span>
+                  {remainingSeconds > 0
+                    ? 'Auto-resuming in '
+                    : 'Resuming service now…'}
+                  {remainingSeconds > 0 && (
+                    <strong className="text-white font-mono text-sm tracking-wider">
+                      {formatRemainingCountdown(remainingSeconds)}
+                    </strong>
+                  )}
+                </span>
+              </div>
+            )}
+            {settings.expectedRestoration && (
+              <div className="flex items-center justify-center gap-2 text-slate-300">
+                <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span>
+                  Expected Return:{' '}
+                  <strong className="text-white font-mono">{settings.expectedRestoration}</strong>
+                </span>
+              </div>
+            )}
           </div>
         )}
 

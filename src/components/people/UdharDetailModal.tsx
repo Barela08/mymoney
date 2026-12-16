@@ -43,7 +43,6 @@ import { EditUdharModal } from './EditUdharModal';
 import { RepayUdharModal } from './RepayUdharModal';
 import { SettleUdharModal } from './SettleUdharModal';
 import { ModalPortal } from '../common/ModalPortal';
-import { UserAvatar } from '../common/UserAvatar';
 
 interface UdharDetailModalProps {
   isOpen: boolean;
@@ -356,18 +355,23 @@ export const UdharDetailModal: React.FC<UdharDetailModalProps> = ({
           {/* Header */}
           <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
             <div className="flex items-center gap-3">
-              <UserAvatar
-                src={activeTx.counterpart_avatar}
-                name={activeTx.counterpart_name}
-                alt={activeTx.counterpart_name}
-                className="w-11 h-11 rounded-2xl border-2 border-emerald-500/30"
-                imgClassName="w-full h-full object-cover"
-                fallbackClassName={`text-white font-bold text-base ${
-                  isLender
-                    ? 'bg-gradient-to-tr from-emerald-600 to-teal-500'
-                    : 'bg-gradient-to-tr from-rose-600 to-orange-500'
-                }`}
-              />
+              {activeTx.counterpart_avatar ? (
+                <img
+                  src={activeTx.counterpart_avatar}
+                  alt={activeTx.counterpart_name}
+                  className="w-11 h-11 rounded-2xl object-cover border-2 border-emerald-500/30 flex-shrink-0"
+                />
+              ) : (
+                <div
+                  className={`w-11 h-11 rounded-2xl flex items-center justify-center text-white font-bold text-base flex-shrink-0 ${
+                    isLender
+                      ? 'bg-gradient-to-tr from-emerald-600 to-teal-500'
+                      : 'bg-gradient-to-tr from-rose-600 to-orange-500'
+                  }`}
+                >
+                  {activeTx.counterpart_name.charAt(0).toUpperCase()}
+                </div>
+              )}
 
               <div>
                 <div className="flex items-center gap-1.5">

@@ -28,6 +28,8 @@ import {
   AlertTriangle,
   RefreshCw,
   Info,
+  Clock,
+  Power,
 } from 'lucide-react';
 import type {
   SiteControlCenterConfig,
@@ -40,6 +42,7 @@ import {
   sanitizeHexColorClient,
 } from '../../../lib/siteConfigDefaults';
 import { adminClient } from '../../../lib/adminApi';
+import { subscribeAdminRealtimeEvent } from '../../../lib/useAdminRealtime';
 import { useExpense } from '../../../context/ExpenseContext';
 import { useToast } from '../../../context/ToastContext';
 import { BrandingAssetUploader } from '../control-center/BrandingAssetUploader';
@@ -134,9 +137,11 @@ export const AdminControlCenterTab: React.FC<AdminControlCenterTabProps> = ({
   const [isRestoringId, setIsRestoringId] = useState<string | null>(null);
   const [showSidePreview, setShowSidePreview] = useState(false);
   const [autoGenerateVariants, setAutoGenerateVariants] = useState(true);
+  const [isApplyingMaintAction, setIsApplyingMaintAction] = useState(false);
+  const [maintTickMs, setMaintTickMs] = useState<number>(() => Date.now());
 
-  const loadControlCenter = useCallback(async () => {
-    setIsLoading(true);
+  const loadControlCenter = useCallback(async (silent: boolean = false) => {
+    if (!silent) setIsLoading(true);
     try {
       const res = await adminClient.getControlCenterState();
       if (res?.success) {
@@ -144,20 +149,37 @@ export const AdminControlCenterTab: React.FC<AdminControlCenterTabProps> = ({
         const draft = res.draft ? normalizeClientSiteConfig(res.draft) : pub;
         setPublishedConfig(pub);
         setDraftConfig(draft);
-        setHasSavedDraft(Boolean(res.hasDraft));
+        setHasSavedDraft(Boolean(res.hasUnpublishedDraft ?? res.hasDraft ?? res.draft));
         setIsDirty(false);
         setVersions(Array.isArray(res.versions) ? res.versions : []);
       }
     } catch (err: any) {
-      toast.error('Load Failed', err?.message || 'Unable to load Website Control Center state.');
+      if (!silent) {
+        toast.error('Load Failed', err?.message || 'Unable to load Website Control Center state.');
+      }
     } finally {
-      setIsLoading(false);
+      if (!silent) setIsLoading(false);
     }
   }, [toast]);
 
   useEffect(() => {
     loadControlCenter();
   }, [loadControlCenter]);
+
+  useEffect(() => {
+    return subscribeAdminRealtimeEvent((ev) => {
+      if ((ev.table === 'app_settings' || ev.table === 'all') && !isDirty && !isSavingDraft && !isPublishing) {
+        void loadControlCenter(true);
+      }
+    });
+  }, [isDirty, isSavingDraft, isPublishing, loadControlCenter]);
+
+  useEffect(() => {
+    if (!draftConfig.maintenance.isEnabled || !draftConfig.maintenance.autoDisableAt) return;
+    setMaintTickMs(Date.now());
+    const id = window.setInterval(() => setMaintTickMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [draftConfig.maintenance.isEnabled, draftConfig.maintenance.autoDisableAt]);
 
   const patchDraft = (updater: (prev: SiteControlCenterConfig) => SiteControlCenterConfig) => {
     setDraftConfig((prev) => updater(prev));
@@ -1986,13 +2008,26 @@ export const AdminControlCenterTab: React.FC<AdminControlCenterTabProps> = ({
             {/* 14. Maintenance Mode */}
             {activeModule === 'maintenance' && (
               <div className="space-y-4">
-                <div>
-                  <h3 className="text-base font-black text-slate-900 dark:text-white">
-                    14. Maintenance Mode Control
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    Locks the normal User website (`/`), login, and API writes while keeping `/myadmin` accessible to Admins at all times.
-                  </p>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-base font-black text-slate-900 dark:text-white">
+                        14. Maintenance Mode Control
+                      </h3>
+                      <span
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase ${
+                          draftConfig.maintenance.isEnabled
+                            ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300'
+                            : 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
+                        }`}
+                      >
+                        {draftConfig.maintenance.isEnabled ? 'ON' : 'OFF'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500">
+                      Locks the normal User website (`/`), login, and API writes while keeping `/myadmin` accessible to Admins at all times.
+                    </p>
+                  </div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <label className="flex items-center gap-2 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs font-bold cursor-pointer">
@@ -2002,7 +2037,13 @@ export const AdminControlCenterTab: React.FC<AdminControlCenterTabProps> = ({
                       onChange={(e) =>
                         patchDraft((p) => ({
                           ...p,
-                          maintenance: { ...p.maintenance, isEnabled: e.target.checked },
+                          maintenance: {
+                            ...p.maintenance,
+                            isEnabled: e.target.checked,
+                            ...(e.target.checked
+                              ? {}
+                              : { timerMinutes: null, autoDisableAt: null }),
+                          },
                         }))
                       }
                     />
@@ -2088,6 +2129,189 @@ export const AdminControlCenterTab: React.FC<AdminControlCenterTabProps> = ({
                       className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
                     />
                   </div>
+                </div>
+
+                {/* Auto-OFF Timer */}
+                <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Clock className="w-4 h-4 text-amber-600" />
+                      <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                        Auto-OFF Timer (Minutes)
+                      </span>
+                    </div>
+                    {draftConfig.maintenance.isEnabled && draftConfig.maintenance.autoDisableAt && (() => {
+                      const targetMs = Date.parse(draftConfig.maintenance.autoDisableAt);
+                      if (!Number.isFinite(targetMs)) return null;
+                      const remSec = Math.max(0, Math.ceil((targetMs - maintTickMs) / 1000));
+                      const h = Math.floor(remSec / 3600);
+                      const m = Math.floor((remSec % 3600) / 60);
+                      const s = remSec % 60;
+                      const pad = (n: number) => String(n).padStart(2, '0');
+                      return (
+                        <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold font-mono">
+                          {remSec > 0 ? `Auto-OFF in ${pad(h)}:${pad(m)}:${pad(s)}` : 'Timer finished — Turning OFF…'}
+                        </span>
+                      );
+                    })()}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {[
+                      { label: 'No Timer', mins: null },
+                      { label: '15 min', mins: 15 },
+                      { label: '30 min', mins: 30 },
+                      { label: '1 hour', mins: 60 },
+                      { label: '2 hours', mins: 120 },
+                      { label: '6 hours', mins: 360 },
+                    ].map((preset) => {
+                      const isActive = (draftConfig.maintenance.timerMinutes ?? null) === preset.mins;
+                      return (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() =>
+                            patchDraft((p) => ({
+                              ...p,
+                              maintenance: {
+                                ...p.maintenance,
+                                isEnabled: preset.mins !== null ? true : p.maintenance.isEnabled,
+                                timerMinutes: preset.mins,
+                                autoDisableAt:
+                                  preset.mins !== null
+                                    ? new Date(Date.now() + preset.mins * 60_000).toISOString()
+                                    : null,
+                              },
+                            }))
+                          }
+                          className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
+                            isActive
+                              ? 'bg-amber-600 text-white border-amber-600'
+                              : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-amber-400'
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                    <div className="flex items-center gap-1.5 ml-auto">
+                      <input
+                        type="number"
+                        min={1}
+                        max={43200}
+                        placeholder="Custom min"
+                        value={draftConfig.maintenance.timerMinutes ?? ''}
+                        onChange={(e) => {
+                          const raw = e.target.value.trim();
+                          const mins = raw ? Math.max(1, Math.min(43200, Math.round(Number(raw)))) : null;
+                          patchDraft((p) => ({
+                            ...p,
+                            maintenance: {
+                              ...p.maintenance,
+                              timerMinutes: mins,
+                              autoDisableAt: mins
+                                ? new Date(Date.now() + mins * 60_000).toISOString()
+                                : null,
+                            },
+                          }));
+                        }}
+                        className="w-28 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold"
+                      />
+                      <span className="text-[11px] text-slate-500 font-semibold">min</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Quick Apply & Maintenance Mode OFF */}
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <button
+                    type="button"
+                    disabled={isApplyingMaintAction}
+                    onClick={async () => {
+                      setIsApplyingMaintAction(true);
+                      try {
+                        const mins =
+                          typeof draftConfig.maintenance.timerMinutes === 'number' &&
+                          draftConfig.maintenance.timerMinutes > 0
+                            ? draftConfig.maintenance.timerMinutes
+                            : null;
+                        const payload = {
+                          ...draftConfig.maintenance,
+                          timerMinutes: draftConfig.maintenance.isEnabled ? mins : null,
+                          autoDisableAt:
+                            draftConfig.maintenance.isEnabled && mins
+                              ? new Date(Date.now() + mins * 60_000).toISOString()
+                              : null,
+                        };
+                        const res = await adminClient.saveMaintenanceSettings(payload);
+                        const savedMaint = res?.maintenance || payload;
+                        const nextPub = normalizeClientSiteConfig({
+                          ...publishedConfig,
+                          maintenance: savedMaint,
+                        });
+                        setPublishedConfig(nextPub);
+                        setDraftConfig((prev) =>
+                          normalizeClientSiteConfig({ ...prev, maintenance: savedMaint })
+                        );
+                        setIsDirty(false);
+                        applyLiveSiteConfig(nextPub, true);
+                        toast.success(
+                          savedMaint.isEnabled ? 'Maintenance Saved & Active' : 'Maintenance Saved (OFF)',
+                          res?.message || 'Maintenance status synced across all devices.'
+                        );
+                      } catch (e: any) {
+                        toast.error('Save Failed', e?.message || 'Could not update maintenance mode.');
+                      } finally {
+                        setIsApplyingMaintAction(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shadow-sm cursor-pointer disabled:opacity-50"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{isApplyingMaintAction ? 'Saving...' : 'Save & Apply Maintenance'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={
+                      isApplyingMaintAction ||
+                      (!draftConfig.maintenance.isEnabled && !publishedConfig.maintenance.isEnabled)
+                    }
+                    onClick={async () => {
+                      setIsApplyingMaintAction(true);
+                      try {
+                        const offPayload = {
+                          ...draftConfig.maintenance,
+                          isEnabled: false,
+                          timerMinutes: null,
+                          autoDisableAt: null,
+                        };
+                        const res = await adminClient.saveMaintenanceSettings(offPayload);
+                        const savedMaint = res?.maintenance || offPayload;
+                        const nextPub = normalizeClientSiteConfig({
+                          ...publishedConfig,
+                          maintenance: savedMaint,
+                        });
+                        setPublishedConfig(nextPub);
+                        setDraftConfig((prev) =>
+                          normalizeClientSiteConfig({ ...prev, maintenance: savedMaint })
+                        );
+                        setIsDirty(false);
+                        applyLiveSiteConfig(nextPub, true);
+                        toast.success(
+                          'Maintenance Mode OFF',
+                          'Website and app access restored across all devices.'
+                        );
+                      } catch (e: any) {
+                        toast.error('Turn OFF Failed', e?.message || 'Could not disable maintenance mode.');
+                      } finally {
+                        setIsApplyingMaintAction(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                  >
+                    <Power className="w-3.5 h-3.5" />
+                    <span>Maintenance Mode OFF</span>
+                  </button>
                 </div>
               </div>
             )}
@@ -2707,7 +2931,7 @@ export const AdminControlCenterTab: React.FC<AdminControlCenterTabProps> = ({
                   </div>
                   <button
                     type="button"
-                    onClick={loadControlCenter}
+                    onClick={() => void loadControlCenter()}
                     className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                   >
                     <RefreshCw className="w-4 h-4" />

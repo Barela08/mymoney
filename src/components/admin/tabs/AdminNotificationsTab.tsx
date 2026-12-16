@@ -16,6 +16,7 @@ import {
   Megaphone,
 } from 'lucide-react';
 import { adminClient } from '../../../lib/adminApi';
+import { subscribeAdminRealtimeEvent } from '../../../lib/useAdminRealtime';
 import { useToast } from '../../../context/ToastContext';
 import { ConfirmModal } from '../../common/ConfirmModal';
 
@@ -177,6 +178,11 @@ export const AdminNotificationsTab: React.FC = () => {
 
   useEffect(() => {
     loadData();
+    return subscribeAdminRealtimeEvent((ev) => {
+      if (['broadcast_notifications', 'admin_notifications', 'app_settings', 'all'].includes(ev.table)) {
+        void loadData();
+      }
+    });
   }, []);
 
   const executeSendCampaign = async (channels: string[], scheduledFor: string | null) => {

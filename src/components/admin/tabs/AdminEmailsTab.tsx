@@ -20,6 +20,7 @@ import {
   Bell,
 } from 'lucide-react';
 import { adminClient } from '../../../lib/adminApi';
+import { subscribeAdminRealtimeEvent } from '../../../lib/useAdminRealtime';
 import { useToast } from '../../../context/ToastContext';
 
 interface AdminEmailsTabProps {
@@ -153,6 +154,11 @@ export const AdminEmailsTab: React.FC<AdminEmailsTabProps> = ({ initialSubView =
 
   useEffect(() => {
     loadData();
+    return subscribeAdminRealtimeEvent((ev) => {
+      if (ev.table === 'email_templates' || ev.table === 'app_settings' || ev.table === 'all') {
+        void loadData();
+      }
+    });
   }, [subView]);
 
   const handleRetryEmail = async (id: string) => {

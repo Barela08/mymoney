@@ -15,6 +15,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { adminClient } from '../../../lib/adminApi';
+import { subscribeAdminRealtimeEvent } from '../../../lib/useAdminRealtime';
 import { useToast } from '../../../context/ToastContext';
 
 export const AdminOverviewTab: React.FC = () => {
@@ -43,6 +44,11 @@ export const AdminOverviewTab: React.FC = () => {
 
   useEffect(() => {
     loadDashboard();
+    return subscribeAdminRealtimeEvent((ev) => {
+      if (['app_users', 'feedbacks', 'support_tickets', 'security_incidents', 'all'].includes(ev.table)) {
+        void loadDashboard();
+      }
+    });
   }, []);
 
   if (isLoading) {

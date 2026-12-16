@@ -43,6 +43,7 @@ import {
 import {
   getAppPopupSettings,
   getEffectiveSmtpConfig,
+  getIntegrationsConfigAsync,
   getMaintenanceSettings,
   getMaskedGeminiApiKeyInfo,
   getMaskedSmtpSettings,
@@ -50,6 +51,7 @@ import {
   removeSavedSmtpPassword,
   saveAppPopupSettings,
   saveGeminiApiKey,
+  saveIntegrationsConfigAsync,
   saveMaintenanceSettings,
   saveSmtpSettings,
   validateAppDownloadUrl,
@@ -109,8 +111,6 @@ import {
 import { enrichActiveAdminSessions, filterAdminDevices } from './deviceDirectory.js';
 import {
   sbRestRequest,
-  loadIntegrationsConfigFallback,
-  saveIntegrationsConfigFallback,
   listFeedbacksFallback,
   getFeedbackByIdFallback,
   updateFeedbackFallback,
@@ -140,6 +140,7 @@ import {
   deleteAdminRoleFallback,
   listSecurityIncidentsFallback,
   createSecurityIncidentFallback,
+  updateSecurityIncidentFallbackLocal,
   getAdminDashboardStatsFallback,
   listSupportTicketsFallback,
   getSupportTicketByIdFallback,
@@ -654,9 +655,22 @@ export async function handleAdminApiRequest(
           details: { incidentId, status, isResolved },
         }).catch(() => {});
       } else {
+        const nowIso = new Date().toISOString();
         await sbRestRequest(`security_incidents?id=eq.${encodeURIComponent(incidentId)}`, {
           method: 'PATCH',
-          body: { status, internal_notes: internalNotes, assigned_to: assignedTo, updated_at: new Date().toISOString() },
+          body: {
+            ...(status ? { status } : {}),
+            ...(internalNotes !== undefined ? { internal_notes: internalNotes } : {}),
+            ...(assignedTo !== undefined ? { assigned_to: assignedTo } : {}),
+            ...(isResolved ? { resolved_at: nowIso, resolved_by: auth.authUser.email } : {}),
+            updated_at: nowIso,
+          },
+        });
+        updateSecurityIncidentFallbackLocal(incidentId, {
+          status: status || undefined,
+          internal_notes: internalNotes ?? undefined,
+          assigned_to: assignedTo ?? undefined,
+          resolved_by: auth.authUser.email,
         });
       }
 
@@ -4826,6 +4840,12 @@ export async function handleAdminApiRequest(
       const auth = await verifyAdminAuth(req, res, 'ai.manage');
       if (!auth) return true;
 
+      const storedIntegrations = await getIntegrationsConfigAsync();
+      setRuntimeAiConfig({
+        model: typeof storedIntegrations.aiModel === 'string' ? storedIntegrations.aiModel : undefined,
+        enabled: typeof storedIntegrations.aiEnabled === 'boolean' ? storedIntegrations.aiEnabled : undefined,
+      });
+
       const runtimeAi = getRuntimeAiConfig();
       const aiProviderStatus = await getAiProviderStatus();
       const geminiConfigured = aiProviderStatus.configured;
@@ -4868,6 +4888,15 @@ export async function handleAdminApiRequest(
             settingsMap[row.key] = row.value;
           }
         } catch {}
+      } else {
+        const sbSettings = await sbRestRequest<Array<{ key: string; value: any }>>(
+          'app_settings?key=in.(app_name,brand_owner,privacy_url,terms_url,announcement_banner,min_app_version)&select=key,value'
+        );
+        if (sbSettings.ok && Array.isArray(sbSettings.data)) {
+          for (const row of sbSettings.data) {
+            settingsMap[row.key] = row.value;
+          }
+        }
       }
 
       const [maintenance, appPopup] = await Promise.all([
@@ -4899,12 +4928,27 @@ export async function handleAdminApiRequest(
       const { appName, brandOwner, announcementBanner, maintenanceMode, appDownloadPopup, minAppVersion } = body;
 
       if (maintenanceMode && typeof maintenanceMode === 'object') {
+        const rawTimer = maintenanceMode.timerMinutes ?? maintenanceMode.durationMinutes;
+        const parsedTimer =
+          rawTimer === null || rawTimer === '' || rawTimer === 0
+            ? null
+            : Number.isFinite(Number(rawTimer)) && Number(rawTimer) > 0
+              ? Math.min(43200, Math.round(Number(rawTimer)))
+              : undefined;
         await saveMaintenanceSettings(
           {
             isEnabled: Boolean(maintenanceMode.isEnabled ?? maintenanceMode.enabled),
-            title: maintenanceMode.title,
-            message: maintenanceMode.message ?? maintenanceMode.reason,
-            expectedRestoration: maintenanceMode.expectedRestoration,
+            ...(typeof maintenanceMode.title === 'string' && maintenanceMode.title.trim() ? { title: maintenanceMode.title } : {}),
+            ...(typeof (maintenanceMode.message ?? maintenanceMode.reason) === 'string' && String(maintenanceMode.message ?? maintenanceMode.reason).trim()
+              ? { message: maintenanceMode.message ?? maintenanceMode.reason }
+              : {}),
+            ...(typeof maintenanceMode.expectedRestoration === 'string' && maintenanceMode.expectedRestoration.trim()
+              ? { expectedRestoration: maintenanceMode.expectedRestoration }
+              : {}),
+            ...(parsedTimer !== undefined ? { timerMinutes: parsedTimer } : {}),
+            ...(maintenanceMode.autoDisableAt === null || typeof maintenanceMode.autoDisableAt === 'string'
+              ? { autoDisableAt: maintenanceMode.autoDisableAt }
+              : {}),
           },
           { id: auth.authUser.id, email: auth.authUser.email }
         );
@@ -4917,31 +4961,43 @@ export async function handleAdminApiRequest(
         });
       }
 
-      const upserts = [
-        ['app_name', JSON.stringify(appName || 'My Money Manager')],
-        ['brand_owner', JSON.stringify(brandOwner || 'HackifyPro')],
-        ['announcement_banner', JSON.stringify(announcementBanner || { enabled: false, message: '' })],
-        ['min_app_version', JSON.stringify(minAppVersion || '2.5.0')],
+      const rawUpserts: Array<[string, any]> = [
+        ['app_name', appName || 'My Money Manager'],
+        ['brand_owner', brandOwner || 'HackifyPro'],
+        ['announcement_banner', announcementBanner || { enabled: false, message: '' }],
+        ['min_app_version', minAppVersion || '2.5.0'],
       ];
 
       if (isDatabaseAvailable()) {
         try {
-          for (const [key, val] of upserts) {
+          for (const [key, val] of rawUpserts) {
             await query(`
               INSERT INTO public.app_settings (key, value, updated_at, updated_by)
               VALUES ($1, $2::jsonb, NOW(), $3)
               ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW(), updated_by = EXCLUDED.updated_by
-            `, [key, val, auth.authUser.id]);
+            `, [key, JSON.stringify(val), auth.authUser.id]);
           }
           await logSecurityEvent('SYSTEM_SETTINGS_UPDATED', {
             userEmail: auth.authUser.email,
             actorRole: auth.role,
             ipAddress: clientIp,
-            details: { updatedKeys: upserts.map((u) => u[0]) },
+            details: { updatedKeys: rawUpserts.map((u) => u[0]) },
           }).catch(() => {});
         } catch {}
+      } else {
+        const nowIso = new Date().toISOString();
+        await Promise.allSettled(
+          rawUpserts.map(([key, value]) =>
+            sbRestRequest('app_settings?on_conflict=key', {
+              method: 'POST',
+              prefer: 'resolution=merge-duplicates',
+              body: { key, value, updated_at: nowIso },
+            })
+          )
+        );
       }
 
+      appCache.invalidate('public:site_config');
       await syncMaintenanceIntoControlCenter({ id: auth.authUser.id, email: auth.authUser.email }).catch(() => {});
 
       sendJson(res, 200, { success: true, message: 'Application settings saved successfully.' });
@@ -4976,27 +5032,60 @@ export async function handleAdminApiRequest(
       const emergencyBypassEnabled =
         typeof body.emergencyBypassEnabled === 'boolean' ? body.emergencyBypassEnabled : undefined;
 
-      if (!title || title.length < 3) {
-        sendJson(res, 400, { success: false, message: 'Maintenance splash title must be at least 3 characters.' });
-        return true;
+      const rawTimerInput = body.timerMinutes !== undefined ? body.timerMinutes : body.durationMinutes;
+      let timerMinutes: number | null | undefined = undefined;
+      if (rawTimerInput === null || rawTimerInput === '' || rawTimerInput === 0) {
+        timerMinutes = null;
+      } else if (rawTimerInput !== undefined) {
+        const num = Number(rawTimerInput);
+        if (!Number.isFinite(num) || num < 1 || num > 43200) {
+          sendJson(res, 400, {
+            success: false,
+            message: 'Maintenance timer duration must be between 1 minute and 30 days (43,200 minutes).',
+          });
+          return true;
+        }
+        timerMinutes = Math.round(num);
       }
-      if (!message || message.length < 10) {
-        sendJson(res, 400, { success: false, message: 'Maintenance user notice message must be at least 10 characters.' });
-        return true;
+
+      let autoDisableAt: string | null | undefined = undefined;
+      if (body.autoDisableAt === null || body.autoDisableAt === '') {
+        autoDisableAt = null;
+      } else if (typeof body.autoDisableAt === 'string' && body.autoDisableAt.trim()) {
+        const parsedMs = Date.parse(body.autoDisableAt.trim());
+        if (!Number.isFinite(parsedMs)) {
+          sendJson(res, 400, { success: false, message: 'Invalid auto-disable timestamp provided.' });
+          return true;
+        }
+        autoDisableAt = new Date(parsedMs).toISOString();
+      }
+
+      if (isEnabled) {
+        if (!title || title.length < 3) {
+          sendJson(res, 400, { success: false, message: 'Maintenance splash title must be at least 3 characters.' });
+          return true;
+        }
+        if (!message || message.length < 10) {
+          sendJson(res, 400, { success: false, message: 'Maintenance user notice message must be at least 10 characters.' });
+          return true;
+        }
       }
 
       const maintenance = await saveMaintenanceSettings(
         {
           isEnabled,
-          title,
-          message,
-          expectedRestoration: expectedRestoration || 'Within 2 hours',
+          ...(title.length >= 3 ? { title } : {}),
+          ...(message.length >= 10 ? { message } : {}),
+          ...(expectedRestoration ? { expectedRestoration } : isEnabled ? { expectedRestoration: 'Within 2 hours' } : {}),
           ...(allowStaffAccessDuringMaintenance !== undefined ? { allowStaffAccessDuringMaintenance } : {}),
           ...(emergencyBypassEnabled !== undefined ? { emergencyBypassEnabled } : {}),
+          ...(timerMinutes !== undefined ? { timerMinutes } : {}),
+          ...(autoDisableAt !== undefined ? { autoDisableAt } : {}),
         },
         { id: auth.authUser.id, email: auth.authUser.email }
       );
 
+      appCache.invalidate('public:site_config');
       await syncMaintenanceIntoControlCenter({ id: auth.authUser.id, email: auth.authUser.email }).catch(() => {});
 
       await logSecurityEvent('MAINTENANCE_MODE_UPDATED', {
@@ -5007,6 +5096,8 @@ export async function handleAdminApiRequest(
         details: {
           isEnabled: maintenance.isEnabled,
           title: maintenance.title,
+          timerMinutes: maintenance.timerMinutes,
+          autoDisableAt: maintenance.autoDisableAt,
           allowStaffAccessDuringMaintenance: maintenance.allowStaffAccessDuringMaintenance,
         },
       }).catch(() => {});
@@ -5014,7 +5105,9 @@ export async function handleAdminApiRequest(
       sendJson(res, 200, {
         success: true,
         message: maintenance.isEnabled
-          ? 'Maintenance mode is now ON. Normal user access is locked.'
+          ? maintenance.autoDisableAt
+            ? 'Maintenance mode is now ON with scheduled auto-OFF timer.'
+            : 'Maintenance mode is now ON. Normal user access is locked.'
           : 'Maintenance mode is now OFF. Website access is restored.',
         maintenance,
       });
@@ -5397,6 +5490,12 @@ export async function handleAdminApiRequest(
       const auth = await verifyAdminAuth(req, res, 'settings.manage');
       if (!auth) return true;
 
+      const storedIntegrations = await getIntegrationsConfigAsync();
+      setRuntimeAiConfig({
+        model: typeof storedIntegrations.aiModel === 'string' ? storedIntegrations.aiModel : undefined,
+        enabled: typeof storedIntegrations.aiEnabled === 'boolean' ? storedIntegrations.aiEnabled : undefined,
+      });
+
       const [keyInfo, aiStatus] = await Promise.all([
         getMaskedGeminiApiKeyInfo(),
         getAiProviderStatus(),
@@ -5434,14 +5533,17 @@ export async function handleAdminApiRequest(
 
       if (requestedModel !== undefined || requestedAiEnabled !== undefined) {
         setRuntimeAiConfig({ model: requestedModel, enabled: requestedAiEnabled });
-        const existingCfg = loadIntegrationsConfigFallback();
-        saveIntegrationsConfigFallback({
-          ...existingCfg,
-          aiModel: requestedModel ?? existingCfg.aiModel,
-          aiEnabled: requestedAiEnabled ?? existingCfg.aiEnabled,
-          updatedAt: new Date().toISOString(),
-          updatedBy: auth.authUser.email,
-        });
+        const existingCfg = await getIntegrationsConfigAsync();
+        await saveIntegrationsConfigAsync(
+          {
+            ...existingCfg,
+            aiModel: requestedModel ?? existingCfg.aiModel,
+            aiEnabled: requestedAiEnabled ?? existingCfg.aiEnabled,
+            updatedAt: new Date().toISOString(),
+            updatedBy: auth.authUser.email,
+          },
+          { id: auth.authUser.id, email: auth.authUser.email }
+        );
       }
 
       let validationResult: { valid: boolean; message: string; checkedAt: string } | null = null;
@@ -5671,20 +5773,7 @@ export async function handleAdminApiRequest(
       const auth = await verifyAdminAuth(req, res, 'settings.manage');
       if (!auth) return true;
 
-      let storedConfig: Record<string, any> = loadIntegrationsConfigFallback();
-      if (isDatabaseAvailable()) {
-        try {
-          const cfgRes = await query(
-            `SELECT value FROM public.app_settings WHERE key = $1 LIMIT 1`,
-            ['integrations_config']
-          );
-          if (cfgRes.rows[0]?.value && typeof cfgRes.rows[0].value === 'object') {
-            storedConfig = { ...storedConfig, ...cfgRes.rows[0].value };
-          }
-        } catch {
-          // Non-fatal: continue with fallback/runtime config
-        }
-      }
+      const storedConfig: Record<string, any> = await getIntegrationsConfigAsync();
 
       setRuntimeAiConfig({
         model: typeof storedConfig.aiModel === 'string' ? storedConfig.aiModel : undefined,
@@ -5787,20 +5876,10 @@ export async function handleAdminApiRequest(
       };
 
       setRuntimeAiConfig({ model: requestedModel, enabled: aiEnabled });
-      saveIntegrationsConfigFallback(savedConfig);
-
-      if (isDatabaseAvailable()) {
-        try {
-          await query(
-            `INSERT INTO public.app_settings (key, value, updated_at, updated_by)
-             VALUES ($1, $2::jsonb, NOW(), $3)
-             ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW(), updated_by = EXCLUDED.updated_by`,
-            ['integrations_config', JSON.stringify(savedConfig), auth.authUser.id]
-          );
-        } catch (dbErr: any) {
-          console.warn('[Admin Integrations Config] DB persist warning:', dbErr?.message);
-        }
-      }
+      await saveIntegrationsConfigAsync(savedConfig, {
+        id: auth.authUser.id,
+        email: auth.authUser.email,
+      });
 
       await logSecurityEvent('INTEGRATIONS_CONFIG_UPDATED', {
         userEmail: auth.authUser.email,

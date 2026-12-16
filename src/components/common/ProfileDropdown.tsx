@@ -20,7 +20,6 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { ModalPortal } from './ModalPortal';
-import { UserAvatar } from './UserAvatar';
 
 interface ProfileDropdownProps {
   variant?: 'dashboard-header' | 'navbar';
@@ -199,17 +198,20 @@ export const ProfileDropdown: React.FC<ProfileDropdownProps> = ({
     }
   };
 
-  const avatarNode = (sizeClass: string) => (
-    <UserAvatar
-      src={user.avatar_url || user.avatarUrl}
-      name={displayName}
-      alt={displayName}
-      className={`${sizeClass} rounded-full border border-slate-200 dark:border-slate-700 shadow-sm`}
-      imgClassName="w-full h-full object-cover"
-      fallbackClassName="bg-gradient-to-br from-emerald-500 to-teal-600 text-white font-bold"
-      fallback={initials}
-    />
-  );
+  const avatarNode = (sizeClass: string) =>
+    user.avatar_url || user.avatarUrl ? (
+      <img
+        src={user.avatar_url || user.avatarUrl || ''}
+        alt={displayName}
+        className={`${sizeClass} rounded-full object-cover border border-slate-200 dark:border-slate-700`}
+      />
+    ) : (
+      <div
+        className={`${sizeClass} rounded-full bg-gradient-to-br from-emerald-500 to-teal-600 text-white font-bold flex items-center justify-center shadow-sm shrink-0`}
+      >
+        {initials}
+      </div>
+    );
 
   return (
     <div ref={dropdownRef} className="relative">

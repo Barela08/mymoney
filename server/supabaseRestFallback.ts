@@ -1457,8 +1457,57 @@ function mergeTemplateRow(def: any | undefined, row: any, defaultSlugs: Set<stri
   };
 }
 
+function getRecordTimestampMs(row: any): number {
+  const candidate = row?.updated_at || row?.updatedAt || row?.published_at || row?.created_at || 0;
+  const parsed = typeof candidate === 'number' ? candidate : Date.parse(String(candidate || ''));
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function mergeByTimestamp<T extends Record<string, any>>(
+  map: Map<string, T>,
+  key: string,
+  candidate: T,
+  preferCandidateOnTie: boolean
+): void {
+  const existing = map.get(key);
+  if (!existing) {
+    map.set(key, candidate);
+    return;
+  }
+  const candTs = getRecordTimestampMs(candidate);
+  const existTs = getRecordTimestampMs(existing);
+  if (candTs > existTs || (preferCandidateOnTie && candTs >= existTs)) {
+    map.set(key, candidate);
+  }
+}
+
+async function readAppSettingsMirror<T = any>(key: string): Promise<T | null> {
+  const res = await sbRestRequest<Array<{ value: T }>>(
+    `app_settings?key=eq.${encodeURIComponent(key)}&select=value&limit=1`
+  );
+  if (res.ok && Array.isArray(res.data) && res.data[0]?.value !== undefined) {
+    return res.data[0].value;
+  }
+  return null;
+}
+
+async function writeAppSettingsMirror(key: string, value: any): Promise<void> {
+  await sbRestRequest('app_settings?on_conflict=key', {
+    method: 'POST',
+    prefer: 'resolution=merge-duplicates',
+    body: {
+      key,
+      value,
+      updated_at: new Date().toISOString(),
+    },
+  }).catch(() => {});
+}
+
 export async function listEmailTemplatesFallback(): Promise<any[]> {
-  const sbRes = await sbRestRequest<any[]>('email_templates?select=*&order=category.asc,name.asc');
+  const [sbRes, mirrorTemplates] = await Promise.all([
+    sbRestRequest<any[]>('email_templates?select=*&order=category.asc,name.asc'),
+    readAppSettingsMirror<any[]>('email_templates_v1'),
+  ]);
   const stored = readJsonStore<{ templates: any[] }>('email-templates.json', { templates: [] });
   const defaultSlugs = new Set(DEFAULT_EMAIL_TEMPLATES.map((t) => t.slug));
   const map = new Map<string, any>();
@@ -1466,19 +1515,27 @@ export async function listEmailTemplatesFallback(): Promise<any[]> {
   for (const t of DEFAULT_EMAIL_TEMPLATES) {
     map.set(t.slug, { ...t });
   }
+  for (const row of stored.templates) {
+    const slug = String(row?.slug || '').trim();
+    if (!slug) continue;
+    const def = DEFAULT_EMAIL_TEMPLATES.find((t) => t.slug === slug);
+    mergeByTimestamp(map, slug, mergeTemplateRow(def, row, defaultSlugs), false);
+  }
+  if (Array.isArray(mirrorTemplates)) {
+    for (const row of mirrorTemplates) {
+      const slug = String(row?.slug || '').trim();
+      if (!slug) continue;
+      const def = DEFAULT_EMAIL_TEMPLATES.find((t) => t.slug === slug);
+      mergeByTimestamp(map, slug, mergeTemplateRow(def, row, defaultSlugs), true);
+    }
+  }
   if (sbRes.ok && Array.isArray(sbRes.data)) {
     for (const row of sbRes.data) {
       const slug = String(row?.slug || '').trim();
       if (!slug) continue;
-      const def = map.get(slug);
-      map.set(slug, mergeTemplateRow(def, row, defaultSlugs));
+      const def = DEFAULT_EMAIL_TEMPLATES.find((t) => t.slug === slug);
+      mergeByTimestamp(map, slug, mergeTemplateRow(def, row, defaultSlugs), true);
     }
-  }
-  for (const row of stored.templates) {
-    const slug = String(row?.slug || '').trim();
-    if (!slug) continue;
-    const def = map.get(slug);
-    map.set(slug, mergeTemplateRow(def, row, defaultSlugs));
   }
   return Array.from(map.values()).sort((a, b) =>
     `${a.category || ''}:${a.name || ''}`.localeCompare(`${b.category || ''}:${b.name || ''}`)
@@ -1536,6 +1593,7 @@ export async function updateEmailTemplateFallback(
     ...stored.templates.filter((t) => t.id !== existing.id && t.slug !== existing.slug),
   ];
   writeJsonStore('email-templates.json', stored);
+  await writeAppSettingsMirror('email_templates_v1', stored.templates.slice(0, 60));
   return updated;
 }
 
@@ -1589,6 +1647,7 @@ export async function createEmailTemplateFallback(input: {
   const stored = readJsonStore<{ templates: any[] }>('email-templates.json', { templates: [] });
   stored.templates = [record, ...stored.templates.filter((t) => t.id !== record.id && t.slug !== record.slug)];
   writeJsonStore('email-templates.json', stored);
+  await writeAppSettingsMirror('email_templates_v1', stored.templates.slice(0, 60));
   return record;
 }
 
@@ -1620,6 +1679,7 @@ export async function resetEmailTemplateFallback(id: string): Promise<any | null
   const stored = readJsonStore<{ templates: any[] }>('email-templates.json', { templates: [] });
   stored.templates = stored.templates.filter((t) => t.id !== def.id && t.slug !== def.slug);
   writeJsonStore('email-templates.json', stored);
+  await writeAppSettingsMirror('email_templates_v1', stored.templates.slice(0, 60));
   return restored;
 }
 
@@ -1632,6 +1692,7 @@ export async function deleteEmailTemplateFallback(id: string): Promise<boolean> 
   const before = stored.templates.length;
   stored.templates = stored.templates.filter((t) => t.id !== id && t.slug !== id);
   writeJsonStore('email-templates.json', stored);
+  await writeAppSettingsMirror('email_templates_v1', stored.templates.slice(0, 60));
   return stored.templates.length < before;
 }
 
@@ -1734,20 +1795,28 @@ const DEFAULT_FEATURE_FLAGS = [
 ];
 
 export async function listFeatureFlagsFallback(): Promise<any[]> {
-  const sbRes = await sbRestRequest<any[]>('feature_flags?select=*&order=name.asc');
+  const [sbRes, mirrorFlags] = await Promise.all([
+    sbRestRequest<any[]>('feature_flags?select=*&order=name.asc'),
+    readAppSettingsMirror<any[]>('feature_flags_v1'),
+  ]);
   const stored = readJsonStore<{ features: any[] }>('feature-flags.json', { features: [] });
   const mapByKey = new Map<string, any>();
 
   for (const f of DEFAULT_FEATURE_FLAGS) {
     mapByKey.set(f.key, { ...f });
   }
-  if (sbRes.ok && Array.isArray(sbRes.data)) {
-    for (const row of sbRes.data) {
-      if (row?.key) mapByKey.set(String(row.key), row);
+  for (const row of stored.features) {
+    if (row?.key) mergeByTimestamp(mapByKey, String(row.key), row, false);
+  }
+  if (Array.isArray(mirrorFlags)) {
+    for (const row of mirrorFlags) {
+      if (row?.key) mergeByTimestamp(mapByKey, String(row.key), row, true);
     }
   }
-  for (const row of stored.features) {
-    if (row?.key) mapByKey.set(String(row.key), row);
+  if (sbRes.ok && Array.isArray(sbRes.data)) {
+    for (const row of sbRes.data) {
+      if (row?.key) mergeByTimestamp(mapByKey, String(row.key), row, true);
+    }
   }
   return Array.from(mapByKey.values()).sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
 }
@@ -1781,6 +1850,7 @@ export async function updateFeatureFlagFallback(
   const stored = readJsonStore<{ features: any[] }>('feature-flags.json', { features: [] });
   stored.features = [updated, ...stored.features.filter((f) => f.id !== existing.id && f.key !== existing.key)];
   writeJsonStore('feature-flags.json', stored);
+  await writeAppSettingsMirror('feature_flags_v1', stored.features);
   return updated;
 }
 
@@ -1836,38 +1906,57 @@ const DEFAULT_LEGAL_POLICIES = [
 ];
 
 export async function listLegalPoliciesFallback(): Promise<any[]> {
-  const sbRes = await sbRestRequest<any[]>('legal_policies?select=*&order=title.asc');
+  const [sbRes, mirrorData] = await Promise.all([
+    sbRestRequest<any[]>('legal_policies?select=*&order=title.asc'),
+    readAppSettingsMirror<{ policies?: any[]; versions?: any[] }>('legal_policies_v1'),
+  ]);
   const stored = readJsonStore<{ policies: any[]; versions: any[] }>('legal-policies.json', { policies: [], versions: [] });
   const map = new Map<string, any>();
 
   for (const p of DEFAULT_LEGAL_POLICIES) {
     map.set(p.slug, { ...p });
   }
-  if (sbRes.ok && Array.isArray(sbRes.data)) {
-    for (const row of sbRes.data) {
-      if (row?.slug) map.set(String(row.slug), row);
+  for (const row of stored.policies) {
+    if (row?.slug) mergeByTimestamp(map, String(row.slug), row, false);
+  }
+  if (Array.isArray(mirrorData?.policies)) {
+    for (const row of mirrorData.policies) {
+      if (row?.slug) mergeByTimestamp(map, String(row.slug), row, true);
     }
   }
-  for (const row of stored.policies) {
-    if (row?.slug) map.set(String(row.slug), row);
+  if (sbRes.ok && Array.isArray(sbRes.data)) {
+    for (const row of sbRes.data) {
+      if (row?.slug) mergeByTimestamp(map, String(row.slug), row, true);
+    }
   }
   return Array.from(map.values()).sort((a, b) => String(a.title || '').localeCompare(String(b.title || '')));
 }
 
 export async function getLegalPolicyVersionsFallback(policyId: string): Promise<any[]> {
-  const sbRes = await sbRestRequest<any[]>(
-    `legal_policy_versions?policy_id=eq.${encodeURIComponent(policyId)}&select=*&order=created_at.desc`
-  );
+  const [sbRes, mirrorData] = await Promise.all([
+    sbRestRequest<any[]>(
+      `legal_policy_versions?policy_id=eq.${encodeURIComponent(policyId)}&select=*&order=created_at.desc`
+    ),
+    readAppSettingsMirror<{ policies?: any[]; versions?: any[] }>('legal_policies_v1'),
+  ]);
   const stored = readJsonStore<{ policies: any[]; versions: any[] }>('legal-policies.json', { policies: [], versions: [] });
   const versions: any[] = [];
   if (sbRes.ok && Array.isArray(sbRes.data)) {
     versions.push(...sbRes.data);
+  }
+  if (Array.isArray(mirrorData?.versions)) {
+    for (const v of mirrorData.versions) {
+      if (v.policy_id === policyId && !versions.some((x) => x.id === v.id)) {
+        versions.push(v);
+      }
+    }
   }
   for (const v of stored.versions) {
     if (v.policy_id === policyId && !versions.some((x) => x.id === v.id)) {
       versions.push(v);
     }
   }
+  versions.sort((a, b) => getRecordTimestampMs(b) - getRecordTimestampMs(a));
   if (versions.length === 0) {
     const policies = await listLegalPoliciesFallback();
     const match = policies.find((p) => p.id === policyId);
@@ -1936,6 +2025,10 @@ export async function updateLegalPolicyFallback(
   });
   stored.versions = stored.versions.slice(0, 100);
   writeJsonStore('legal-policies.json', stored);
+  await writeAppSettingsMirror('legal_policies_v1', {
+    policies: stored.policies,
+    versions: stored.versions.slice(0, 30),
+  });
   return updated;
 }
 
@@ -2001,17 +2094,25 @@ const DEFAULT_ADMIN_ROLES = [
 ];
 
 export async function listAdminRolesFallback(): Promise<any[]> {
-  const sbRes = await sbRestRequest<any[]>('admin_roles?select=*&order=is_system.desc,name.asc');
+  const [sbRes, mirrorRoles] = await Promise.all([
+    sbRestRequest<any[]>('admin_roles?select=*&order=is_system.desc,name.asc'),
+    readAppSettingsMirror<any[]>('admin_roles_v1'),
+  ]);
   const stored = readJsonStore<{ roles: any[] }>('admin-roles.json', { roles: [] });
   const map = new Map<string, any>();
   for (const r of DEFAULT_ADMIN_ROLES) map.set(r.slug, { ...r });
-  if (sbRes.ok && Array.isArray(sbRes.data)) {
-    for (const row of sbRes.data) {
-      if (row?.slug) map.set(String(row.slug), row);
+  for (const row of stored.roles) {
+    if (row?.slug) mergeByTimestamp(map, String(row.slug), row, false);
+  }
+  if (Array.isArray(mirrorRoles)) {
+    for (const row of mirrorRoles) {
+      if (row?.slug) mergeByTimestamp(map, String(row.slug), row, true);
     }
   }
-  for (const row of stored.roles) {
-    if (row?.slug) map.set(String(row.slug), row);
+  if (sbRes.ok && Array.isArray(sbRes.data)) {
+    for (const row of sbRes.data) {
+      if (row?.slug) mergeByTimestamp(map, String(row.slug), row, true);
+    }
   }
   return Array.from(map.values());
 }
@@ -2030,9 +2131,21 @@ export async function updateAdminRoleFallback(
     description: updates.description ?? existing.description,
     updated_at: new Date().toISOString(),
   };
+
+  await sbRestRequest(`admin_roles?slug=eq.${encodeURIComponent(existing.slug)}`, {
+    method: 'PATCH',
+    body: {
+      name: updated.name,
+      permissions: updated.permissions,
+      description: updated.description,
+      updated_at: updated.updated_at,
+    },
+  }).catch(() => {});
+
   const stored = readJsonStore<{ roles: any[] }>('admin-roles.json', { roles: [] });
-  stored.roles = [updated, ...stored.roles.filter((r) => r.id !== existing.id)];
+  stored.roles = [updated, ...stored.roles.filter((r) => r.id !== existing.id && r.slug !== existing.slug)];
   writeJsonStore('admin-roles.json', stored);
+  await writeAppSettingsMirror('admin_roles_v1', stored.roles);
   return updated;
 }
 
@@ -2056,7 +2169,10 @@ export async function createAdminRoleFallback(input: {
   const stored = readJsonStore<{ roles: any[] }>('admin-roles.json', { roles: [] });
   stored.roles = [role, ...stored.roles.filter((r) => r.slug !== input.slug)];
   writeJsonStore('admin-roles.json', stored);
-  await sbRestRequest('admin_roles', { method: 'POST', body: role }).catch(() => {});
+  await Promise.allSettled([
+    sbRestRequest('admin_roles', { method: 'POST', body: role }),
+    writeAppSettingsMirror('admin_roles_v1', stored.roles),
+  ]);
   return role;
 }
 
@@ -2067,7 +2183,10 @@ export async function deleteAdminRoleFallback(idOrSlug: string): Promise<boolean
   if (stored.roles.length !== before) {
     writeJsonStore('admin-roles.json', stored);
   }
-  await sbRestRequest(`admin_roles?id=eq.${encodeURIComponent(idOrSlug)}`, { method: 'DELETE' }).catch(() => {});
+  await Promise.allSettled([
+    sbRestRequest(`admin_roles?or=(id.eq.${encodeURIComponent(idOrSlug)},slug.eq.${encodeURIComponent(idOrSlug)})`, { method: 'DELETE' }),
+    writeAppSettingsMirror('admin_roles_v1', stored.roles),
+  ]);
   return true;
 }
 
@@ -2075,11 +2194,15 @@ export async function listSecurityIncidentsFallback(status?: string, severity?: 
   const sbRes = await sbRestRequest<any[]>('security_incidents?select=*&order=created_at.desc&limit=100');
   const stored = readJsonStore<{ incidents: any[] }>('security-incidents.json', { incidents: [] });
   const map = new Map<string, any>();
-  if (sbRes.ok && Array.isArray(sbRes.data)) {
-    for (const row of sbRes.data) if (row?.id) map.set(String(row.id), row);
+  for (const row of stored.incidents) {
+    if (row?.id) mergeByTimestamp(map, String(row.id), row, false);
   }
-  for (const row of stored.incidents) if (row?.id) map.set(String(row.id), row);
-  let rows = Array.from(map.values());
+  if (sbRes.ok && Array.isArray(sbRes.data)) {
+    for (const row of sbRes.data) {
+      if (row?.id) mergeByTimestamp(map, String(row.id), row, true);
+    }
+  }
+  let rows = Array.from(map.values()).sort((a, b) => getRecordTimestampMs(b) - getRecordTimestampMs(a));
   if (status && status !== 'all') rows = rows.filter((r) => r.status === status);
   if (severity && severity !== 'all') rows = rows.filter((r) => r.severity === severity);
   return rows;
@@ -2102,10 +2225,36 @@ export async function createSecurityIncidentFallback(payload: {
     created_at: now,
     updated_at: now,
   };
+  await sbRestRequest('security_incidents', {
+    method: 'POST',
+    prefer: 'return=representation',
+    body: row,
+  }).catch(() => {});
   const stored = readJsonStore<{ incidents: any[] }>('security-incidents.json', { incidents: [] });
   stored.incidents = [row, ...stored.incidents].slice(0, 100);
   writeJsonStore('security-incidents.json', stored);
   return row;
+}
+
+export function updateSecurityIncidentFallbackLocal(
+  incidentId: string,
+  updates: { status?: string; internal_notes?: string; assigned_to?: string; resolved_by?: string }
+): void {
+  const stored = readJsonStore<{ incidents: any[] }>('security-incidents.json', { incidents: [] });
+  const now = new Date().toISOString();
+  const isResolved = updates.status === 'resolved' || updates.status === 'closed';
+  const idx = stored.incidents.findIndex((i) => i.id === incidentId);
+  if (idx >= 0) {
+    stored.incidents[idx] = {
+      ...stored.incidents[idx],
+      ...(updates.status ? { status: updates.status } : {}),
+      ...(updates.internal_notes !== undefined ? { internal_notes: updates.internal_notes } : {}),
+      ...(updates.assigned_to !== undefined ? { assigned_to: updates.assigned_to } : {}),
+      ...(isResolved ? { resolved_at: now, resolved_by: updates.resolved_by || 'admin' } : {}),
+      updated_at: now,
+    };
+    writeJsonStore('security-incidents.json', stored);
+  }
 }
 
 export async function getAdminDashboardStatsFallback(): Promise<{
@@ -2186,7 +2335,7 @@ export async function insertSupportTicketFallback(entry: {
 
   const sbRes = await sbRestRequest<any[]>('support_tickets', {
     method: 'POST',
-    headers: { Prefer: 'return=representation' },
+    prefer: 'return=representation',
     body: payload,
   });
 
@@ -2262,7 +2411,7 @@ export async function insertSupportTicketReplyFallback(entry: {
 
   const sbRes = await sbRestRequest<any[]>('support_ticket_replies', {
     method: 'POST',
-    headers: { Prefer: 'return=representation' },
+    prefer: 'return=representation',
     body: payload,
   });
 

@@ -20,6 +20,7 @@ import {
   Eye,
 } from 'lucide-react';
 import { adminClient } from '../../../lib/adminApi';
+import { subscribeAdminRealtimeEvent } from '../../../lib/useAdminRealtime';
 import { useToast } from '../../../context/ToastContext';
 import { formatDisplayDate } from '../../../lib/dateUtils';
 
@@ -80,6 +81,11 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({ initialStatusFilte
 
   useEffect(() => {
     loadUsers();
+    return subscribeAdminRealtimeEvent((ev) => {
+      if (ev.table === 'app_users' || ev.table === 'all') {
+        void loadUsers();
+      }
+    });
   }, [statusFilter]);
 
   const filteredUsers = useMemo(() => {

@@ -15,6 +15,7 @@ import {
   Shield,
 } from 'lucide-react';
 import { adminClient } from '../../../lib/adminApi';
+import { subscribeAdminRealtimeEvent } from '../../../lib/useAdminRealtime';
 import { useToast } from '../../../context/ToastContext';
 
 interface AiModuleInfo {
@@ -103,6 +104,11 @@ export const AdminAiTab: React.FC = () => {
 
   useEffect(() => {
     fetchAiData();
+    return subscribeAdminRealtimeEvent((ev) => {
+      if (['app_settings', 'feature_flags', 'all'].includes(ev.table)) {
+        void fetchAiData();
+      }
+    });
   }, []);
 
   const handleSaveAiConfig = async (nextEnabled: boolean = aiEnabled, nextModel: string = aiModel) => {

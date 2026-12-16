@@ -264,6 +264,26 @@ async function syncSupabaseAuthPassword(email: string, newPassword: string): Pro
   }
 }
 
+async function findAppUserByExactEmailInRest(
+  normalizedEmail: string,
+  select = '*'
+): Promise<{ ok: boolean; user: any | null }> {
+  const exactRes = await sbRestRequest<any[]>(
+    `app_users?email=eq.${encodeURIComponent(normalizedEmail)}&select=${select}&limit=1`
+  );
+  if (exactRes.ok && Array.isArray(exactRes.data) && exactRes.data.length > 0) {
+    return { ok: true, user: exactRes.data[0] };
+  }
+  const ilikeRes = await sbRestRequest<any[]>(
+    `app_users?email=ilike.${encodeURIComponent(normalizedEmail)}&select=${select}&limit=10`
+  );
+  if (ilikeRes.ok && Array.isArray(ilikeRes.data)) {
+    const matched = ilikeRes.data.find((row) => normalizeEmail(row?.email || '') === normalizedEmail) || null;
+    return { ok: true, user: matched };
+  }
+  return { ok: exactRes.ok, user: null };
+}
+
 // Helper: parse JSON body from incoming request
 async function parseJsonBody(req: IncomingMessage, maxBytes = 1024 * 1024): Promise<any> {
   // If Vercel or middleware already consumed and parsed JSON body
@@ -817,19 +837,27 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       }
     }
 
-  // Public non-secret site configuration (cached with in-flight deduplication, never secrets)
+  // Public non-secret site configuration (short-lived cache + instant invalidation, never secrets)
   if (pathname === '/api/public/site-config' && method === 'GET') {
     try {
-      const { value: payload, cacheStatus } = await cachedRead(
+      let { value: payload, cacheStatus } = await cachedRead(
         'public:site_config',
-        60_000,
-        () => getPublicSiteConfigPayload(),
-        120_000
+        3_000,
+        () => getPublicSiteConfigPayload(true),
+        0
       );
+      const cachedAutoDisableAt = payload?.maintenance?.autoDisableAt
+        ? Date.parse(String(payload.maintenance.autoDisableAt))
+        : NaN;
+      if (payload?.maintenance?.isEnabled && Number.isFinite(cachedAutoDisableAt) && Date.now() >= cachedAutoDisableAt) {
+        appCache.invalidate('public:site_config');
+        payload = await getPublicSiteConfigPayload(true);
+        cacheStatus = 'BYPASS';
+      }
       const serialized = JSON.stringify(payload);
       const etag = computeWeakEtag(serialized);
       const cacheHeaders = {
-        'Cache-Control': 'public, max-age=60, stale-while-revalidate=120',
+        'Cache-Control': 'no-cache, must-revalidate',
         ETag: etag,
         'X-Cache': cacheStatus,
       };
@@ -1105,8 +1133,16 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         }
       }
 
-      if (!email || !password) {
-        sendJson(res, 400, { success: false, message: 'Admin email and password are required.' });
+      if (!email) {
+        sendJson(res, 400, { success: false, code: 'INVALID_EMAIL', message: 'Please enter your administrator email address.' });
+        return true;
+      }
+      if (!validateEmail(email)) {
+        sendJson(res, 400, { success: false, code: 'INVALID_EMAIL', message: 'Please enter a valid email address (e.g. name@example.com).' });
+        return true;
+      }
+      if (!password) {
+        sendJson(res, 400, { success: false, message: 'Please enter your administrator password.' });
         return true;
       }
 
@@ -1358,8 +1394,16 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         }
       }
 
-      if (!email || !password) {
-        sendJson(res, 400, { success: false, message: 'Staff email and password are required.' });
+      if (!email) {
+        sendJson(res, 400, { success: false, code: 'INVALID_EMAIL', message: 'Please enter your staff email address.' });
+        return true;
+      }
+      if (!validateEmail(email)) {
+        sendJson(res, 400, { success: false, code: 'INVALID_EMAIL', message: 'Please enter a valid email address (e.g. name@example.com).' });
+        return true;
+      }
+      if (!password) {
+        sendJson(res, 400, { success: false, message: 'Please enter your staff password.' });
         return true;
       }
 
@@ -1578,7 +1622,6 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
     const isMaintenanceExemptPath =
       pathname === '/api/health' ||
       pathname === '/api/system/client-error' ||
-      pathname === '/api/public/maintenance-status' ||
       pathname === '/api/public/site-config' ||
       pathname === '/api/public/site-config/stream' ||
       pathname.startsWith('/api/branding/assets/') ||
@@ -1943,7 +1986,11 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       // Validation
       const errors: string[] = [];
       if (!fullName || fullName.length < 2) errors.push('Full name must be at least 2 characters.');
-      if (!validateEmail(rawEmail)) errors.push('Please enter a valid email address.');
+      if (!rawEmail) {
+        errors.push('Please enter your email address.');
+      } else if (!validateEmail(rawEmail)) {
+        errors.push('Please enter a valid email address (e.g. name@example.com).');
+      }
       if (phone && !validatePhone(phone)) errors.push('Please enter a valid phone number (10-15 digits).');
 
       const passVal = validatePasswordPolicy(password);
@@ -1952,7 +1999,12 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       if (password !== confirmPassword) errors.push('Passwords do not match.');
 
       if (errors.length > 0) {
-        sendJson(res, 400, { success: false, message: errors[0], errors });
+        sendJson(res, 400, {
+          success: false,
+          code: !rawEmail || !validateEmail(rawEmail) ? 'INVALID_EMAIL' : 'VALIDATION_ERROR',
+          message: errors[0],
+          errors,
+        });
         return true;
       }
 
@@ -1962,26 +2014,23 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       let emailExists = false;
       if (isDatabaseAvailable()) {
         try {
-          const dup = await query('SELECT id FROM public.app_users WHERE LOWER(email) = $1', [email]);
+          const dup = await query('SELECT id FROM public.app_users WHERE LOWER(email) = $1 LIMIT 1', [email]);
           emailExists = dup.rows.length > 0;
         } catch (err: any) {
           console.warn('[Register] PG duplicate check failed, falling back to Supabase REST:', err?.message);
-          const dupRest = await sbRestRequest<any[]>(
-            `app_users?email=ilike.${encodeURIComponent(email)}&select=id&limit=1`
-          );
-          emailExists = Boolean(dupRest.ok && Array.isArray(dupRest.data) && dupRest.data.length > 0);
+          const dupRest = await findAppUserByExactEmailInRest(email, 'id,email');
+          emailExists = Boolean(dupRest.user);
         }
       } else {
-        const dupRest = await sbRestRequest<any[]>(
-          `app_users?email=ilike.${encodeURIComponent(email)}&select=id&limit=1`
-        );
-        emailExists = Boolean(dupRest.ok && Array.isArray(dupRest.data) && dupRest.data.length > 0);
+        const dupRest = await findAppUserByExactEmailInRest(email, 'id,email');
+        emailExists = Boolean(dupRest.user);
       }
 
       if (emailExists) {
         sendJson(res, 409, {
           success: false,
-          message: 'An account with this email address already exists. Please log in or reset your password.',
+          code: 'EMAIL_ALREADY_REGISTERED',
+          message: 'This email address is already registered. Please sign in or reset your password.',
         });
         return true;
       }
@@ -2026,11 +2075,15 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         });
         if (!insertRest.ok || !Array.isArray(insertRest.data) || !insertRest.data[0]) {
           const errMsg = insertRest.error || 'Could not create your account right now. Please try again.';
-          const isDup = String(errMsg).toLowerCase().includes('duplicate') || insertRest.status === 409;
+          const isDup =
+            String(errMsg).toLowerCase().includes('duplicate') ||
+            String(errMsg).toLowerCase().includes('unique') ||
+            insertRest.status === 409;
           sendJson(res, isDup ? 409 : 503, {
             success: false,
+            code: isDup ? 'EMAIL_ALREADY_REGISTERED' : 'REGISTRATION_FAILED',
             message: isDup
-              ? 'An account with this email address already exists. Please log in or reset your password.'
+              ? 'This email address is already registered. Please sign in or reset your password.'
               : errMsg,
           });
           return true;
@@ -2138,8 +2191,16 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         }
       }
 
-      if (!email || !password) {
-        sendJson(res, 400, { success: false, message: 'Email and password are required.' });
+      if (!email) {
+        sendJson(res, 400, { success: false, code: 'INVALID_EMAIL', message: 'Please enter your email address.' });
+        return true;
+      }
+      if (!validateEmail(email)) {
+        sendJson(res, 400, { success: false, code: 'INVALID_EMAIL', message: 'Please enter a valid email address (e.g. name@example.com).' });
+        return true;
+      }
+      if (!password) {
+        sendJson(res, 400, { success: false, message: 'Please enter your password.' });
         return true;
       }
 
@@ -2807,56 +2868,86 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
     // 10. FORGOT PASSWORD: POST /api/auth/forgot-password
     // ---------------------------------------------------------
     if (pathname === '/api/auth/forgot-password' && method === 'POST') {
+      const body = await parseJsonBody(req);
+      const email = normalizeEmail(body.email || '');
+
+      if (!email) {
+        sendJson(res, 400, {
+          success: false,
+          code: 'INVALID_EMAIL',
+          message: 'Please enter your registered email address.',
+        });
+        return true;
+      }
+
+      if (!validateEmail(email)) {
+        sendJson(res, 400, {
+          success: false,
+          code: 'INVALID_EMAIL',
+          message: 'Please enter a valid email address (e.g. name@example.com).',
+        });
+        return true;
+      }
+
       const rateIp = await checkRateLimitAsync(`forgot_pass:ip:${clientIp}`, RATE_LIMITS.FORGOT_PASSWORD_IP.max, RATE_LIMITS.FORGOT_PASSWORD_IP.windowMs, RATE_LIMITS.FORGOT_PASSWORD_IP.op);
       if (!rateIp.allowed) {
         sendRateLimitExceeded(res, rateIp);
         return true;
       }
 
-      const body = await parseJsonBody(req);
-      const email = normalizeEmail(body.email || '');
+      let user: any = null;
+      let lookupFailed = false;
+      if (isDatabaseAvailable()) {
+        try {
+          const userRes = await query('SELECT id, full_name, email, status FROM public.app_users WHERE LOWER(email) = $1 LIMIT 1', [email]);
+          if (userRes.rows.length > 0) user = userRes.rows[0];
+        } catch {
+          // Fall back to Supabase REST below
+        }
+      }
+      if (!user) {
+        const restLookup = await findAppUserByExactEmailInRest(email, 'id,full_name,email,status');
+        if (restLookup.user) {
+          user = restLookup.user;
+        } else if (!restLookup.ok && !isDatabaseAvailable()) {
+          lookupFailed = true;
+        }
+      }
 
-      if (!validateEmail(email)) {
-        sendJson(res, 400, { success: false, message: 'Please provide a valid email address.' });
+      if (!user && lookupFailed) {
+        sendJson(res, 503, {
+          success: false,
+          code: 'SERVICE_UNAVAILABLE',
+          message: 'Unable to verify your email right now. Please try again in a moment.',
+        });
+        return true;
+      }
+
+      if (!user) {
+        await logSecurityEvent('FORGOT_PASSWORD_UNKNOWN_EMAIL', { userEmail: email, ipAddress: clientIp }).catch(() => {});
+        sendJson(res, 404, {
+          success: false,
+          code: 'EMAIL_NOT_REGISTERED',
+          message: 'This email address is not registered. Please enter a registered email or create a new account.',
+        });
+        return true;
+      }
+
+      if (user.status !== 'active') {
+        sendJson(res, 403, {
+          success: false,
+          code: 'ACCOUNT_INACTIVE',
+          message:
+            user.status === 'suspended'
+              ? 'Your account is suspended. Please contact support for assistance.'
+              : 'This account has been deactivated. Please contact support to reactivate.',
+        });
         return true;
       }
 
       const rateAcct = await checkRateLimitAsync(`forgot_pass:account:${email}`, RATE_LIMITS.FORGOT_PASSWORD_ACCOUNT.max, RATE_LIMITS.FORGOT_PASSWORD_ACCOUNT.windowMs, RATE_LIMITS.FORGOT_PASSWORD_ACCOUNT.op);
       if (!rateAcct.allowed) {
         sendRateLimitExceeded(res, rateAcct);
-        return true;
-      }
-
-      let user: any = null;
-      if (isDatabaseAvailable()) {
-        try {
-          const userRes = await query('SELECT id, full_name, email, status FROM public.app_users WHERE LOWER(email) = $1', [email]);
-          if (userRes.rows.length > 0) user = userRes.rows[0];
-        } catch {}
-      }
-      if (!user) {
-        const restUser = await sbRestRequest<any[]>(
-          `app_users?email=ilike.${encodeURIComponent(email)}&select=id,full_name,email,status&limit=1`
-        );
-        if (restUser.ok && Array.isArray(restUser.data) && restUser.data.length > 0) {
-          user = restUser.data[0];
-        }
-      }
-
-      // Prevent Email Enumeration: Always return identical success response
-      const standardResponse = {
-        success: true,
-        message: 'If an account exists with this email, a password reset link has been sent.',
-      };
-
-      if (!user) {
-        await logSecurityEvent('FORGOT_PASSWORD_UNKNOWN_EMAIL', { userEmail: email, ipAddress: clientIp }).catch(() => {});
-        sendJson(res, 200, standardResponse);
-        return true;
-      }
-
-      if (user.status !== 'active') {
-        sendJson(res, 200, standardResponse);
         return true;
       }
 
@@ -2880,7 +2971,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
           `password_resets?user_id=eq.${encodeURIComponent(user.id)}&used=eq.false`,
           { method: 'PATCH', body: { used: true } }
         ).catch(() => {});
-        await sbRestRequest('password_resets', {
+        const insertPr = await sbRestRequest('password_resets', {
           method: 'POST',
           body: {
             user_id: user.id,
@@ -2891,6 +2982,14 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
             used: false,
           },
         });
+        if (!insertPr.ok) {
+          sendJson(res, 503, {
+            success: false,
+            code: 'RESET_TOKEN_STORAGE_FAILED',
+            message: 'Unable to generate a password reset link right now. Please try again shortly.',
+          });
+          return true;
+        }
       }
 
       const appBase = process.env.APP_BASE_URL || 'https://mymoney.nileshbarela.site';
@@ -2900,11 +2999,26 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       const emailSent = await sendPasswordResetEmail(user.email, user.full_name, resetLink);
       if (!emailSent) {
         console.warn('[Forgot Password] SMTP delivery failed or SMTP credentials are not configured.');
+        // Invalidate the unsent token
+        if (isDatabaseAvailable()) {
+          await query('UPDATE public.password_resets SET used = TRUE WHERE token_hash = $1', [tokenHash]).catch(() => {});
+        } else {
+          await sbRestRequest(`password_resets?token_hash=eq.${encodeURIComponent(tokenHash)}`, {
+            method: 'PATCH',
+            body: { used: true },
+          }).catch(() => {});
+        }
         await logSecurityEvent('FORGOT_PASSWORD_SMTP_FAILED', {
           userId: user.id,
           userEmail: user.email,
           ipAddress: clientIp,
         }).catch(() => {});
+        sendJson(res, 503, {
+          success: false,
+          code: 'EMAIL_DISPATCH_FAILED',
+          message: 'Unable to send the password reset email right now. Please try again later or contact support.',
+        });
+        return true;
       }
 
       await logSecurityEvent('FORGOT_PASSWORD_LINK_GENERATED', {
@@ -2915,7 +3029,10 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       }).catch(() => {});
 
       // Strict security: Never return raw recovery URL or token in API responses
-      sendJson(res, 200, standardResponse);
+      sendJson(res, 200, {
+        success: true,
+        message: `Password reset link has been sent to ${user.email}. Please check your inbox and spam folder.`,
+      });
       return true;
     }
 

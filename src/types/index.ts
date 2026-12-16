@@ -180,6 +180,8 @@ export interface MaintenanceSettings {
   expectedRestoration?: string;
   allowStaffAccessDuringMaintenance?: boolean;
   emergencyBypassEnabled?: boolean;
+  timerMinutes?: number | null;
+  autoDisableAt?: string | null;
   startDate?: string;
   endDate?: string;
   updatedAt?: string;

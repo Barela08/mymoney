@@ -13,6 +13,7 @@ import {
   Activity,
 } from 'lucide-react';
 import { adminClient } from '../../../lib/adminApi';
+import { subscribeAdminRealtimeEvent } from '../../../lib/useAdminRealtime';
 import { useToast } from '../../../context/ToastContext';
 
 interface AdminSecurityTabProps {
@@ -72,6 +73,11 @@ export const AdminSecurityTab: React.FC<AdminSecurityTabProps> = ({ initialSubVi
 
   useEffect(() => {
     loadData();
+    return subscribeAdminRealtimeEvent((ev) => {
+      if (ev.table === 'security_incidents' || ev.table === 'app_users' || ev.table === 'all') {
+        void loadData();
+      }
+    });
   }, [subView]);
 
   const handleCreateIncident = async (e: React.FormEvent) => {

@@ -26,7 +26,6 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { formatINR, formatDisplayDate, formatDisplayTime } from '../../lib/dateUtils';
 import { PersonSummary, Transaction } from '../../types';
-import { UserAvatar } from '../common/UserAvatar';
 import {
   udharDeletionApi,
   UdharTransactionItem,
@@ -457,14 +456,17 @@ export const PersonDetailsView: React.FC<PersonDetailsViewProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-4">
             <div className="relative shrink-0">
-              <UserAvatar
-                src={person.avatarUrl}
-                name={person.name}
-                alt={person.name}
-                className="w-16 h-16 rounded-2xl border-2 border-white/40 shadow-md"
-                imgClassName="w-full h-full object-cover"
-                fallbackClassName="bg-white/20 backdrop-blur-md text-white text-2xl font-black"
-              />
+              {person.avatarUrl ? (
+                <img
+                  src={person.avatarUrl}
+                  alt={person.name}
+                  className="w-16 h-16 rounded-2xl object-cover border-2 border-white/40 shadow-md"
+                />
+              ) : (
+                <div className="w-16 h-16 rounded-2xl bg-white/20 backdrop-blur-md flex items-center justify-center text-2xl font-black shadow-md border-2 border-white/30">
+                  {person.name.charAt(0).toUpperCase()}
+                </div>
+              )}
               {person.isRegisteredUser && (
                 <span
                   className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-indigo-600 text-white flex items-center justify-center text-[10px] shadow border-2 border-slate-900"

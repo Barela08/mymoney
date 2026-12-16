@@ -21,7 +21,6 @@ import { useToast } from '../../context/ToastContext';
 import { udharDeletionApi, SearchUserResult } from '../../lib/udharDeletionApi';
 import { normalizeSearchQuery } from '../../lib/sharedUdharEngine';
 import { ModalPortal } from '../common/ModalPortal';
-import { UserAvatar } from '../common/UserAvatar';
 
 interface AddPersonModalProps {
   isOpen: boolean;
@@ -375,14 +374,17 @@ export const AddPersonModal: React.FC<AddPersonModalProps> = ({
 
             <div className="p-5 rounded-3xl bg-gradient-to-br from-emerald-50 via-teal-50/40 to-blue-50/40 dark:from-emerald-950/40 dark:via-slate-800 dark:to-slate-900 border border-emerald-200 dark:border-emerald-800 text-center space-y-3">
               <div className="relative inline-block mx-auto">
-                <UserAvatar
-                  src={selectedCandidate.avatarUrl}
-                  name={selectedCandidate.fullName}
-                  alt={selectedCandidate.fullName}
-                  className="w-16 h-16 rounded-2xl border-2 border-emerald-500/40 shadow-md"
-                  imgClassName="w-full h-full object-cover"
-                  fallbackClassName="bg-gradient-to-tr from-emerald-600 to-teal-500 text-white font-black text-2xl"
-                />
+                {selectedCandidate.avatarUrl ? (
+                  <img
+                    src={selectedCandidate.avatarUrl}
+                    alt={selectedCandidate.fullName}
+                    className="w-16 h-16 rounded-2xl object-cover border-2 border-emerald-500/40 shadow-md"
+                  />
+                ) : (
+                  <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white font-black text-2xl flex items-center justify-center shadow-md">
+                    {selectedCandidate.fullName.charAt(0).toUpperCase()}
+                  </div>
+                )}
                 <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[10px] border-2 border-white dark:border-slate-900">
                   ✓
                 </span>
@@ -593,14 +595,19 @@ export const AddPersonModal: React.FC<AddPersonModalProps> = ({
                           className="p-3 rounded-2xl border border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 hover:bg-slate-100/80 dark:hover:bg-slate-800 transition-colors flex items-center justify-between gap-3"
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
-                            <UserAvatar
-                              src={userItem.avatarUrl}
-                              name={userItem.fullName}
-                              alt={userItem.fullName}
-                              className="w-10 h-10 rounded-xl border border-emerald-500/30"
-                              imgClassName="w-full h-full object-cover"
-                              fallbackClassName="bg-gradient-to-tr from-emerald-600 to-teal-500 text-white font-bold text-xs"
-                            />
+                            {userItem.avatarUrl ? (
+                              <img
+                                src={userItem.avatarUrl}
+                                alt={userItem.fullName}
+                                className="w-10 h-10 rounded-xl object-cover border border-emerald-500/30 shrink-0"
+                              />
+                            ) : (
+                              <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white font-bold flex items-center justify-center text-xs shrink-0">
+                                {userItem.fullName
+                                  ? userItem.fullName.charAt(0).toUpperCase()
+                                  : 'U'}
+                              </div>
+                            )}
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5">
                                 <p className="font-bold text-xs text-slate-800 dark:text-slate-200 truncate">

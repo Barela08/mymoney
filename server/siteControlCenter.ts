@@ -4,12 +4,14 @@ import os from 'os';
 import path from 'path';
 import type http from 'http';
 import { query, isDatabaseAvailable } from './db.js';
+import { appCache } from './cache.js';
 import { sbRestRequest } from './supabaseRestFallback.js';
 import {
   getMaintenanceSettings,
   saveMaintenanceSettings,
   getAppPopupSettings,
   saveAppPopupSettings,
+  onMaintenanceAutoExpired,
   DEFAULT_MAINTENANCE_CONFIG,
   DEFAULT_APP_POPUP_CONFIG,
 } from './adminSettingsStore.js';
@@ -58,15 +60,29 @@ interface ControlCenterStorageEnvelope {
   versions: ConfigVersionEntry[];
 }
 
+const CONTROL_CENTER_CACHE_TTL_MS = 2500;
+
 const g = globalThis as typeof globalThis & {
   __mmControlCenterCache?: ControlCenterStorageEnvelope;
+  __mmControlCenterCacheAt?: number;
   __mmBrandingAssetsCache?: Record<string, StoredBrandingAsset>;
   __mmStaffTasksCache?: StaffTaskItem[];
   __mmSseClients?: Set<{ id: string; res: http.ServerResponse; heartbeat: NodeJS.Timeout }>;
+  __mmMaintenanceSyncHookRegistered?: boolean;
 };
 
 if (!g.__mmBrandingAssetsCache) g.__mmBrandingAssetsCache = {};
 if (!g.__mmSseClients) g.__mmSseClients = new Set();
+
+if (!g.__mmMaintenanceSyncHookRegistered) {
+  g.__mmMaintenanceSyncHookRegistered = true;
+  onMaintenanceAutoExpired(async () => {
+    g.__mmControlCenterCache = undefined;
+    g.__mmControlCenterCacheAt = 0;
+    appCache.invalidate('public:site_config');
+    await syncMaintenanceIntoControlCenter({ email: 'maintenance-auto-timer' }, 'maintenance_changed').catch(() => {});
+  });
+}
 
 function resolveWritableDir(): string {
   try {
@@ -789,26 +805,48 @@ export function normalizeSiteControlCenterConfig(raw: any): SiteControlCenterCon
         bodyTemplate: String(t?.bodyTemplate || '').trim().slice(0, 320),
       })),
     },
-    maintenance: {
-      isEnabled: typeof r.maintenance?.isEnabled === 'boolean' ? r.maintenance.isEnabled : def.maintenance.isEnabled,
-      title: String(r.maintenance?.title || def.maintenance.title).trim().slice(0, 140),
-      message: String(r.maintenance?.message || def.maintenance.message).trim().slice(0, 600),
-      expectedRestoration: String(
-        r.maintenance?.expectedRestoration || def.maintenance.expectedRestoration
-      )
-        .trim()
-        .slice(0, 100),
-      allowStaffAccessDuringMaintenance:
-        typeof r.maintenance?.allowStaffAccessDuringMaintenance === 'boolean'
-          ? r.maintenance.allowStaffAccessDuringMaintenance
-          : true,
-      emergencyBypassEnabled:
-        typeof r.maintenance?.emergencyBypassEnabled === 'boolean'
-          ? r.maintenance.emergencyBypassEnabled
-          : true,
-      updatedAt: typeof r.maintenance?.updatedAt === 'string' ? r.maintenance.updatedAt : undefined,
-      updatedBy: typeof r.maintenance?.updatedBy === 'string' ? r.maintenance.updatedBy : undefined,
-    },
+    maintenance: (() => {
+      const mEnabled =
+        typeof r.maintenance?.isEnabled === 'boolean' ? r.maintenance.isEnabled : def.maintenance.isEnabled;
+      const rawTimer =
+        r.maintenance?.timerMinutes !== undefined && r.maintenance?.timerMinutes !== null
+          ? Number(r.maintenance.timerMinutes)
+          : null;
+      const timerMinutes =
+        mEnabled && rawTimer !== null && Number.isFinite(rawTimer) && rawTimer > 0
+          ? Math.min(43200, Math.round(rawTimer))
+          : null;
+      const rawAuto =
+        typeof r.maintenance?.autoDisableAt === 'string' && r.maintenance.autoDisableAt.trim()
+          ? r.maintenance.autoDisableAt.trim()
+          : null;
+      const parsedAutoMs = rawAuto ? Date.parse(rawAuto) : NaN;
+      const autoDisableAt =
+        mEnabled && Number.isFinite(parsedAutoMs) ? new Date(parsedAutoMs).toISOString() : null;
+
+      return {
+        isEnabled: mEnabled,
+        title: String(r.maintenance?.title || def.maintenance.title).trim().slice(0, 140),
+        message: String(r.maintenance?.message || def.maintenance.message).trim().slice(0, 600),
+        expectedRestoration: String(
+          r.maintenance?.expectedRestoration || def.maintenance.expectedRestoration
+        )
+          .trim()
+          .slice(0, 100),
+        allowStaffAccessDuringMaintenance:
+          typeof r.maintenance?.allowStaffAccessDuringMaintenance === 'boolean'
+            ? r.maintenance.allowStaffAccessDuringMaintenance
+            : true,
+        emergencyBypassEnabled:
+          typeof r.maintenance?.emergencyBypassEnabled === 'boolean'
+            ? r.maintenance.emergencyBypassEnabled
+            : true,
+        timerMinutes,
+        autoDisableAt,
+        updatedAt: typeof r.maintenance?.updatedAt === 'string' ? r.maintenance.updatedAt : undefined,
+        updatedBy: typeof r.maintenance?.updatedBy === 'string' ? r.maintenance.updatedBy : undefined,
+      };
+    })(),
     appPopup: {
       enabled: typeof r.appPopup?.enabled === 'boolean' ? r.appPopup.enabled : def.appPopup.enabled,
       downloadUrl: sanitizePublicNavigationTarget(r.appPopup?.downloadUrl, def.appPopup.downloadUrl),
@@ -830,14 +868,28 @@ export function normalizeSiteControlCenterConfig(raw: any): SiteControlCenterCon
   };
 }
 
-async function loadEnvelope(): Promise<ControlCenterStorageEnvelope> {
-  if (g.__mmControlCenterCache) {
-    return g.__mmControlCenterCache;
+async function loadEnvelope(forceRefresh: boolean = false): Promise<ControlCenterStorageEnvelope> {
+  const cachedEnv = g.__mmControlCenterCache;
+  const cachedMaint = cachedEnv?.published?.maintenance;
+  const cachedExpired = Boolean(
+    cachedMaint?.isEnabled &&
+      cachedMaint?.autoDisableAt &&
+      Number.isFinite(Date.parse(cachedMaint.autoDisableAt)) &&
+      Date.now() >= Date.parse(cachedMaint.autoDisableAt)
+  );
+  if (
+    !forceRefresh &&
+    !cachedExpired &&
+    cachedEnv &&
+    Date.now() - (g.__mmControlCenterCacheAt || 0) < CONTROL_CENTER_CACHE_TTL_MS
+  ) {
+    return cachedEnv;
   }
 
   let local = readJsonStore<ControlCenterStorageEnvelope>(CONTROL_CENTER_FILE);
   let remotePublished: any = null;
   let remoteDraft: any = null;
+  let remoteDraftClearedAt = 0;
   let remoteVersions: ConfigVersionEntry[] = [];
 
   if (isDatabaseAvailable()) {
@@ -857,7 +909,13 @@ async function loadEnvelope(): Promise<ControlCenterStorageEnvelope> {
 
       for (const row of settingsRes.rows || []) {
         if (row.key === CONTROL_CENTER_SETTING_KEY) remotePublished = row.value;
-        if (row.key === CONTROL_CENTER_DRAFT_KEY) remoteDraft = row.value;
+        if (row.key === CONTROL_CENTER_DRAFT_KEY) {
+          if (row.value?.__cleared) {
+            remoteDraftClearedAt = Date.parse(row.value.updatedAt || '') || Date.now();
+          } else {
+            remoteDraft = row.value;
+          }
+        }
       }
       if (Array.isArray(verRes.rows) && verRes.rows.length > 0) {
         remoteVersions = verRes.rows.map((v: any) => ({
@@ -876,12 +934,24 @@ async function loadEnvelope(): Promise<ControlCenterStorageEnvelope> {
     }
   } else {
     const sbRes = await sbRestRequest<Array<{ key: string; value: any }>>(
-      `app_settings?key=in.(${CONTROL_CENTER_SETTING_KEY},${CONTROL_CENTER_DRAFT_KEY})&select=key,value`
+      `app_settings?key=in.(${CONTROL_CENTER_SETTING_KEY},${CONTROL_CENTER_DRAFT_KEY},site_control_center_versions)&select=key,value`
     ).catch(() => ({ ok: false, data: null as any }));
     if (sbRes.ok && Array.isArray(sbRes.data)) {
       for (const row of sbRes.data) {
         if (row.key === CONTROL_CENTER_SETTING_KEY) remotePublished = row.value;
-        if (row.key === CONTROL_CENTER_DRAFT_KEY) remoteDraft = row.value;
+        if (row.key === CONTROL_CENTER_DRAFT_KEY) {
+          if (row.value?.__cleared) {
+            remoteDraftClearedAt = Date.parse(row.value.updatedAt || '') || Date.now();
+          } else {
+            remoteDraft = row.value;
+          }
+        }
+        if (row.key === 'site_control_center_versions' && Array.isArray(row.value?.versions)) {
+          remoteVersions = row.value.versions.map((v: any) => ({
+            ...v,
+            config: normalizeSiteControlCenterConfig(v.config),
+          }));
+        }
       }
     }
   }
@@ -910,38 +980,62 @@ async function loadEnvelope(): Promise<ControlCenterStorageEnvelope> {
     appPopup: { ...publishedSource?.appPopup, ...popup },
   });
 
-  const draft = remoteDraft
-    ? normalizeSiteControlCenterConfig(remoteDraft)
-    : local?.draft
-    ? normalizeSiteControlCenterConfig(local.draft)
-    : null;
+  const draft = (() => {
+    const rDraft = remoteDraft ? normalizeSiteControlCenterConfig(remoteDraft) : null;
+    const lDraft = local?.draft ? normalizeSiteControlCenterConfig(local.draft) : null;
+    if (rDraft && lDraft) {
+      return Date.parse(rDraft.updatedAt || '') >= Date.parse(lDraft.updatedAt || '') ? rDraft : lDraft;
+    }
+    if (rDraft) return rDraft;
+    if (lDraft) {
+      const lTs = Date.parse(lDraft.updatedAt || '') || 0;
+      const pubTs = Date.parse(published.publishedAt || '') || 0;
+      if ((remoteDraftClearedAt && remoteDraftClearedAt >= lTs) || (pubTs > lTs && remotePublished)) {
+        return null;
+      }
+      return lDraft;
+    }
+    return null;
+  })();
 
-  const versions =
-    remoteVersions.length > 0
-      ? remoteVersions
-      : Array.isArray(local?.versions) && local.versions.length > 0
-      ? local.versions.map((v) => ({ ...v, config: normalizeSiteControlCenterConfig(v.config) }))
-      : [
-          {
-            id: `ver-${published.version}`,
-            version: published.version,
-            status: 'published' as const,
-            summary: 'Initial baseline configuration',
-            createdBy: published.updatedBy || 'system',
-            createdAt: published.updatedAt,
-            publishedAt: published.publishedAt,
-            config: published,
-          },
-        ];
+  const versions = (() => {
+    const mergedMap = new Map<number, ConfigVersionEntry>();
+    for (const v of Array.isArray(local?.versions) ? local!.versions : []) {
+      mergedMap.set(v.version, { ...v, config: normalizeSiteControlCenterConfig(v.config) });
+    }
+    for (const v of remoteVersions) {
+      mergedMap.set(v.version, { ...v, config: normalizeSiteControlCenterConfig(v.config) });
+    }
+    if (mergedMap.size > 0) {
+      return Array.from(mergedMap.values())
+        .sort((a, b) => b.version - a.version)
+        .slice(0, 30);
+    }
+    return [
+      {
+        id: `ver-${published.version}`,
+        version: published.version,
+        status: 'published' as const,
+        summary: 'Initial baseline configuration',
+        createdBy: published.updatedBy || 'system',
+        createdAt: published.updatedAt,
+        publishedAt: published.publishedAt,
+        config: published,
+      },
+    ];
+  })();
 
   const envelope: ControlCenterStorageEnvelope = { published, draft, versions };
   g.__mmControlCenterCache = envelope;
+  g.__mmControlCenterCacheAt = Date.now();
   writeJsonStore(CONTROL_CENTER_FILE, envelope);
   return envelope;
 }
 
 async function persistEnvelope(envelope: ControlCenterStorageEnvelope, actor?: { id?: string; email?: string }): Promise<void> {
   g.__mmControlCenterCache = envelope;
+  g.__mmControlCenterCacheAt = Date.now();
+  appCache.invalidate('public:site_config');
   writeJsonStore(CONTROL_CENTER_FILE, envelope);
 
   if (isDatabaseAvailable()) {
@@ -985,6 +1079,48 @@ async function persistEnvelope(envelope: ControlCenterStorageEnvelope, actor?: {
       console.warn('[SiteControlCenter] DB persist notice:', err?.message);
     }
   } else {
+    const nowIso = new Date().toISOString();
+    const legacyBrand = {
+      appName: envelope.published.branding.user_app.appName,
+      subTitle: envelope.published.branding.user_app.tagline,
+      logoUrl: envelope.published.branding.user_app.logoUrl,
+      brandTitle: envelope.published.branding.user_app.appName,
+      companyName: envelope.published.footer.companyName,
+      footerText: envelope.published.footer.copyrightText,
+      supportEmail: envelope.published.footer.supportEmail,
+      supportPhone: envelope.published.footer.supportPhone,
+      allowRegistration: envelope.published.loginSettings.allowRegistration,
+      allowLogin: envelope.published.loginSettings.allowLogin,
+      updatedAt: nowIso,
+    };
+    const versionsSnapshot = envelope.versions.slice(0, 8);
+    const versionsPayload = JSON.stringify({ versions: versionsSnapshot });
+
+    const draftOp = envelope.draft
+      ? sbRestRequest('app_settings?on_conflict=key', {
+          method: 'POST',
+          prefer: 'resolution=merge-duplicates',
+          body: {
+            key: CONTROL_CENTER_DRAFT_KEY,
+            value: envelope.draft,
+            updated_at: envelope.draft.updatedAt || nowIso,
+          },
+        })
+      : sbRestRequest(`app_settings?key=eq.${encodeURIComponent(CONTROL_CENTER_DRAFT_KEY)}`, {
+          method: 'DELETE',
+        }).then((delRes) => {
+          if (delRes.ok) return delRes;
+          return sbRestRequest('app_settings?on_conflict=key', {
+            method: 'POST',
+            prefer: 'resolution=merge-duplicates',
+            body: {
+              key: CONTROL_CENTER_DRAFT_KEY,
+              value: { __cleared: true, updatedAt: nowIso },
+              updated_at: nowIso,
+            },
+          });
+        });
+
     await Promise.allSettled([
       sbRestRequest('app_settings?on_conflict=key', {
         method: 'POST',
@@ -992,17 +1128,27 @@ async function persistEnvelope(envelope: ControlCenterStorageEnvelope, actor?: {
         body: {
           key: CONTROL_CENTER_SETTING_KEY,
           value: envelope.published,
-          updated_at: envelope.published.updatedAt,
+          updated_at: envelope.published.updatedAt || nowIso,
         },
       }),
-      envelope.draft
+      draftOp,
+      sbRestRequest('app_settings?on_conflict=key', {
+        method: 'POST',
+        prefer: 'resolution=merge-duplicates',
+        body: {
+          key: 'app_branding',
+          value: legacyBrand,
+          updated_at: nowIso,
+        },
+      }),
+      Buffer.byteLength(versionsPayload, 'utf8') < 220_000
         ? sbRestRequest('app_settings?on_conflict=key', {
             method: 'POST',
             prefer: 'resolution=merge-duplicates',
             body: {
-              key: CONTROL_CENTER_DRAFT_KEY,
-              value: envelope.draft,
-              updated_at: envelope.draft.updatedAt,
+              key: 'site_control_center_versions',
+              value: { versions: versionsSnapshot },
+              updated_at: nowIso,
             },
           })
         : Promise.resolve(),
@@ -1016,7 +1162,7 @@ export async function getControlCenterAdminState(): Promise<{
   hasUnpublishedDraft: boolean;
   versions: ConfigVersionEntry[];
 }> {
-  const env = await loadEnvelope();
+  const env = await loadEnvelope(true);
   return {
     published: env.published,
     draft: env.draft,
@@ -1025,13 +1171,13 @@ export async function getControlCenterAdminState(): Promise<{
   };
 }
 
-export async function getPublishedSiteConfig(): Promise<SiteControlCenterConfig> {
-  const env = await loadEnvelope();
+export async function getPublishedSiteConfig(forceRefresh: boolean = false): Promise<SiteControlCenterConfig> {
+  const env = await loadEnvelope(forceRefresh);
   return env.published;
 }
 
-export async function getPublicSiteConfigPayload(): Promise<PublicSiteConfigPayload> {
-  const published = await getPublishedSiteConfig();
+export async function getPublicSiteConfigPayload(forceRefresh: boolean = false): Promise<PublicSiteConfigPayload> {
+  const published = await getPublishedSiteConfig(forceRefresh);
   return {
     success: true,
     version: published.version,
@@ -1198,8 +1344,11 @@ export async function discardControlCenterDraft(actor: { id?: string; email?: st
 /**
  * Keeps Maintenance & Popup endpoints synchronized with Control Center live SSE broadcasts.
  */
-export async function syncMaintenanceIntoControlCenter(actor: { id?: string; email?: string }): Promise<void> {
-  const env = await loadEnvelope();
+export async function syncMaintenanceIntoControlCenter(
+  actor: { id?: string; email?: string },
+  eventName: 'config_updated' | 'maintenance_changed' = 'maintenance_changed'
+): Promise<void> {
+  const env = await loadEnvelope(true);
   const [maint, popup] = await Promise.all([getMaintenanceSettings(), getAppPopupSettings()]);
   const now = new Date().toISOString();
   env.published = normalizeSiteControlCenterConfig({
@@ -1212,7 +1361,7 @@ export async function syncMaintenanceIntoControlCenter(actor: { id?: string; ema
     appPopup: popup,
   });
   await persistEnvelope(env, actor);
-  await broadcastSiteConfigEvent('config_updated');
+  await broadcastSiteConfigEvent(eventName);
 }
 
 // ============================================================================
@@ -1295,6 +1444,24 @@ async function persistOptimizedBrandingAssetRecord(params: {
         asset.createdBy,
       ]
     ).catch(() => {});
+  } else {
+    await sbRestRequest('branding_assets?on_conflict=id', {
+      method: 'POST',
+      prefer: 'resolution=merge-duplicates',
+      body: {
+        id: asset.id,
+        scope: asset.scope,
+        slot: asset.slot,
+        mime_type: asset.mimeType,
+        data_content: asset.dataContent,
+        width: asset.width || null,
+        height: asset.height || null,
+        byte_size: asset.byteSize,
+        sha256: asset.sha256,
+        created_by: asset.createdBy,
+        created_at: asset.createdAt,
+      },
+    }).catch(() => {});
   }
 
   return asset;
@@ -1507,6 +1674,28 @@ export async function getBrandingAssetById(assetId: string): Promise<StoredBrand
         return asset;
       }
     } catch {}
+  } else {
+    try {
+      const sbRes = await sbRestRequest<any[]>(`branding_assets?id=eq.${encodeURIComponent(cleanId)}&select=*&limit=1`);
+      if (sbRes.ok && Array.isArray(sbRes.data) && sbRes.data[0]) {
+        const row = sbRes.data[0];
+        const asset: StoredBrandingAsset = {
+          id: String(row.id),
+          scope: row.scope,
+          slot: row.slot,
+          mimeType: row.mime_type,
+          dataContent: row.data_content,
+          width: row.width || undefined,
+          height: row.height || undefined,
+          byteSize: Number(row.byte_size) || 0,
+          sha256: row.sha256 || '',
+          createdBy: row.created_by || 'admin',
+          createdAt: row.created_at ? new Date(row.created_at).toISOString() : new Date().toISOString(),
+        };
+        store[cleanId] = asset;
+        return asset;
+      }
+    } catch {}
   }
 
   return null;
@@ -1577,7 +1766,7 @@ export async function subscribeSiteConfigSse(
     'X-Accel-Buffering': 'no',
   });
 
-  const payload = await getPublicSiteConfigPayload();
+  const payload = await getPublicSiteConfigPayload(true);
   const initialEvent = !sinceVersion || payload.version > sinceVersion ? 'config_updated' : 'connected';
   res.write(`event: ${initialEvent}\ndata: ${JSON.stringify(payload)}\n\n`);
 
@@ -1603,8 +1792,9 @@ export async function subscribeSiteConfigSse(
 }
 
 export async function broadcastSiteConfigEvent(eventName: 'config_updated' | 'maintenance_changed' = 'config_updated'): Promise<void> {
+  appCache.invalidate('public:site_config');
   if (!g.__mmSseClients || g.__mmSseClients.size === 0) return;
-  const payload = await getPublicSiteConfigPayload();
+  const payload = await getPublicSiteConfigPayload(true);
   const frame = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
   for (const client of Array.from(g.__mmSseClients)) {
     try {
@@ -1851,6 +2041,59 @@ function saveStaffTasksLocal(tasks: StaffTaskItem[]): void {
   writeJsonStore(STAFF_TASKS_FILE, tasks);
 }
 
+function mapStaffTaskRow(r: any): StaffTaskItem {
+  return {
+    id: String(r.id),
+    title: String(r.title || ''),
+    description: String(r.description || ''),
+    category: String(r.category || 'operations'),
+    priority: r.priority || 'medium',
+    status: r.status || 'open',
+    assigned_to: r.assigned_to || null,
+    assigned_to_name: r.assigned_to_name || null,
+    assigned_to_email: r.assigned_to_email || null,
+    assigned_by: r.assigned_by || null,
+    assigned_by_name: r.assigned_by_name || null,
+    related_user_id: r.related_user_id || null,
+    related_ticket_id: r.related_ticket_id || null,
+    due_at: r.due_at ? new Date(r.due_at).toISOString() : null,
+    metadata: r.metadata || {},
+    created_at: r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString(),
+    updated_at: r.updated_at ? new Date(r.updated_at).toISOString() : new Date().toISOString(),
+  };
+}
+
+function mergeStaffTasksByTimestamp(...lists: StaffTaskItem[][]): StaffTaskItem[] {
+  const map = new Map<string, StaffTaskItem>();
+  for (const list of lists) {
+    for (const item of list) {
+      if (!item?.id) continue;
+      const prev = map.get(item.id);
+      if (!prev || Date.parse(item.updated_at || '') >= Date.parse(prev.updated_at || '')) {
+        map.set(item.id, { ...prev, ...item });
+      }
+    }
+  }
+  const priorityOrder: Record<string, number> = { urgent: 1, high: 2, medium: 3, low: 4 };
+  return Array.from(map.values()).sort((a, b) => {
+    const pDiff = (priorityOrder[a.priority] || 4) - (priorityOrder[b.priority] || 4);
+    if (pDiff !== 0) return pDiff;
+    return Date.parse(b.updated_at || '') - Date.parse(a.updated_at || '');
+  });
+}
+
+async function syncStaffTasksSnapshotRemote(tasks: StaffTaskItem[]): Promise<void> {
+  await sbRestRequest('app_settings?on_conflict=key', {
+    method: 'POST',
+    prefer: 'resolution=merge-duplicates',
+    body: {
+      key: 'staff_tasks_v1',
+      value: { tasks: tasks.slice(0, 200), updatedAt: new Date().toISOString() },
+      updated_at: new Date().toISOString(),
+    },
+  }).catch(() => {});
+}
+
 export async function listStaffTasks(filter?: { assignedTo?: string; status?: string }): Promise<StaffTaskItem[]> {
   if (isDatabaseAvailable()) {
     try {
@@ -1877,32 +2120,28 @@ export async function listStaffTasks(filter?: { assignedTo?: string; status?: st
         params
       );
       if (Array.isArray(res.rows)) {
-        return res.rows.map((r: any) => ({
-          id: String(r.id),
-          title: String(r.title),
-          description: String(r.description || ''),
-          category: String(r.category || 'operations'),
-          priority: r.priority || 'medium',
-          status: r.status || 'open',
-          assigned_to: r.assigned_to || null,
-          assigned_to_name: r.assigned_to_name || null,
-          assigned_to_email: r.assigned_to_email || null,
-          assigned_by: r.assigned_by || null,
-          assigned_by_name: r.assigned_by_name || null,
-          related_user_id: r.related_user_id || null,
-          related_ticket_id: r.related_ticket_id || null,
-          due_at: r.due_at ? new Date(r.due_at).toISOString() : null,
-          metadata: r.metadata || {},
-          created_at: r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString(),
-          updated_at: r.updated_at ? new Date(r.updated_at).toISOString() : new Date().toISOString(),
-        }));
+        return res.rows.map(mapStaffTaskRow);
       }
     } catch {
-      // fall back to local
+      // fall back to Supabase REST / local
     }
   }
 
-  let list = loadStaffTasksLocal();
+  const [sbTableRes, sbSettingRes] = await Promise.all([
+    sbRestRequest<any[]>('staff_tasks?select=*&order=updated_at.desc&limit=200').catch(() => ({ ok: false, data: null as any })),
+    sbRestRequest<Array<{ value: any }>>('app_settings?key=eq.staff_tasks_v1&select=value&limit=1').catch(() => ({ ok: false, data: null as any })),
+  ]);
+
+  const tableTasks = sbTableRes.ok && Array.isArray(sbTableRes.data) ? sbTableRes.data.map(mapStaffTaskRow) : [];
+  const settingTasks =
+    sbSettingRes.ok && Array.isArray(sbSettingRes.data?.[0]?.value?.tasks)
+      ? sbSettingRes.data[0].value.tasks.map(mapStaffTaskRow)
+      : [];
+  const localTasks = loadStaffTasksLocal();
+
+  let list = mergeStaffTasksByTimestamp(localTasks, settingTasks, tableTasks);
+  saveStaffTasksLocal(list);
+
   if (filter?.assignedTo) {
     list = list.filter((t) => !t.assigned_to || t.assigned_to === filter.assignedTo);
   }
@@ -1969,10 +2208,37 @@ export async function createStaffTask(input: {
         task.updated_at = new Date(res.rows[0].updated_at).toISOString();
       }
     } catch {}
+    const list = loadStaffTasksLocal();
+    saveStaffTasksLocal([task, ...list].slice(0, 250));
+    return task;
   }
 
-  const list = loadStaffTasksLocal();
-  saveStaffTasksLocal([task, ...list].slice(0, 250));
+  const currentList = await listStaffTasks();
+  const nextList = [task, ...currentList.filter((t) => t.id !== task.id)].slice(0, 250);
+  saveStaffTasksLocal(nextList);
+
+  await Promise.allSettled([
+    sbRestRequest('staff_tasks', {
+      method: 'POST',
+      prefer: 'return=representation',
+      body: {
+        id: task.id,
+        title: task.title,
+        description: task.description,
+        category: task.category,
+        priority: task.priority,
+        status: task.status,
+        assigned_to: task.assigned_to,
+        assigned_by: task.assigned_by,
+        due_at: task.due_at,
+        metadata: task.metadata,
+        created_at: task.created_at,
+        updated_at: task.updated_at,
+      },
+    }),
+    syncStaffTasksSnapshotRemote(nextList),
+  ]);
+
   return task;
 }
 
@@ -2014,21 +2280,7 @@ export async function updateStaffTask(
         ]
       );
       if (res.rows[0]) {
-        const r = res.rows[0];
-        const updated: StaffTaskItem = {
-          id: String(r.id),
-          title: r.title,
-          description: r.description || '',
-          category: r.category || 'operations',
-          priority: r.priority,
-          status: r.status,
-          assigned_to: r.assigned_to || null,
-          assigned_by: r.assigned_by || null,
-          due_at: r.due_at ? new Date(r.due_at).toISOString() : null,
-          metadata: r.metadata || {},
-          created_at: new Date(r.created_at).toISOString(),
-          updated_at: new Date(r.updated_at).toISOString(),
-        };
+        const updated = mapStaffTaskRow(res.rows[0]);
         const list = loadStaffTasksLocal();
         saveStaffTasksLocal(list.map((t) => (t.id === taskId ? { ...t, ...updated } : t)));
         return updated;
@@ -2036,9 +2288,10 @@ export async function updateStaffTask(
     } catch {}
   }
 
-  const list = loadStaffTasksLocal();
+  const list = await listStaffTasks();
   const idx = list.findIndex((t) => t.id === taskId);
   if (idx === -1) return null;
+  const now = new Date().toISOString();
   const updated: StaffTaskItem = {
     ...list[idx],
     ...(nextStatus ? { status: nextStatus } : {}),
@@ -2046,9 +2299,25 @@ export async function updateStaffTask(
     ...(updates.assigned_to !== undefined ? { assigned_to: updates.assigned_to } : {}),
     ...(updates.title ? { title: updates.title.trim().slice(0, 140) } : {}),
     ...(updates.description !== undefined ? { description: updates.description.trim().slice(0, 1000) } : {}),
-    updated_at: new Date().toISOString(),
+    updated_at: now,
   };
   list[idx] = updated;
   saveStaffTasksLocal(list);
+
+  await Promise.allSettled([
+    sbRestRequest(`staff_tasks?id=eq.${encodeURIComponent(taskId)}`, {
+      method: 'PATCH',
+      body: {
+        ...(nextStatus ? { status: nextStatus } : {}),
+        ...(nextPriority ? { priority: nextPriority } : {}),
+        ...(updates.assigned_to !== undefined ? { assigned_to: updates.assigned_to } : {}),
+        ...(updates.title ? { title: updates.title.trim().slice(0, 140) } : {}),
+        ...(updates.description !== undefined ? { description: updates.description.trim().slice(0, 1000) } : {}),
+        updated_at: now,
+      },
+    }),
+    syncStaffTasksSnapshotRemote(list),
+  ]);
+
   return updated;
 }

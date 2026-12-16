@@ -30,6 +30,7 @@ async function adminRequest<T = any>(endpoint: string, options: RequestInit = {}
       method,
       headers,
       credentials: 'include',
+      cache: 'no-store',
       baseTimeoutMs: 14000,
       maxRetries: method === 'GET' ? 2 : 0,
     });
@@ -721,6 +722,10 @@ export const adminClient = {
     title: string;
     message: string;
     expectedRestoration?: string;
+    allowStaffAccessDuringMaintenance?: boolean;
+    emergencyBypassEnabled?: boolean;
+    timerMinutes?: number | null;
+    autoDisableAt?: string | null;
   }) {
     return adminRequest('/api/admin/maintenance', {
       method: 'PUT',

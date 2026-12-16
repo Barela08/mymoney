@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { StaffTaskItem } from '../../../types';
 import { adminClient } from '../../../lib/adminApi';
+import { subscribeAdminRealtimeEvent } from '../../../lib/useAdminRealtime';
 import { useToast } from '../../../context/ToastContext';
 
 interface StaffAccountOption {
@@ -65,6 +66,11 @@ export const AdminStaffTasksTab: React.FC = () => {
 
   useEffect(() => {
     loadData();
+    return subscribeAdminRealtimeEvent((ev) => {
+      if (ev.table === 'staff_tasks' || ev.table === 'app_settings' || ev.table === 'app_users' || ev.table === 'all') {
+        void loadData();
+      }
+    });
   }, [loadData]);
 
   const handleCreateTask = async (e: React.FormEvent) => {

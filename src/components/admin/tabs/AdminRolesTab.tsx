@@ -7,6 +7,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { adminClient } from '../../../lib/adminApi';
+import { subscribeAdminRealtimeEvent } from '../../../lib/useAdminRealtime';
 import { useToast } from '../../../context/ToastContext';
 
 const ALL_PERMISSIONS = [
@@ -72,6 +73,11 @@ export const AdminRolesTab: React.FC = () => {
 
   useEffect(() => {
     loadRoles();
+    return subscribeAdminRealtimeEvent((ev) => {
+      if (ev.table === 'admin_roles' || ev.table === 'app_settings' || ev.table === 'all') {
+        void loadRoles();
+      }
+    });
   }, []);
 
   const handleOpenEdit = (role: any) => {

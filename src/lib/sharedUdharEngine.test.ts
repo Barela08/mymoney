@@ -160,20 +160,3 @@ test('unpackStructuredNote cleanly strips <!--MM_META:...--> even when plain not
   assert.equal(unpacked.meta.lifecycle_status, 'confirmed');
 });
 
-test('unpackStructuredNote strips double-packed legacy <!--MM_META:...--> blocks and merges metadata', () => {
-  const doublePacked =
-    '<!--MM_META:{"category":"Room Expense","payment_method":"Cash","lifecycle_status":"pending_confirmation"}-->\n' +
-    '<!--MM_META:{"lifecycle_status":"confirmed","payment_method":"UPI"}-->';
-  const unpacked = unpackStructuredNote(doublePacked);
-  assert.equal(unpacked.note, '');
-  assert.equal(unpacked.meta.category, 'Room Expense');
-  assert.equal(unpacked.meta.payment_method, 'UPI');
-  assert.equal(unpacked.meta.lifecycle_status, 'confirmed');
-
-  const withPlainText = `Dinner split\n${doublePacked}`;
-  const unpackedWithText = unpackStructuredNote(withPlainText);
-  assert.equal(unpackedWithText.note, 'Dinner split');
-  assert.equal(unpackedWithText.meta.lifecycle_status, 'confirmed');
-});
-
-

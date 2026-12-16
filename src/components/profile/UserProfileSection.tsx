@@ -26,7 +26,6 @@ import { ConfirmModal } from '../common/ConfirmModal';
 import { AccountDeletionSection } from './AccountDeletionSection';
 import { ProfilePhotoUploadModal } from './ProfilePhotoUploadModal';
 import { ModalPortal } from '../common/ModalPortal';
-import { UserAvatar } from '../common/UserAvatar';
 import { Camera } from 'lucide-react';
 
 interface UserProfileSectionProps {
@@ -250,14 +249,17 @@ export const UserProfileSection: React.FC<UserProfileSectionProps> = ({
               onClick={() => setIsPhotoModalOpen(true)}
               title="Click to change profile picture"
             >
-              <UserAvatar
-                src={user?.avatar_url || user?.avatarUrl || profile?.avatar_url}
-                name={displayName}
-                alt={displayName}
-                className="w-20 h-20 rounded-2xl shadow-xl shadow-emerald-600/20 border-2 border-emerald-500/40"
-                imgClassName="w-full h-full object-cover"
-                fallbackClassName="bg-gradient-to-tr from-emerald-600 to-teal-500 text-white font-black text-2xl"
-              />
+              {user?.avatar_url || user?.avatarUrl || profile?.avatar_url ? (
+                <img
+                  src={user?.avatar_url || user?.avatarUrl || profile?.avatar_url || ''}
+                  alt={displayName}
+                  className="w-20 h-20 rounded-2xl object-cover shadow-xl shadow-emerald-600/20 border-2 border-emerald-500/40 shrink-0"
+                />
+              ) : (
+                <div className="w-20 h-20 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white font-black text-2xl flex items-center justify-center shadow-xl shadow-emerald-600/20 border-2 border-white dark:border-slate-800 shrink-0">
+                  {displayName.charAt(0).toUpperCase()}
+                </div>
+              )}
               <div className="absolute inset-0 bg-black/40 rounded-2xl opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white backdrop-blur-xs">
                 <Camera className="w-6 h-6" />
               </div>

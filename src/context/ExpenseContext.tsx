@@ -282,6 +282,19 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const applyLiveSiteConfig = useCallback((rawCfg: any, broadcast: boolean = false) => {
     const normalized = normalizeClientSiteConfig(rawCfg);
+    if (
+      normalized.maintenance?.isEnabled &&
+      normalized.maintenance?.autoDisableAt &&
+      Date.parse(normalized.maintenance.autoDisableAt) <= Date.now()
+    ) {
+      normalized.maintenance = {
+        ...normalized.maintenance,
+        isEnabled: false,
+        timerMinutes: null,
+        autoDisableAt: null,
+      };
+    }
+
     setSiteConfig(normalized);
     try {
       localStorage.setItem(LOCAL_SITE_CONFIG_KEY, JSON.stringify(normalized));
@@ -319,6 +332,10 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
     try {
       localStorage.setItem(LOCAL_BRANDING_KEY, JSON.stringify(derivedBranding));
     } catch {}
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('mymoney:site-config-updated', { detail: normalized }));
+    }
 
     if (broadcast && typeof BroadcastChannel !== 'undefined') {
       try {
@@ -638,7 +655,7 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
         // Fetch cached server site-config, sections, notifications, and user transactions in parallel.
         // Avoid redundant PostgREST app_settings queries whenever /api/public/site-config succeeds (cuts PostgREST Nano load by 50%).
         const [siteConfigRes, sectionsData, notifs, supaData] = await Promise.all([
-          resilientFetch('/api/public/site-config', { baseTimeoutMs: 12000, maxRetries: 2 })
+          resilientFetch('/api/public/site-config', { cache: 'no-store', baseTimeoutMs: 12000, maxRetries: 2 })
             .then((r) => (r.ok ? r.json() : null))
             .catch(() => null),
           fetchSectionsFromSupabase().catch(() => null),
@@ -650,6 +667,10 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
               })
             : Promise.resolve(null),
         ]);
+
+        if (siteConfigRes?.siteConfig) {
+          applyLiveSiteConfig(siteConfigRes.siteConfig, false);
+        }
 
         let maint: MaintenanceSettings | null = null;
         let popupCfg: AppDownloadPopupSettings | null = null;
@@ -668,7 +689,7 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
         }
 
         const serverMaint = siteConfigRes?.maintenance as MaintenanceSettings | undefined;
-        const resolvedMaint = (() => {
+        let resolvedMaint = (() => {
           if (serverMaint && maint) {
             const sTs = serverMaint.updatedAt ? Date.parse(serverMaint.updatedAt) : 0;
             const dTs = maint.updatedAt ? Date.parse(maint.updatedAt) : 0;
@@ -676,6 +697,14 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
           }
           return serverMaint || maint;
         })();
+
+        if (
+          resolvedMaint?.isEnabled &&
+          resolvedMaint?.autoDisableAt &&
+          Date.parse(resolvedMaint.autoDisableAt) <= Date.now()
+        ) {
+          resolvedMaint = { ...resolvedMaint, isEnabled: false, timerMinutes: null, autoDisableAt: null };
+        }
 
         if (resolvedMaint) {
           setMaintenanceSettings(resolvedMaint);
@@ -811,6 +840,7 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
     try {
       const siteRes = await resilientFetch('/api/public/site-config', {
+        cache: 'no-store',
         baseTimeoutMs: 12000,
         maxRetries: 2,
       })
@@ -831,7 +861,7 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
       ]);
 
       const serverMaint = siteRes?.maintenance as MaintenanceSettings | undefined;
-      const resolvedMaint = (() => {
+      let resolvedMaint = (() => {
         if (serverMaint && maintSupa) {
           const sTs = serverMaint.updatedAt ? Date.parse(serverMaint.updatedAt) : 0;
           const dTs = maintSupa.updatedAt ? Date.parse(maintSupa.updatedAt) : 0;
@@ -839,6 +869,13 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
         }
         return serverMaint || maintSupa;
       })();
+      if (
+        resolvedMaint?.isEnabled &&
+        resolvedMaint?.autoDisableAt &&
+        Date.parse(resolvedMaint.autoDisableAt) <= Date.now()
+      ) {
+        resolvedMaint = { ...resolvedMaint, isEnabled: false, timerMinutes: null, autoDisableAt: null };
+      }
       if (resolvedMaint) {
         setMaintenanceSettings(resolvedMaint);
         localStorage.setItem(LOCAL_MAINTENANCE_KEY, JSON.stringify(resolvedMaint));
@@ -945,7 +982,7 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
     let lastFocusSyncAt = Date.now();
     const handleFocus = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-        const minGap = getNetworkStatus().isLowBandwidth ? 90_000 : 25_000;
+        const minGap = getNetworkStatus().isLowBandwidth ? 45_000 : 8_000;
         if (Date.now() - lastFocusSyncAt >= minGap) {
           lastFocusSyncAt = Date.now();
           fetchPublicSiteConfig();
@@ -1009,6 +1046,55 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
       window.clearInterval(interval);
     };
   }, [fetchPublicSiteConfig, applyLiveSiteConfig]);
+
+  // Automatic client-side maintenance timer watcher: turns OFF maintenance locally & refreshes server state at exact expiry
+  useEffect(() => {
+    if (!maintenanceSettings.isEnabled || !maintenanceSettings.autoDisableAt) return;
+    const expiryMs = Date.parse(maintenanceSettings.autoDisableAt);
+    if (!Number.isFinite(expiryMs)) return;
+
+    const triggerExpiry = () => {
+      setMaintenanceSettings((prev) => {
+        if (!prev.isEnabled) return prev;
+        const disabled: MaintenanceSettings = {
+          ...prev,
+          isEnabled: false,
+          timerMinutes: null,
+          autoDisableAt: null,
+          updatedAt: new Date().toISOString(),
+        };
+        try {
+          localStorage.setItem(LOCAL_MAINTENANCE_KEY, JSON.stringify(disabled));
+        } catch {}
+        return disabled;
+      });
+      setSiteConfig((prev) => {
+        const nextCfg = {
+          ...prev,
+          maintenance: {
+            ...prev.maintenance,
+            isEnabled: false,
+            timerMinutes: null,
+            autoDisableAt: null,
+          },
+        };
+        try {
+          localStorage.setItem(LOCAL_SITE_CONFIG_KEY, JSON.stringify(nextCfg));
+        } catch {}
+        return nextCfg;
+      });
+      void fetchPublicSiteConfig();
+    };
+
+    const delayMs = expiryMs - Date.now();
+    if (delayMs <= 0) {
+      triggerExpiry();
+      return;
+    }
+
+    const timerId = window.setTimeout(triggerExpiry, Math.min(delayMs + 250, 2_147_483_647));
+    return () => window.clearTimeout(timerId);
+  }, [maintenanceSettings.isEnabled, maintenanceSettings.autoDisableAt, fetchPublicSiteConfig]);
 
   // Initial load, multi-device Realtime subscription, and mobile tab wake/focus listener
   useEffect(() => {
@@ -1695,15 +1781,18 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const updated: MaintenanceSettings = {
       ...maintenanceSettings,
       ...settings,
+      ...(settings.isEnabled === false ? { timerMinutes: null, autoDisableAt: null } : {}),
       updatedAt: new Date().toISOString(),
       updatedBy: user?.email || undefined,
     };
 
     try {
       const res = await adminClient.saveMaintenanceSettings(updated);
-      const saved = res?.settings ? { ...updated, ...res.settings } : updated;
+      const serverMaint = res?.maintenance || res?.settings;
+      const saved = serverMaint ? { ...updated, ...serverMaint } : updated;
       setMaintenanceSettings(saved);
       localStorage.setItem(LOCAL_MAINTENANCE_KEY, JSON.stringify(saved));
+      applyLiveSiteConfig({ ...siteConfig, maintenance: saved }, true);
       saveAppSettingToSupabase('maintenance_mode', saved, user?.uid).catch(() => {});
       return true;
     } catch (err) {
@@ -1711,6 +1800,7 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
         await saveAppSettingToSupabase('maintenance_mode', updated, user?.uid);
         setMaintenanceSettings(updated);
         localStorage.setItem(LOCAL_MAINTENANCE_KEY, JSON.stringify(updated));
+        applyLiveSiteConfig({ ...siteConfig, maintenance: updated }, true);
         return true;
       } catch {
         throw err;
@@ -1728,9 +1818,11 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
     try {
       const res = await adminClient.saveAppPopupSettings(merged);
-      const saved = res?.settings ? { ...merged, ...res.settings } : merged;
+      const serverPopup = res?.appPopup || res?.settings;
+      const saved = serverPopup ? { ...merged, ...serverPopup } : merged;
       setAppPopupSettings(saved);
       localStorage.setItem(LOCAL_APP_POPUP_KEY, JSON.stringify(saved));
+      applyLiveSiteConfig({ ...siteConfig, appPopup: saved }, true);
       saveAppSettingToSupabase('app_download_popup', saved, user?.uid).catch(() => {});
       return true;
     } catch (err) {
@@ -1738,6 +1830,7 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
         await saveAppSettingToSupabase('app_download_popup', merged, user?.uid);
         setAppPopupSettings(merged);
         localStorage.setItem(LOCAL_APP_POPUP_KEY, JSON.stringify(merged));
+        applyLiveSiteConfig({ ...siteConfig, appPopup: merged }, true);
         return true;
       } catch {
         throw err;
@@ -1759,8 +1852,48 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
     setAppBranding(merged);
     localStorage.setItem(LOCAL_BRANDING_KEY, JSON.stringify(merged));
+
+    const controlCenterPatch = {
+      branding: {
+        user_app: {
+          ...siteConfig.branding.user_app,
+          appName: merged.appName || siteConfig.branding.user_app.appName,
+          tagline: merged.subTitle ?? siteConfig.branding.user_app.tagline,
+          logoUrl: merged.logoUrl || siteConfig.branding.user_app.logoUrl,
+        },
+        website: {
+          ...siteConfig.branding.website,
+          siteName: merged.appName || siteConfig.branding.website.siteName,
+          logoUrl: merged.logoUrl || siteConfig.branding.website.logoUrl,
+        },
+      },
+      footer: {
+        ...siteConfig.footer,
+        companyName: merged.companyName || siteConfig.footer.companyName,
+        copyrightText: merged.footerText || siteConfig.footer.copyrightText,
+        supportEmail: merged.supportEmail || siteConfig.footer.supportEmail,
+        supportPhone: merged.supportPhone || siteConfig.footer.supportPhone,
+      },
+      loginSettings: {
+        ...siteConfig.loginSettings,
+        allowLogin: merged.allowLogin !== undefined ? merged.allowLogin : siteConfig.loginSettings.allowLogin,
+        allowRegistration: merged.allowRegistration !== undefined ? merged.allowRegistration : siteConfig.loginSettings.allowRegistration,
+      },
+    };
+
     try {
-      await saveAppSettingToSupabase('app_branding', merged, user?.uid);
+      const [ccRes] = await Promise.allSettled([
+        adminClient.publishControlCenterChanges({
+          config: controlCenterPatch as any,
+          summary: 'Updated branding from Settings',
+        }),
+        saveAppSettingToSupabase('app_branding', merged, user?.uid),
+      ]);
+      if (ccRes.status === 'fulfilled' && ccRes.value?.published) {
+        applyLiveSiteConfig(ccRes.value.published, true);
+      } else {
+        applyLiveSiteConfig({ ...siteConfig, ...controlCenterPatch }, true);
+      }
       return true;
     } catch {
       return false;

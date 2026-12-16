@@ -15,6 +15,7 @@ import {
   Search,
 } from 'lucide-react';
 import { adminClient } from '../../../lib/adminApi';
+import { subscribeAdminRealtimeEvent } from '../../../lib/useAdminRealtime';
 import { supportApi, FeedbackRecord, FeedbackMetrics } from '../../../lib/supportApi';
 import { useToast } from '../../../context/ToastContext';
 
@@ -84,6 +85,11 @@ export const AdminSupportTab: React.FC = () => {
 
   useEffect(() => {
     loadData();
+    return subscribeAdminRealtimeEvent((ev) => {
+      if (['support_tickets', 'support_ticket_replies', 'feedbacks', 'all'].includes(ev.table)) {
+        void loadData();
+      }
+    });
   }, [loadData, subView]);
 
   const handleOpenTicket = async (ticket: any) => {

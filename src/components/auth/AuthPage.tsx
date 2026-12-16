@@ -26,7 +26,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useExpense } from '../../context/ExpenseContext';
 import { useToast } from '../../context/ToastContext';
-import { authApi, type ActiveDeviceSession } from '../../lib/authApi';
+import { authApi, isValidEmailAddress, type ActiveDeviceSession } from '../../lib/authApi';
 import { PrivacyNoticeModal } from '../privacy/PrivacyNoticeModal';
 import type { ConsentLanguage } from '../../lib/privacyConsent';
 
@@ -294,26 +294,36 @@ export const AuthPage: React.FC = () => {
 
     // 2. Forgot Password Mode
     if (mode === 'forgot_password') {
-      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      if (!email.trim() || !emailRegex.test(email.trim())) {
+      if (!email.trim()) {
+        setErrorMessage('Please enter your registered email address.');
+        return;
+      }
+      if (!isValidEmailAddress(email)) {
         setErrorMessage('Please enter a valid email address (e.g. name@example.com).');
         return;
       }
       try {
         setIsSubmitting(true);
-        const res = await requestPasswordReset(email);
+        const res = await requestPasswordReset(email.trim());
         if (res.success) {
           setResetSuccessMessage(
-            res.message || 'If an account exists with this email, a password reset link has been sent.'
+            res.message || 'Password reset link has been sent to your email.'
           );
           setResendCooldown(60);
-          toast.success('Reset Request Dispatched', res.message || 'Instructions sent if account exists.');
+          toast.success('Reset Link Sent', res.message || 'Please check your inbox.');
         } else {
-          setErrorMessage(res.message || 'Failed to dispatch reset request.');
+          setResetSuccessMessage(null);
+          setResendCooldown(0);
+          const errMsg = res.message || 'Unable to send password reset link.';
+          setErrorMessage(errMsg);
+          toast.error('Reset Request Failed', errMsg);
         }
       } catch (err: any) {
-        const msg = err?.data?.message || err?.message || 'You have made too many attempts. Please try again after some time.';
+        setResetSuccessMessage(null);
+        setResendCooldown(0);
+        const msg = err?.data?.message || err?.message || 'Unable to send password reset link right now.';
         setErrorMessage(msg);
+        toast.error('Reset Request Failed', msg);
       } finally {
         setIsSubmitting(false);
       }
@@ -326,12 +336,16 @@ export const AuthPage: React.FC = () => {
         setErrorMessage('New account registrations are currently paused by the administrator.');
         return;
       }
-      if (!name.trim()) {
-        setErrorMessage('Please enter your full name.');
+      if (!name.trim() || name.trim().length < 2) {
+        setErrorMessage('Please enter your full name (at least 2 characters).');
         return;
       }
       if (!email.trim()) {
         setErrorMessage('Please enter your email address.');
+        return;
+      }
+      if (!isValidEmailAddress(email)) {
+        setErrorMessage('Please enter a valid email address (e.g. name@example.com).');
         return;
       }
       if (password.length < 8) {
@@ -344,9 +358,23 @@ export const AuthPage: React.FC = () => {
       }
     }
 
-    if (mode === 'login' && !loginCfg.allowLogin) {
-      setErrorMessage('User sign-in is temporarily paused by the administrator. Please check back shortly.');
-      return;
+    if (mode === 'login') {
+      if (!loginCfg.allowLogin) {
+        setErrorMessage('User sign-in is temporarily paused by the administrator. Please check back shortly.');
+        return;
+      }
+      if (!email.trim()) {
+        setErrorMessage('Please enter your email address.');
+        return;
+      }
+      if (!isValidEmailAddress(email)) {
+        setErrorMessage('Please enter a valid email address (e.g. name@example.com).');
+        return;
+      }
+      if (!password) {
+        setErrorMessage('Please enter your password.');
+        return;
+      }
     }
 
     // 4. Submit Login or Register
@@ -391,8 +419,13 @@ export const AuthPage: React.FC = () => {
             window.dispatchEvent(new PopStateEvent('popstate'));
           }
         } else {
-          setErrorMessage(res.message || 'Registration failed.');
+          const regErrMsg = res.message || 'Registration failed.';
+          setErrorMessage(regErrMsg);
           if (res.errors) setValidationErrors(res.errors);
+          toast.error(
+            res.code === 'EMAIL_ALREADY_REGISTERED' ? 'Email Already Registered' : 'Registration Failed',
+            regErrMsg
+          );
         }
       }
     } catch (err: any) {
@@ -835,7 +868,7 @@ export const AuthPage: React.FC = () => {
           {/* Form (Rendered when not in checking/invalid reset mode or paused registration) */}
           {((mode !== 'reset_password' || tokenStatus === 'valid') &&
             !(mode === 'register' && !loginCfg.allowRegistration)) && (
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form onSubmit={handleSubmit} noValidate className="space-y-4">
               {/* Full Name (Register Only) */}
               {mode === 'register' && (
                 <div>

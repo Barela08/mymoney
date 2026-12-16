@@ -24,10 +24,13 @@ import {
   Trash2,
   ShieldCheck,
   Download,
+  Clock,
+  Power,
 } from 'lucide-react';
 import { useExpense, sanitizeLogoUrl } from '../../../context/ExpenseContext';
 import { useToast } from '../../../context/ToastContext';
 import { adminClient, AdminApiSettings, AdminSmtpSettings } from '../../../lib/adminApi';
+import { subscribeAdminRealtimeEvent } from '../../../lib/useAdminRealtime';
 import { MaintenanceSettings, AppDownloadPopupSettings } from '../../../types';
 import { MaintenanceScreen } from '../../maintenance/MaintenanceScreen';
 import { SUPPORT_CONTACT } from '../../../config/contact';
@@ -105,6 +108,10 @@ export const AdminSettingsTab: React.FC = () => {
 
   // Maintenance form
   const [maintForm, setMaintForm] = useState<MaintenanceSettings>(maintenanceSettings);
+  const [maintTimerMinutes, setMaintTimerMinutes] = useState<string>(
+    maintenanceSettings.timerMinutes ? String(maintenanceSettings.timerMinutes) : ''
+  );
+  const [maintNowMs, setMaintNowMs] = useState<number>(() => Date.now());
   const [showMaintPreview, setShowMaintPreview] = useState(false);
   const [isSavingMaint, setIsSavingMaint] = useState(false);
 
@@ -218,8 +225,27 @@ export const AdminSettingsTab: React.FC = () => {
     }
   };
 
+  const loadRemoteAdminSettings = async () => {
+    try {
+      const [maintRes, popupRes]: [any, any] = await Promise.all([
+        adminClient.getMaintenanceSettings().catch(() => null),
+        adminClient.getAppPopupSettings().catch(() => null),
+      ]);
+      if (maintRes?.maintenance) {
+        setMaintForm(maintRes.maintenance);
+        setMaintTimerMinutes(
+          maintRes.maintenance.timerMinutes ? String(maintRes.maintenance.timerMinutes) : ''
+        );
+      }
+      if (popupRes?.appPopup) {
+        setPopupForm((prev) => ({ ...prev, ...popupRes.appPopup }));
+      }
+    } catch {}
+  };
+
   useEffect(() => {
     loadIntegrationsConfig();
+    loadRemoteAdminSettings();
     adminClient
       .getAdminNotificationPreferences()
       .then((res: any) => {
@@ -237,11 +263,28 @@ export const AdminSettingsTab: React.FC = () => {
         }
       })
       .catch(() => {});
+
+    return subscribeAdminRealtimeEvent((ev) => {
+      if (ev.table === 'app_settings' || ev.table === 'all') {
+        void loadIntegrationsConfig();
+        void loadRemoteAdminSettings();
+      }
+    });
   }, []);
 
   useEffect(() => {
     setMaintForm(maintenanceSettings);
+    setMaintTimerMinutes(
+      maintenanceSettings.timerMinutes ? String(maintenanceSettings.timerMinutes) : ''
+    );
   }, [maintenanceSettings]);
+
+  useEffect(() => {
+    if (!maintForm.isEnabled || !maintForm.autoDisableAt) return;
+    setMaintNowMs(Date.now());
+    const id = window.setInterval(() => setMaintNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [maintForm.isEnabled, maintForm.autoDisableAt]);
 
   useEffect(() => {
     setPopupForm(appPopupSettings);
@@ -487,17 +530,59 @@ export const AdminSettingsTab: React.FC = () => {
 
   const handleSaveMaintenance = async (e: React.FormEvent) => {
     e.preventDefault();
+    const rawMins = maintTimerMinutes.trim();
+    const parsedTimer =
+      rawMins.length > 0
+        ? Math.max(1, Math.min(43200, Math.round(Number(rawMins))))
+        : null;
+    if (rawMins.length > 0 && (!Number.isFinite(Number(rawMins)) || Number(rawMins) < 1 || Number(rawMins) > 43200)) {
+      toast.error('Invalid Timer', 'Maintenance timer must be between 1 and 43,200 minutes.');
+      return;
+    }
+
+    const nextPayload: MaintenanceSettings = {
+      ...maintForm,
+      timerMinutes: maintForm.isEnabled ? parsedTimer : null,
+      autoDisableAt:
+        maintForm.isEnabled && parsedTimer
+          ? new Date(Date.now() + parsedTimer * 60_000).toISOString()
+          : null,
+    };
+
     setIsSavingMaint(true);
     try {
-      await updateMaintenanceSettings(maintForm);
+      await updateMaintenanceSettings(nextPayload);
+      setMaintForm(nextPayload);
       toast.success(
-        maintForm.isEnabled ? 'Maintenance Mode ON' : 'Maintenance Mode OFF',
-        maintForm.isEnabled
-          ? 'Normal users are now blocked by maintenance splash.'
+        nextPayload.isEnabled ? 'Maintenance Mode ON' : 'Maintenance Mode OFF',
+        nextPayload.isEnabled
+          ? parsedTimer
+            ? `Maintenance ON. It will auto-turn OFF in ${parsedTimer} minute(s).`
+            : 'Normal users are now blocked by maintenance splash.'
           : 'Normal user access is restored.'
       );
     } catch (err: any) {
       toast.error('Save Error', err?.message || 'Failed to update maintenance mode settings.');
+    } finally {
+      setIsSavingMaint(false);
+    }
+  };
+
+  const handleTurnOffMaintenance = async () => {
+    setIsSavingMaint(true);
+    const offPayload: MaintenanceSettings = {
+      ...maintForm,
+      isEnabled: false,
+      timerMinutes: null,
+      autoDisableAt: null,
+    };
+    try {
+      await updateMaintenanceSettings(offPayload);
+      setMaintForm(offPayload);
+      setMaintTimerMinutes('');
+      toast.success('Maintenance Mode OFF', 'Website and app access restored for all users across devices.');
+    } catch (err: any) {
+      toast.error('Turn OFF Failed', err?.message || 'Could not disable maintenance mode.');
     } finally {
       setIsSavingMaint(false);
     }
@@ -1419,13 +1504,105 @@ export const AdminSettingsTab: React.FC = () => {
             />
           </div>
 
-          <button
-            type="submit"
-            disabled={isSavingMaint}
-            className="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shadow-md shadow-amber-600/20 cursor-pointer disabled:opacity-50"
-          >
-            {isSavingMaint ? 'Saving...' : 'Save & Enforce Maintenance Mode'}
-          </button>
+          {/* Maintenance Auto-OFF Timer */}
+          <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Clock className="w-4 h-4 text-amber-600" />
+                <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                  Auto-OFF Timer (Optional)
+                </span>
+              </div>
+              {maintForm.isEnabled && maintForm.autoDisableAt && (() => {
+                const targetMs = Date.parse(maintForm.autoDisableAt);
+                if (!Number.isFinite(targetMs)) return null;
+                const remSec = Math.max(0, Math.ceil((targetMs - maintNowMs) / 1000));
+                const h = Math.floor(remSec / 3600);
+                const m = Math.floor((remSec % 3600) / 60);
+                const s = remSec % 60;
+                const pad = (n: number) => String(n).padStart(2, '0');
+                return (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold font-mono">
+                    {remSec > 0 ? `Auto-OFF in ${pad(h)}:${pad(m)}:${pad(s)}` : 'Timer finished — Turning OFF…'}
+                  </span>
+                );
+              })()}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {[
+                { label: 'No Timer', val: '' },
+                { label: '15 min', val: '15' },
+                { label: '30 min', val: '30' },
+                { label: '1 hour', val: '60' },
+                { label: '2 hours', val: '120' },
+                { label: '6 hours', val: '360' },
+              ].map((preset) => {
+                const active = maintTimerMinutes === preset.val;
+                return (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => {
+                      setMaintTimerMinutes(preset.val);
+                      if (preset.val) {
+                        setMaintForm((prev) => ({
+                          ...prev,
+                          isEnabled: true,
+                          expectedRestoration:
+                            prev.expectedRestoration === 'Within 2 hours' || !prev.expectedRestoration
+                              ? `Within ${preset.label}`
+                              : prev.expectedRestoration,
+                        }));
+                      }
+                    }}
+                    className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
+                      active
+                        ? 'bg-amber-600 text-white border-amber-600 shadow-sm'
+                        : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-amber-400'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+              <div className="flex items-center gap-1.5 ml-auto">
+                <input
+                  type="number"
+                  min={1}
+                  max={43200}
+                  placeholder="Custom min"
+                  value={maintTimerMinutes}
+                  onChange={(e) => setMaintTimerMinutes(e.target.value)}
+                  className="w-28 px-2.5 py-1.5 text-xs rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold"
+                />
+                <span className="text-[11px] text-slate-500 font-semibold">min</span>
+              </div>
+            </div>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              When the timer ends, Maintenance Mode automatically turns OFF on the server and all user devices without manual action.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="submit"
+              disabled={isSavingMaint}
+              className="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shadow-md shadow-amber-600/20 cursor-pointer disabled:opacity-50"
+            >
+              {isSavingMaint ? 'Saving...' : 'Save & Enforce Maintenance Mode'}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleTurnOffMaintenance}
+              disabled={isSavingMaint || (!maintForm.isEnabled && !maintenanceSettings.isEnabled)}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-md shadow-emerald-600/20 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-all"
+            >
+              <Power className="w-3.5 h-3.5" />
+              <span>Maintenance Mode OFF</span>
+            </button>
+          </div>
         </form>
       </div>
 

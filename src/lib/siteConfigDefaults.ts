@@ -296,6 +296,8 @@ export const DEFAULT_SITE_CONTROL_CENTER_CONFIG: SiteControlCenterConfig = {
     expectedRestoration: 'Within 2 hours',
     allowStaffAccessDuringMaintenance: true,
     emergencyBypassEnabled: true,
+    timerMinutes: null,
+    autoDisableAt: null,
   },
   appPopup: {
     enabled: true,
@@ -469,6 +471,18 @@ export function normalizeClientSiteConfig(raw: any): SiteControlCenterConfig {
     maintenance: {
       ...d.maintenance,
       ...(raw.maintenance || {}),
+      timerMinutes:
+        typeof raw?.maintenance?.timerMinutes === 'number' &&
+        Number.isFinite(raw.maintenance.timerMinutes) &&
+        raw.maintenance.timerMinutes > 0
+          ? Math.min(43200, Math.round(raw.maintenance.timerMinutes))
+          : null,
+      autoDisableAt:
+        typeof raw?.maintenance?.autoDisableAt === 'string' &&
+        raw.maintenance.autoDisableAt.trim() &&
+        Number.isFinite(Date.parse(raw.maintenance.autoDisableAt))
+          ? new Date(Date.parse(raw.maintenance.autoDisableAt)).toISOString()
+          : null,
     },
     appPopup: {
       ...d.appPopup,

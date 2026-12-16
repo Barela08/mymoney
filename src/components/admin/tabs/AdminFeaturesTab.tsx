@@ -9,6 +9,7 @@ import {
   Shield,
 } from 'lucide-react';
 import { adminClient } from '../../../lib/adminApi';
+import { subscribeAdminRealtimeEvent } from '../../../lib/useAdminRealtime';
 import { useToast } from '../../../context/ToastContext';
 
 export const AdminFeaturesTab: React.FC = () => {
@@ -33,6 +34,11 @@ export const AdminFeaturesTab: React.FC = () => {
 
   useEffect(() => {
     loadFeatures();
+    return subscribeAdminRealtimeEvent((ev) => {
+      if (ev.table === 'feature_flags' || ev.table === 'app_settings' || ev.table === 'all') {
+        void loadFeatures();
+      }
+    });
   }, []);
 
   const handleToggleFeature = async (feat: any) => {

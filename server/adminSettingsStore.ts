@@ -12,6 +12,8 @@ export interface MaintenanceConfig {
   expectedRestoration: string;
   allowStaffAccessDuringMaintenance: boolean;
   emergencyBypassEnabled: boolean;
+  timerMinutes?: number | null;
+  autoDisableAt?: string | null;
   updatedAt?: string;
   updatedBy?: string;
 }
@@ -91,6 +93,8 @@ export const DEFAULT_MAINTENANCE_CONFIG: MaintenanceConfig = {
   expectedRestoration: 'Within 2 hours',
   allowStaffAccessDuringMaintenance: true,
   emergencyBypassEnabled: true,
+  timerMinutes: null,
+  autoDisableAt: null,
 };
 
 export const DEFAULT_APP_POPUP_CONFIG: AppPopupConfig = {
@@ -104,9 +108,14 @@ export const DEFAULT_APP_POPUP_CONFIG: AppPopupConfig = {
 const PRIMARY_DATA_DIR = path.resolve(process.cwd(), '.data', 'runtime-store');
 const TMP_DATA_DIR = path.resolve(os.tmpdir(), 'mymoney-runtime-store');
 
+type MaintenanceAutoExpireListener = (config: MaintenanceConfig) => Promise<void> | void;
+
 const g = globalThis as typeof globalThis & {
   __myMoneyRuntimeCache?: Map<string, any>;
   __myMoneyEncryptionSaltKey?: Buffer;
+  __myMoneyMaintenanceTimer?: ReturnType<typeof setTimeout> | null;
+  __myMoneyMaintenanceListeners?: Set<MaintenanceAutoExpireListener>;
+  __myMoneyMaintenanceExpireInFlight?: Promise<MaintenanceConfig> | null;
   __myMoneyEncryptedSecret?: {
     encryptedValue: string;
     maskedPreview: string;
@@ -271,9 +280,36 @@ export function validateAppDownloadUrl(rawUrl: string): { valid: boolean; normal
 // MAINTENANCE MODE PERSISTENCE
 // ============================================================================
 
+if (!g.__myMoneyMaintenanceListeners) {
+  g.__myMoneyMaintenanceListeners = new Set();
+}
+
+export function onMaintenanceAutoExpired(listener: MaintenanceAutoExpireListener): () => void {
+  g.__myMoneyMaintenanceListeners!.add(listener);
+  return () => {
+    g.__myMoneyMaintenanceListeners?.delete(listener);
+  };
+}
+
 function normalizeMaintenanceConfig(raw: any): MaintenanceConfig {
+  const isEnabled = Boolean(raw?.isEnabled);
+  const rawTimer =
+    raw?.timerMinutes !== undefined && raw?.timerMinutes !== null && raw?.timerMinutes !== ''
+      ? Number(raw.timerMinutes)
+      : null;
+  const timerMinutes =
+    isEnabled && rawTimer !== null && Number.isFinite(rawTimer) && rawTimer > 0
+      ? Math.min(43200, Math.round(rawTimer))
+      : null;
+
+  const rawAuto =
+    typeof raw?.autoDisableAt === 'string' && raw.autoDisableAt.trim() ? raw.autoDisableAt.trim() : null;
+  const parsedAutoMs = rawAuto ? Date.parse(rawAuto) : NaN;
+  const autoDisableAt =
+    isEnabled && Number.isFinite(parsedAutoMs) ? new Date(parsedAutoMs).toISOString() : null;
+
   return {
-    isEnabled: Boolean(raw?.isEnabled),
+    isEnabled,
     title:
       typeof raw?.title === 'string' && raw.title.trim()
         ? raw.title.trim().slice(0, 140)
@@ -294,12 +330,73 @@ function normalizeMaintenanceConfig(raw: any): MaintenanceConfig {
       typeof raw?.emergencyBypassEnabled === 'boolean'
         ? raw.emergencyBypassEnabled
         : DEFAULT_MAINTENANCE_CONFIG.emergencyBypassEnabled,
+    timerMinutes,
+    autoDisableAt,
     updatedAt: typeof raw?.updatedAt === 'string' ? raw.updatedAt : undefined,
     updatedBy: typeof raw?.updatedBy === 'string' ? raw.updatedBy : undefined,
   };
 }
 
-export async function getMaintenanceSettings(): Promise<MaintenanceConfig> {
+function clearMaintenanceTimer(): void {
+  if (g.__myMoneyMaintenanceTimer) {
+    clearTimeout(g.__myMoneyMaintenanceTimer);
+    g.__myMoneyMaintenanceTimer = null;
+  }
+}
+
+function scheduleMaintenanceAutoOff(config: MaintenanceConfig): void {
+  clearMaintenanceTimer();
+  if (!config.isEnabled || !config.autoDisableAt) return;
+  const targetMs = Date.parse(config.autoDisableAt);
+  if (!Number.isFinite(targetMs)) return;
+
+  const delayMs = Math.max(0, targetMs - Date.now());
+  // Node.js setTimeout max signed 32-bit int (~24.8 days)
+  const clampedDelay = Math.min(delayMs, 2_147_483_647);
+  g.__myMoneyMaintenanceTimer = setTimeout(() => {
+    g.__myMoneyMaintenanceTimer = null;
+    void expireMaintenanceIfNeeded(config).catch(() => {});
+  }, clampedDelay);
+  if (typeof g.__myMoneyMaintenanceTimer?.unref === 'function') {
+    g.__myMoneyMaintenanceTimer.unref();
+  }
+}
+
+async function expireMaintenanceIfNeeded(config: MaintenanceConfig): Promise<MaintenanceConfig> {
+  if (!config.isEnabled || !config.autoDisableAt) return config;
+  const targetMs = Date.parse(config.autoDisableAt);
+  if (!Number.isFinite(targetMs) || Date.now() < targetMs) {
+    return config;
+  }
+
+  if (g.__myMoneyMaintenanceExpireInFlight) {
+    return g.__myMoneyMaintenanceExpireInFlight;
+  }
+
+  g.__myMoneyMaintenanceExpireInFlight = (async () => {
+    try {
+      const turnedOff = await saveMaintenanceSettings(
+        {
+          ...config,
+          isEnabled: false,
+          timerMinutes: null,
+          autoDisableAt: null,
+        },
+        { email: 'maintenance-auto-timer' }
+      );
+      for (const listener of Array.from(g.__myMoneyMaintenanceListeners || [])) {
+        await Promise.resolve(listener(turnedOff)).catch(() => {});
+      }
+      return turnedOff;
+    } finally {
+      g.__myMoneyMaintenanceExpireInFlight = null;
+    }
+  })();
+
+  return g.__myMoneyMaintenanceExpireInFlight;
+}
+
+async function readRawMaintenanceSettings(): Promise<MaintenanceConfig> {
   const local = readJsonFallback<MaintenanceConfig>('maintenance-settings.json');
   let remote: MaintenanceConfig | null = null;
 
@@ -326,7 +423,7 @@ export async function getMaintenanceSettings(): Promise<MaintenanceConfig> {
   }
 
   if (remote && local) {
-    if (parseTimestampMs(remote.updatedAt) > parseTimestampMs(local.updatedAt)) {
+    if (parseTimestampMs(remote.updatedAt) >= parseTimestampMs(local.updatedAt)) {
       writeJsonFallback('maintenance-settings.json', remote);
       return remote;
     }
@@ -342,6 +439,13 @@ export async function getMaintenanceSettings(): Promise<MaintenanceConfig> {
   return { ...DEFAULT_MAINTENANCE_CONFIG };
 }
 
+export async function getMaintenanceSettings(): Promise<MaintenanceConfig> {
+  const raw = await readRawMaintenanceSettings();
+  const resolved = await expireMaintenanceIfNeeded(raw);
+  scheduleMaintenanceAutoOff(resolved);
+  return resolved;
+}
+
 export async function isMaintenanceModeEnabled(): Promise<boolean> {
   const settings = await getMaintenanceSettings();
   return Boolean(settings.isEnabled);
@@ -351,17 +455,51 @@ export async function saveMaintenanceSettings(
   input: Partial<MaintenanceConfig>,
   updatedBy: { id?: string; email?: string }
 ): Promise<MaintenanceConfig> {
-  const current = await getMaintenanceSettings();
+  const current = await readRawMaintenanceSettings();
+  const nextIsEnabled = typeof input.isEnabled === 'boolean' ? input.isEnabled : current.isEnabled;
+
+  let nextTimerMinutes: number | null = null;
+  let nextAutoDisableAt: string | null = null;
+
+  if (nextIsEnabled) {
+    if (input.autoDisableAt === null) {
+      nextAutoDisableAt = null;
+      nextTimerMinutes = null;
+    } else if (typeof input.autoDisableAt === 'string' && input.autoDisableAt.trim()) {
+      const parsed = Date.parse(input.autoDisableAt.trim());
+      if (Number.isFinite(parsed)) {
+        nextAutoDisableAt = new Date(parsed).toISOString();
+        nextTimerMinutes =
+          typeof input.timerMinutes === 'number' && Number.isFinite(input.timerMinutes) && input.timerMinutes > 0
+            ? Math.min(43200, Math.round(input.timerMinutes))
+            : current.timerMinutes ?? null;
+      }
+    } else if (typeof input.timerMinutes === 'number' && Number.isFinite(input.timerMinutes) && input.timerMinutes > 0) {
+      const mins = Math.min(43200, Math.round(input.timerMinutes));
+      nextTimerMinutes = mins;
+      nextAutoDisableAt = new Date(Date.now() + mins * 60_000).toISOString();
+    } else if (input.timerMinutes === null) {
+      nextTimerMinutes = null;
+      nextAutoDisableAt = null;
+    } else {
+      nextTimerMinutes = current.timerMinutes ?? null;
+      nextAutoDisableAt = current.autoDisableAt ?? null;
+    }
+  }
+
   const next: MaintenanceConfig = normalizeMaintenanceConfig({
     ...current,
     ...input,
-    isEnabled: typeof input.isEnabled === 'boolean' ? input.isEnabled : current.isEnabled,
+    isEnabled: nextIsEnabled,
+    timerMinutes: nextTimerMinutes,
+    autoDisableAt: nextAutoDisableAt,
     updatedAt: new Date().toISOString(),
     updatedBy: updatedBy.email || current.updatedBy || 'admin',
   });
 
   writeJsonFallback('maintenance-settings.json', next);
   invalidateRemoteSyncCache('maintenance_mode', next);
+  scheduleMaintenanceAutoOff(next);
 
   if (isDatabaseAvailable()) {
     try {
@@ -376,7 +514,7 @@ export async function saveMaintenanceSettings(
       console.warn('[AdminSettingsStore] DB maintenance save notice:', err?.message);
     }
   } else {
-    // Best-effort mirror to Supabase REST (succeeds when service key is configured)
+    // Best-effort mirror to Supabase REST (succeeds when service key or policy allows)
     await sbRestRequest('app_settings?on_conflict=key', {
       method: 'POST',
       prefer: 'resolution=merge-duplicates',
@@ -1123,22 +1261,91 @@ export async function getMaskedSmtpSettings(): Promise<MaskedSmtpSettings> {
   };
 }
 
-export async function getEffectiveSupportAlertEmail(): Promise<string> {
-  const fallbackAdmin = (process.env.SUPPORT_EMAIL || 'hackifypro@gmail.com').trim();
-  const localInt = readJsonFallback<Record<string, any>>('integrations-config.json');
-  if (localInt && typeof localInt.supportEmail === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(localInt.supportEmail.trim())) {
-    return localInt.supportEmail.trim().toLowerCase();
-  }
+export async function getIntegrationsConfigAsync(): Promise<Record<string, any>> {
+  const local = readJsonFallback<Record<string, any>>('integrations-config.json') || {};
+  let remote: Record<string, any> | null = null;
+
   if (isDatabaseAvailable()) {
     try {
-      const res = await query(`SELECT value FROM public.app_settings WHERE key = 'integrations_config' LIMIT 1`);
-      const em = res.rows[0]?.value?.supportEmail;
-      if (typeof em === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em.trim())) {
-        return em.trim().toLowerCase();
+      const res = await query(
+        `SELECT value, updated_at FROM public.app_settings WHERE key = $1 LIMIT 1`,
+        ['integrations_config']
+      );
+      if (res.rows[0]?.value && typeof res.rows[0].value === 'object') {
+        remote = {
+          ...res.rows[0].value,
+          updatedAt: res.rows[0].value.updatedAt || res.rows[0].updated_at,
+        };
       }
     } catch {
-      // ignore
+      // fall through
     }
+  } else {
+    const remoteRes = await fetchRemoteAppSettingWithTtl<Record<string, any>>('integrations_config');
+    if (remoteRes.checked && remoteRes.data && typeof remoteRes.data === 'object') {
+      remote = remoteRes.data;
+    }
+  }
+
+  if (remote && Object.keys(remote).length > 0) {
+    if (parseTimestampMs(remote.updatedAt) >= parseTimestampMs(local.updatedAt)) {
+      const merged = { ...local, ...remote };
+      writeJsonFallback('integrations-config.json', merged);
+      return merged;
+    }
+  }
+  return local;
+}
+
+export async function saveIntegrationsConfigAsync(
+  cfg: Record<string, any>,
+  updatedBy?: { id?: string; email?: string }
+): Promise<Record<string, any>> {
+  const existing = await getIntegrationsConfigAsync();
+  const next = {
+    ...existing,
+    ...cfg,
+    updatedAt: cfg.updatedAt || new Date().toISOString(),
+    updatedBy: cfg.updatedBy || updatedBy?.email || existing.updatedBy || 'admin',
+  };
+  writeJsonFallback('integrations-config.json', next);
+  invalidateRemoteSyncCache('integrations_config', next);
+
+  if (isDatabaseAvailable()) {
+    try {
+      await query(
+        `INSERT INTO public.app_settings (key, value, updated_at, updated_by)
+         VALUES ($1, $2::jsonb, NOW(), $3)
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW(), updated_by = EXCLUDED.updated_by`,
+        ['integrations_config', JSON.stringify(next), updatedBy?.id || null]
+      );
+    } catch (err: any) {
+      console.warn('[AdminSettingsStore] DB integrations_config save notice:', err?.message);
+    }
+  } else {
+    await sbRestRequest('app_settings?on_conflict=key', {
+      method: 'POST',
+      prefer: 'resolution=merge-duplicates',
+      body: {
+        key: 'integrations_config',
+        value: next,
+        updated_at: next.updatedAt,
+      },
+    }).catch(() => {});
+  }
+
+  return next;
+}
+
+export async function getEffectiveSupportAlertEmail(): Promise<string> {
+  const fallbackAdmin = (process.env.SUPPORT_EMAIL || 'hackifypro@gmail.com').trim();
+  try {
+    const cfg = await getIntegrationsConfigAsync();
+    if (cfg && typeof cfg.supportEmail === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cfg.supportEmail.trim())) {
+      return cfg.supportEmail.trim().toLowerCase();
+    }
+  } catch {
+    // ignore
   }
   return fallbackAdmin;
 }

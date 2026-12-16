@@ -32,7 +32,6 @@ import { SearchVoiceBar } from '../common/SearchVoiceBar';
 import { ConfirmModal } from '../common/ConfirmModal';
 import { EmptyState } from '../common/EmptyState';
 import { ModalPortal } from '../common/ModalPortal';
-import { UserAvatar } from '../common/UserAvatar';
 import { SkeletonCardsGrid, SkeletonTable } from '../common/states';
 import { EditTransactionModal } from '../modals/EditTransactionModal';
 import { Transaction, PersonSummary, SortOrder } from '../../types';
@@ -59,7 +58,6 @@ import {
   canSenderCancelUdhar,
   getUdharSettlementStatus,
   normalizeUdharLifecycleStatus,
-  unpackStructuredNote,
 } from '../../lib/sharedUdharEngine';
 import { MyUdharQrModal } from './MyUdharQrModal';
 import { ScanQrModal } from './ScanQrModal';
@@ -966,7 +964,7 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
       <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 sm:gap-4">
         {/* 1. Total Lent */}
         <StatCard
-          title="Lent"
+          title="Total Lent (दिए गए)"
           amount={udharSummary.totalLent}
           variant="expense"
           icon={ArrowUpRight}
@@ -975,7 +973,7 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
 
         {/* 2. Total Borrowed */}
         <StatCard
-          title="Borrowed"
+          title="Total Borrowed (लिए गए)"
           amount={udharSummary.totalBorrowed}
           variant="income"
           icon={ArrowDownLeft}
@@ -984,7 +982,7 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
 
         {/* 3. Outstanding Receivable (You are owed) */}
         <StatCard
-          title="Receivable"
+          title="Receivable (वापस मिलने हैं)"
           amount={udharSummary.outstandingReceivable}
           variant="income"
           icon={ArrowDownLeft}
@@ -993,7 +991,7 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
 
         {/* 4. Outstanding Payable (You owe) */}
         <StatCard
-          title="Payable"
+          title="Payable (वापस देने हैं)"
           amount={udharSummary.outstandingPayable}
           variant="expense"
           icon={ArrowUpRight}
@@ -1002,7 +1000,7 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
 
         {/* 5. Settled Amount */}
         <StatCard
-          title="Settled"
+          title="Settled (चुकता किया)"
           amount={udharSummary.settledAmount}
           variant="balance"
           icon={CheckCircle2}
@@ -1011,7 +1009,7 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
 
         {/* 6. Overdue Amount */}
         <StatCard
-          title="Overdue"
+          title="Overdue (अवधि समाप्त)"
           amount={udharSummary.overdueAmount}
           variant="amber"
           icon={AlertTriangle}
@@ -1491,18 +1489,23 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <div className="relative shrink-0">
-                      <UserAvatar
-                        src={person.avatarUrl}
-                        name={person.name}
-                        alt={person.name}
-                        className="w-9 h-9 rounded-full border border-emerald-500/40"
-                        imgClassName="w-full h-full object-cover"
-                        fallbackClassName={`text-white font-bold text-xs ${
-                          isLinked
-                            ? 'bg-gradient-to-tr from-emerald-600 to-teal-500'
-                            : 'bg-slate-600 dark:bg-slate-700'
-                        }`}
-                      />
+                      {person.avatarUrl ? (
+                        <img
+                          src={person.avatarUrl}
+                          alt={person.name}
+                          className="w-9 h-9 rounded-full object-cover border border-emerald-500/40"
+                        />
+                      ) : (
+                        <div
+                          className={`w-9 h-9 rounded-full text-white font-bold text-xs flex items-center justify-center ${
+                            isLinked
+                              ? 'bg-gradient-to-tr from-emerald-600 to-teal-500'
+                              : 'bg-slate-600 dark:bg-slate-700'
+                          }`}
+                        >
+                          {person.name.charAt(0).toUpperCase()}
+                        </div>
+                      )}
                       {isLinked && (
                         <span
                           className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[8px] border border-white dark:border-slate-900"
@@ -1949,16 +1952,12 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
                           </p>
                         )}
 
-                        {(() => {
-                          const cleanNotes = unpackStructuredNote(tx.notes).note;
-                          if (!tx.description && !cleanNotes) return null;
-                          return (
-                            <div className="text-xs text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/80 p-2 rounded-xl border border-slate-200/60 dark:border-slate-700/60 space-y-0.5">
-                              {tx.description && <p className="font-semibold text-slate-800 dark:text-slate-200">{tx.description}</p>}
-                              {cleanNotes && <p>{cleanNotes}</p>}
-                            </div>
-                          );
-                        })()}
+                        {(tx.description || tx.notes) && (
+                          <div className="text-xs text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/80 p-2 rounded-xl border border-slate-200/60 dark:border-slate-700/60 space-y-0.5">
+                            {tx.description && <p className="font-semibold text-slate-800 dark:text-slate-200">{tx.description}</p>}
+                            {tx.notes && <p>{tx.notes}</p>}
+                          </div>
+                        )}
 
                         {isDisputed && tx.dispute_reason && (
                           <div className="p-2.5 bg-rose-50 dark:bg-rose-950/60 rounded-xl border border-rose-200 dark:border-rose-900 text-xs text-rose-800 dark:text-rose-300">
