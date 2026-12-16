@@ -636,6 +636,7 @@ export const udharDeletionApi = {
     success: boolean;
     deduplicated?: boolean;
     requiresConfirmation?: boolean;
+    autoConfirmed?: boolean;
     creationMethod?: 'manual' | 'qr' | 'code';
     message: string;
     transaction: UdharTransactionItem;
@@ -803,8 +804,15 @@ export const udharDeletionApi = {
 
   async settleUdharTransaction(
     id: string,
-    payload?: { notes?: string; settlement_date?: string; payment_method?: string }
-  ): Promise<{ success: boolean; message: string; isSettled: boolean }> {
+    payload?: { amount?: number; notes?: string; settlement_date?: string; payment_method?: string }
+  ): Promise<{
+    success: boolean;
+    message: string;
+    isSettled: boolean;
+    settledAmount?: number;
+    paidAmount?: number;
+    remainingBalance?: number;
+  }> {
     const res = await apiRequest(`/api/udhar/transactions/${encodeURIComponent(id)}/settle`, {
       method: 'POST',
       body: JSON.stringify(payload || {}),

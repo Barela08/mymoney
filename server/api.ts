@@ -171,6 +171,8 @@ import {
   canAcceptUdhar,
   canRejectUdhar,
   canSenderCancelUdhar,
+  resolveSharedUdharInitialStatus,
+  computePartialSettlement,
   type UdharCreationMethod,
 } from '../src/lib/sharedUdharEngine.js';
 import { validateReceiptFileSignature } from '../src/lib/financialIntelligenceEngine.js';
@@ -6883,9 +6885,39 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         await client.query('BEGIN');
 
         if (isRegisteredCounterpart) {
-          const isInstantQr = verifiedCreationMethod === 'qr' || verifiedCreationMethod === 'code';
-          const initialLifecycle = isInstantQr ? 'confirmed' : 'pending_confirmation';
-          const initialConfirmStatus = isInstantQr ? 'confirmed' : 'pending';
+          let isAlreadyConnected = false;
+          if (verifiedCreationMethod === 'manual') {
+            const [connCheck, contactCheck, priorTxCheck] = await Promise.all([
+              client.query(
+                `SELECT 1 FROM public.user_connections
+                 WHERE ((user_a_id = $1 AND user_b_id = $2) OR (user_a_id = $2 AND user_b_id = $1))
+                   AND status = 'connected' LIMIT 1`,
+                [authUser.id, registeredUser.id]
+              ).catch(() => ({ rows: [] })),
+              client.query(
+                `SELECT 1 FROM public.udhar_contacts
+                 WHERE user_id = $1 AND linked_user_id = $2 LIMIT 1`,
+                [authUser.id, registeredUser.id]
+              ).catch(() => ({ rows: [] })),
+              client.query(
+                `SELECT 1 FROM public.udhar_transactions
+                 WHERE user_id = $1 AND counterpart_user_id = $2
+                   AND status NOT IN ('cancelled', 'deleted', 'rejected') LIMIT 1`,
+                [authUser.id, registeredUser.id]
+              ).catch(() => ({ rows: [] })),
+            ]);
+            isAlreadyConnected =
+              connCheck.rows.length > 0 || contactCheck.rows.length > 0 || priorTxCheck.rows.length > 0;
+          }
+
+          const initialStatus = resolveSharedUdharInitialStatus({
+            creationMethod: verifiedCreationMethod,
+            isAlreadyConnected,
+          });
+          const isInstantQr = initialStatus.autoConfirmedReason === 'verified_qr_code';
+          const isAutoConfirmed = !initialStatus.requiresConfirmation;
+          const initialLifecycle = initialStatus.initialLifecycle;
+          const initialConfirmStatus = initialStatus.initialConfirmStatus;
 
           const packedNotes = packStructuredNote(plainNotes, {
             category,
@@ -6894,8 +6926,8 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
             attachment_url: attachmentUrl || undefined,
             creation_method: verifiedCreationMethod,
             lifecycle_status: initialLifecycle,
-            accepted_by: isInstantQr ? registeredUser.id : undefined,
-            responded_at: isInstantQr ? nowIso : undefined,
+            accepted_by: isAutoConfirmed ? registeredUser.id : undefined,
+            responded_at: isAutoConfirmed ? nowIso : undefined,
           });
 
           const userARes = await client.query(
@@ -6979,6 +7011,19 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
                 authUser.id,
               ]
             ).catch(() => {});
+          } else if (isAutoConfirmed) {
+            const dirHuman = direction === 'gave' ? "You'll Pay" : "You'll Receive";
+            await client.query(
+              `INSERT INTO public.notifications (title, message, type, target_user_id, related_entity_id, actor_user_id, is_active)
+               VALUES ($1, $2, 'udhar_created', $3, $4, $5, TRUE)`,
+              [
+                `New Udhar Added by ${authUser.full_name}`,
+                `${authUser.full_name} added an Udhar of ₹${amount.toLocaleString('en-IN')} (${dirHuman}). If you did not take this Udhar, you can delete it anytime from People.`,
+                registeredUser.id,
+                linkId,
+                authUser.id,
+              ]
+            ).catch(() => {});
           } else {
             const dirHuman = direction === 'gave' ? 'gave you (You Borrowed)' : 'borrowed from you (You Gave)';
             await client.query(
@@ -6998,11 +7043,18 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
 
           await ensureReciprocalContact(registeredUser.id, authUser, 'Friend');
 
-          await logSecurityEvent(isInstantQr ? 'UDHAR_QR_INSTANT_CREATED' : 'UDHAR_REQUEST_CREATED', {
-            userId: authUser.id,
-            userEmail: authUser.email,
-            details: { linkId, counterpartId: registeredUser.id, amount, direction, creationMethod: verifiedCreationMethod },
-          });
+          await logSecurityEvent(
+            isInstantQr
+              ? 'UDHAR_QR_INSTANT_CREATED'
+              : isAutoConfirmed
+                ? 'UDHAR_DIRECT_CONNECTED_CREATED'
+                : 'UDHAR_REQUEST_CREATED',
+            {
+              userId: authUser.id,
+              userEmail: authUser.email,
+              details: { linkId, counterpartId: registeredUser.id, amount, direction, creationMethod: verifiedCreationMethod },
+            }
+          );
 
           const recipientUdharId = userBRes.rows[0]?.id || userARes.rows[0].id;
           if (isInstantQr) {
@@ -7031,6 +7083,19 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
                 channels: ['in_app', 'push'],
               }),
             ]).catch(() => {});
+          } else if (isAutoConfirmed) {
+            const dirHuman = direction === 'gave' ? "You'll Pay" : "You'll Receive";
+            createNotification({
+              userId: registeredUser.id,
+              title: `New Udhar Added by ${authUser.full_name}`,
+              message: `${authUser.full_name} added an Udhar of ₹${amount.toLocaleString('en-IN')} (${dirHuman}). If you did not take this Udhar, you can delete it anytime from People.`,
+              category: 'udhar',
+              type: 'info',
+              deepLink: 'people',
+              dedupeKey: `udhar_direct_${linkId}`,
+              metadata: { actionType: 'udhar_added_direct', linkId, udharId: recipientUdharId, amount, creationMethod: verifiedCreationMethod },
+              channels: ['in_app', 'push'],
+            }).catch(() => {});
           } else {
             const dirHuman = direction === 'gave' ? 'gave you (You Borrowed)' : 'borrowed from you (You Gave)';
             createNotification({
@@ -7081,10 +7146,11 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
           }).catch(() => {});
           sendJson(res, 201, {
             success: true,
-            requiresConfirmation: !isInstantQr,
+            requiresConfirmation: initialStatus.requiresConfirmation,
+            autoConfirmed: isAutoConfirmed,
             creationMethod: verifiedCreationMethod,
-            message: isInstantQr
-              ? 'Udhaar added successfully.'
+            message: isAutoConfirmed
+              ? `Udhar of ₹${amount.toLocaleString('en-IN')} with ${registeredUser.full_name} added and synced.`
               : `Udhaar request sent to ${registeredUser.full_name}. Waiting for recipient confirmation.`,
             transaction: {
               ...createdRow,
@@ -8277,30 +8343,62 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
           return true;
         }
 
+        const origAmount = roundMoney(parseFloat(tx.original_amount) || 0);
+        const existingPaid = roundMoney(parseFloat(tx.paid_amount) || Math.max(0, origAmount - currentBal));
+        const requestedAmount = body?.amount !== undefined ? body.amount : body?.settle_amount;
+        const calc = computePartialSettlement({
+          originalAmount: origAmount,
+          currentBalance: currentBal,
+          alreadyPaid: existingPaid,
+          requestedAmount,
+        });
+
+        if (!calc.valid) {
+          await client.query('ROLLBACK');
+          sendJson(res, 400, { success: false, message: calc.error || 'Invalid settlement amount.' });
+          return true;
+        }
+
+        const effectiveNotes = (
+          body.notes ||
+          (calc.isFullSettlement
+            ? 'Settled in full'
+            : `Partial settlement of ₹${calc.settledAmount.toLocaleString('en-IN')}`)
+        ).trim();
+
         await client.query(
           `INSERT INTO public.udhar_repayments (
             link_id, udhar_id, recorded_by_user_id, amount, repayment_date, payment_method, notes, status,
             confirmed_at, confirmed_by
           ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'confirmed', NOW(), $8)`,
-          [tx.link_id, tx.id, authUser.id, currentBal, settleDate, paymentMethod, notes, authUser.id]
+          [tx.link_id, tx.id, authUser.id, calc.settledAmount, settleDate, paymentMethod, effectiveNotes, authUser.id]
         );
 
         await client.query('SAVEPOINT settle_audit_cols');
         try {
-          await client.query(
-            `UPDATE public.udhar_transactions 
-             SET current_balance = 0, paid_amount = original_amount, status = 'settled', settled_at = NOW(), settled_by = $2, updated_at = NOW() 
-             WHERE link_id = $1`,
-            [tx.link_id, authUser.id]
-          );
+          if (calc.isFullSettlement) {
+            await client.query(
+              `UPDATE public.udhar_transactions 
+               SET current_balance = $2, paid_amount = $3, status = 'settled', settled_at = NOW(), settled_by = $4, updated_at = NOW() 
+               WHERE link_id = $1`,
+              [tx.link_id, calc.nextRemainingBalance, calc.nextPaidAmount, authUser.id]
+            );
+          } else {
+            await client.query(
+              `UPDATE public.udhar_transactions 
+               SET current_balance = $2, paid_amount = $3, status = 'confirmed', updated_at = NOW() 
+               WHERE link_id = $1`,
+              [tx.link_id, calc.nextRemainingBalance, calc.nextPaidAmount]
+            );
+          }
           await client.query('RELEASE SAVEPOINT settle_audit_cols');
         } catch {
           await client.query('ROLLBACK TO SAVEPOINT settle_audit_cols');
           await client.query(
             `UPDATE public.udhar_transactions 
-             SET current_balance = 0, paid_amount = original_amount, status = 'settled', settled_at = NOW(), updated_at = NOW() 
+             SET current_balance = $2, paid_amount = $3, status = $4, settled_at = CASE WHEN $4 = 'settled' THEN NOW() ELSE settled_at END, updated_at = NOW() 
              WHERE link_id = $1`,
-            [tx.link_id]
+            [tx.link_id, calc.nextRemainingBalance, calc.nextPaidAmount, calc.nextStatus]
           );
         }
 
@@ -8309,8 +8407,12 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
             `INSERT INTO public.notifications (title, message, type, target_user_id, related_entity_id, actor_user_id, is_active)
              VALUES ($1, $2, 'settlement', $3, $4, $5, TRUE)`,
             [
-              `Udhar Settled with ${authUser.full_name}`,
-              `${authUser.full_name} marked the transaction of ₹${parseFloat(tx.original_amount).toLocaleString('en-IN')} as fully settled.`,
+              calc.isFullSettlement
+                ? `Udhar Settled with ${authUser.full_name}`
+                : `Partial Udhar Settlement with ${authUser.full_name}`,
+              calc.isFullSettlement
+                ? `${authUser.full_name} marked the transaction of ₹${origAmount.toLocaleString('en-IN')} as fully settled.`
+                : `${authUser.full_name} settled ₹${calc.settledAmount.toLocaleString('en-IN')} of the ₹${origAmount.toLocaleString('en-IN')} Udhar. Remaining balance: ₹${calc.nextRemainingBalance.toLocaleString('en-IN')}.`,
               tx.counterpart_user_id,
               tx.link_id,
               authUser.id,
@@ -8328,23 +8430,28 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
           initiatorEmail: authUser.email,
           counterpartUserId: tx.counterpart_user_id || null,
           counterpartName: tx.counterpart_name,
-          amountSettled: currentBal,
+          amountSettled: calc.settledAmount,
           settlementDate: settleDate,
-          updatedBalance: 0,
+          updatedBalance: calc.nextRemainingBalance,
           direction: tx.direction,
           isLocalOnly: !tx.counterpart_user_id,
         }).catch((e) => console.warn('[Udhar Settled Email Error]:', e));
 
-        await logSecurityEvent('UDHAR_SETTLED_IN_FULL', {
+        await logSecurityEvent(calc.isFullSettlement ? 'UDHAR_SETTLED_IN_FULL' : 'UDHAR_PARTIALLY_SETTLED', {
           userId: authUser.id,
           userEmail: authUser.email,
-          details: { txId, linkId: tx.link_id, settledAmount: currentBal },
+          details: { txId, linkId: tx.link_id, settledAmount: calc.settledAmount, remainingBalance: calc.nextRemainingBalance },
         });
 
         sendJson(res, 200, {
           success: true,
-          message: `Transaction with ${tx.counterpart_name} has been settled in full.`,
-          isSettled: true,
+          message: calc.isFullSettlement
+            ? `Transaction with ${tx.counterpart_name} has been settled in full.`
+            : `Settled ₹${calc.settledAmount.toLocaleString('en-IN')} with ${tx.counterpart_name}. Remaining balance: ₹${calc.nextRemainingBalance.toLocaleString('en-IN')}.`,
+          isSettled: calc.isFullSettlement,
+          settledAmount: calc.settledAmount,
+          paidAmount: calc.nextPaidAmount,
+          remainingBalance: calc.nextRemainingBalance,
         });
         return true;
       } catch (err: any) {

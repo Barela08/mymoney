@@ -1381,7 +1381,7 @@ var require_cert_signatures = __commonJS({
 var require_sasl = __commonJS({
   "node_modules/pg/lib/crypto/sasl.js"(exports, module) {
     "use strict";
-    var crypto32 = require_utils2();
+    var crypto33 = require_utils2();
     var { signatureAlgorithmHashFromCertificate } = require_cert_signatures();
     function saslprep(password) {
       const nonAsciiSpace = /[\u00A0\u1680\u2000-\u200B\u202F\u205F\u3000]/g;
@@ -1399,7 +1399,7 @@ var require_sasl = __commonJS({
       if (mechanism === "SCRAM-SHA-256-PLUS" && typeof stream.getPeerCertificate !== "function") {
         throw new Error("SASL: Mechanism SCRAM-SHA-256-PLUS requires a certificate");
       }
-      const clientNonce = crypto32.randomBytes(18).toString("base64");
+      const clientNonce = crypto33.randomBytes(18).toString("base64");
       const gs2Header = mechanism === "SCRAM-SHA-256-PLUS" ? "p=tls-server-end-point" : stream ? "y" : "n";
       return {
         mechanism,
@@ -1441,20 +1441,20 @@ var require_sasl = __commonJS({
         const peerCert = stream.getPeerCertificate().raw;
         let hashName = signatureAlgorithmHashFromCertificate(peerCert);
         if (hashName === "MD5" || hashName === "SHA-1") hashName = "SHA-256";
-        const certHash = await crypto32.hashByName(hashName, peerCert);
+        const certHash = await crypto33.hashByName(hashName, peerCert);
         const bindingData = Buffer.concat([Buffer.from("p=tls-server-end-point,,"), Buffer.from(certHash)]);
         channelBinding = bindingData.toString("base64");
       }
       const clientFinalMessageWithoutProof = "c=" + channelBinding + ",r=" + sv.nonce;
       const authMessage = clientFirstMessageBare + "," + serverFirstMessage + "," + clientFinalMessageWithoutProof;
       const saltBytes = Buffer.from(sv.salt, "base64");
-      const saltedPassword = await crypto32.deriveKey(saslprep(password), saltBytes, sv.iteration);
-      const clientKey = await crypto32.hmacSha256(saltedPassword, "Client Key");
-      const storedKey = await crypto32.sha256(clientKey);
-      const clientSignature = await crypto32.hmacSha256(storedKey, authMessage);
+      const saltedPassword = await crypto33.deriveKey(saslprep(password), saltBytes, sv.iteration);
+      const clientKey = await crypto33.hmacSha256(saltedPassword, "Client Key");
+      const storedKey = await crypto33.sha256(clientKey);
+      const clientSignature = await crypto33.hmacSha256(storedKey, authMessage);
       const clientProof = xorBuffers(Buffer.from(clientKey), Buffer.from(clientSignature)).toString("base64");
-      const serverKey = await crypto32.hmacSha256(saltedPassword, "Server Key");
-      const serverSignatureBytes = await crypto32.hmacSha256(serverKey, authMessage);
+      const serverKey = await crypto33.hmacSha256(saltedPassword, "Server Key");
+      const serverSignatureBytes = await crypto33.hmacSha256(serverKey, authMessage);
       session.message = "SASLResponse";
       session.serverSignature = Buffer.from(serverSignatureBytes).toString("base64");
       session.response = clientFinalMessageWithoutProof + ",p=" + clientProof;
@@ -3693,7 +3693,7 @@ var require_client = __commonJS({
     var Query2 = require_query();
     var defaults2 = require_defaults();
     var Connection2 = require_connection();
-    var crypto32 = require_utils2();
+    var crypto33 = require_utils2();
     var activeQueryDeprecationNotice = nodeUtils.deprecate(
       () => {
       },
@@ -3948,7 +3948,7 @@ var require_client = __commonJS({
       _handleAuthMD5Password(msg) {
         this._getPassword(async () => {
           try {
-            const hashedPassword = await crypto32.postgresMd5PasswordHash(this.user, this.password, msg.salt);
+            const hashedPassword = await crypto33.postgresMd5PasswordHash(this.user, this.password, msg.salt);
             this.connection.password(hashedPassword);
           } catch (e2) {
             this.emit("error", e2);
@@ -9692,12 +9692,17 @@ async function createSecurityIncidentFallback(payload) {
   return row;
 }
 async function getAdminDashboardStatsFallback() {
-  const users = await listAllAppUsersFallback();
+  const [users, logsRes, sessionsRes] = await Promise.all([
+    listAllAppUsersFallback(),
+    sbRestRequest("security_audit_logs?select=id,event_type,user_email,actor_role,created_at,details&order=created_at.desc&limit=10"),
+    sbRestRequest("user_sessions?is_revoked=eq.false&select=id,expires_at&limit=300")
+  ]);
   const activeUsers = users.filter((u) => !u.status || u.status === "active").length;
   const suspendedUsers = users.filter((u) => u.status === "suspended").length;
   const inactiveUsers = users.filter((u) => u.status === "deactivated").length;
-  const logsRes = await sbRestRequest("security_audit_logs?select=id,event_type,user_email,actor_role,created_at,details&order=created_at.desc&limit=10");
   const recentActivity = logsRes.ok && Array.isArray(logsRes.data) ? logsRes.data : [];
+  const nowMs = Date.now();
+  const activeSessions = sessionsRes.ok && Array.isArray(sessionsRes.data) ? sessionsRes.data.filter((s2) => s2?.expires_at && new Date(s2.expires_at).getTime() > nowMs).length : 0;
   return {
     stats: {
       totalUsers: users.length,
@@ -9710,9 +9715,9 @@ async function getAdminDashboardStatsFallback() {
       pendingDeletions: 0,
       failedLogins24h: 0,
       lockedAccounts: 0,
-      activeSessions: activeUsers,
+      activeSessions,
       openIncidents: 0,
-      dbHealth: "Operational (Supabase REST Fallback)",
+      dbHealth: "Operational (Supabase REST)",
       emailServiceStatus: process.env.SMTP_PASS ? "Operational (SMTP Configured)" : "SMTP_PASS Required"
     },
     charts: { registrations: [], logins: [] },
@@ -29934,14 +29939,14 @@ var require_buffer_equal_constant_time = __commonJS({
 var require_jwa = __commonJS({
   "node_modules/jwa/index.js"(exports, module) {
     var Buffer4 = require_safe_buffer().Buffer;
-    var crypto32 = __require("crypto");
+    var crypto33 = __require("crypto");
     var formatEcdsa = require_ecdsa_sig_formatter();
     var util3 = __require("util");
     var MSG_INVALID_ALGORITHM = '"%s" is not a valid algorithm.\n  Supported algorithms are:\n  "HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512" and "none".';
     var MSG_INVALID_SECRET = "secret must be a string or buffer";
     var MSG_INVALID_VERIFIER_KEY = "key must be a string or a buffer";
     var MSG_INVALID_SIGNER_KEY = "key must be a string, a buffer or an object";
-    var supportsKeyObjects = typeof crypto32.createPublicKey === "function";
+    var supportsKeyObjects = typeof crypto33.createPublicKey === "function";
     if (supportsKeyObjects) {
       MSG_INVALID_VERIFIER_KEY += " or a KeyObject";
       MSG_INVALID_SECRET += "or a KeyObject";
@@ -30031,17 +30036,17 @@ var require_jwa = __commonJS({
       return function sign2(thing, secret) {
         checkIsSecretKey(secret);
         thing = normalizeInput(thing);
-        var hmac = crypto32.createHmac("sha" + bits, secret);
+        var hmac = crypto33.createHmac("sha" + bits, secret);
         var sig = (hmac.update(thing), hmac.digest("base64"));
         return fromBase64(sig);
       };
     }
     var bufferEqual;
-    var timingSafeEqual = "timingSafeEqual" in crypto32 ? function timingSafeEqual2(a, b) {
+    var timingSafeEqual = "timingSafeEqual" in crypto33 ? function timingSafeEqual2(a, b) {
       if (a.byteLength !== b.byteLength) {
         return false;
       }
-      return crypto32.timingSafeEqual(a, b);
+      return crypto33.timingSafeEqual(a, b);
     } : function timingSafeEqual2(a, b) {
       if (!bufferEqual) {
         bufferEqual = require_buffer_equal_constant_time();
@@ -30058,7 +30063,7 @@ var require_jwa = __commonJS({
       return function sign2(thing, privateKey) {
         checkIsPrivateKey(privateKey);
         thing = normalizeInput(thing);
-        var signer = crypto32.createSign("RSA-SHA" + bits);
+        var signer = crypto33.createSign("RSA-SHA" + bits);
         var sig = (signer.update(thing), signer.sign(privateKey, "base64"));
         return fromBase64(sig);
       };
@@ -30068,7 +30073,7 @@ var require_jwa = __commonJS({
         checkIsPublicKey(publicKey);
         thing = normalizeInput(thing);
         signature = toBase64(signature);
-        var verifier = crypto32.createVerify("RSA-SHA" + bits);
+        var verifier = crypto33.createVerify("RSA-SHA" + bits);
         verifier.update(thing);
         return verifier.verify(publicKey, signature, "base64");
       };
@@ -30077,11 +30082,11 @@ var require_jwa = __commonJS({
       return function sign2(thing, privateKey) {
         checkIsPrivateKey(privateKey);
         thing = normalizeInput(thing);
-        var signer = crypto32.createSign("RSA-SHA" + bits);
+        var signer = crypto33.createSign("RSA-SHA" + bits);
         var sig = (signer.update(thing), signer.sign({
           key: privateKey,
-          padding: crypto32.constants.RSA_PKCS1_PSS_PADDING,
-          saltLength: crypto32.constants.RSA_PSS_SALTLEN_DIGEST
+          padding: crypto33.constants.RSA_PKCS1_PSS_PADDING,
+          saltLength: crypto33.constants.RSA_PSS_SALTLEN_DIGEST
         }, "base64"));
         return fromBase64(sig);
       };
@@ -30091,12 +30096,12 @@ var require_jwa = __commonJS({
         checkIsPublicKey(publicKey);
         thing = normalizeInput(thing);
         signature = toBase64(signature);
-        var verifier = crypto32.createVerify("RSA-SHA" + bits);
+        var verifier = crypto33.createVerify("RSA-SHA" + bits);
         verifier.update(thing);
         return verifier.verify({
           key: publicKey,
-          padding: crypto32.constants.RSA_PKCS1_PSS_PADDING,
-          saltLength: crypto32.constants.RSA_PSS_SALTLEN_DIGEST
+          padding: crypto33.constants.RSA_PKCS1_PSS_PADDING,
+          saltLength: crypto33.constants.RSA_PSS_SALTLEN_DIGEST
         }, signature, "base64");
       };
     }
@@ -30599,7 +30604,7 @@ var init_vapid_helper = __esm({
 var require_ece = __commonJS({
   "node_modules/http_ece/ece.js"(exports, module) {
     "use strict";
-    var crypto32 = __require("crypto");
+    var crypto33 = __require("crypto");
     var AES_GCM = "aes-128-gcm";
     var PAD_SIZE = { "aes128gcm": 1, "aesgcm": 2 };
     var TAG_LENGTH = 16;
@@ -30626,7 +30631,7 @@ var require_ece = __commonJS({
       return b;
     }
     function HMAC_hash(key, input) {
-      var hmac = crypto32.createHmac("sha256", key);
+      var hmac = crypto33.createHmac("sha256", key);
       hmac.update(input);
       return hmac.digest();
     }
@@ -30894,7 +30899,7 @@ var require_ece = __commonJS({
     function decryptRecord(key, counter, buffer, header, last) {
       keylog("decrypt", buffer);
       var nonce = generateNonce(key.nonce, counter);
-      var gcm = crypto32.createDecipheriv(AES_GCM, key.key, nonce);
+      var gcm = crypto33.createDecipheriv(AES_GCM, key.key, nonce);
       gcm.setAuthTag(buffer.slice(buffer.length - TAG_LENGTH));
       var data = gcm.update(buffer.slice(0, buffer.length - TAG_LENGTH));
       data = Buffer.concat([data, gcm.final()]);
@@ -30942,7 +30947,7 @@ var require_ece = __commonJS({
       keylog("encrypt", buffer);
       pad = pad || 0;
       var nonce = generateNonce(key.nonce, counter);
-      var gcm = crypto32.createCipheriv(AES_GCM, key.key, nonce);
+      var gcm = crypto33.createCipheriv(AES_GCM, key.key, nonce);
       var ciphertext = [];
       var padSize = PAD_SIZE[header.version];
       var padding = Buffer.alloc(pad + padSize);
@@ -30985,7 +30990,7 @@ var require_ece = __commonJS({
       }
       var header = parseParams(params);
       if (!header.salt) {
-        header.salt = crypto32.randomBytes(KEY_LENGTH);
+        header.salt = crypto33.randomBytes(KEY_LENGTH);
       }
       var result;
       if (header.version === "aes128gcm") {
@@ -40554,6 +40559,289 @@ var init_siteControlCenter = __esm({
   }
 });
 
+// server/deviceDirectory.ts
+function inferDeviceTypeFromUa(userAgent, explicitType) {
+  const explicit = (explicitType || "").trim().toLowerCase();
+  if (explicit === "mobile" || explicit === "tablet" || explicit === "desktop") {
+    return explicit;
+  }
+  const ua = (userAgent || "").toLowerCase();
+  if (/ipad|tablet|playbook|silk/.test(ua) || ua.includes("android") && !ua.includes("mobile")) {
+    return "tablet";
+  }
+  if (/mobile|android|iphone|ipod|blackberry|opera mini|iemobile/.test(ua)) {
+    return "mobile";
+  }
+  return "desktop";
+}
+function parseDevicePlatform(userAgent, fallbackBrowser, fallbackOs, fallbackType) {
+  const ua = (userAgent || "").trim();
+  const compat = detectPlatformCompatibility(ua);
+  const device_type = inferDeviceTypeFromUa(ua, fallbackType);
+  let browser = (fallbackBrowser || "").trim();
+  if (!browser || browser.toLowerCase() === "unknown") {
+    browser = ua ? compat.browserLabel : "Web Client";
+  }
+  let os10 = (fallbackOs || "").trim();
+  if (!os10 || os10.toLowerCase() === "unknown os" || os10.toLowerCase() === "unknown") {
+    os10 = compat.osLabel !== "Unknown OS" ? compat.osLabel : os10 || "Unknown OS";
+  }
+  return { device_type, browser, os: os10 };
+}
+function toValidIso(value, fallback) {
+  if (value) {
+    const parsed = new Date(value);
+    if (!Number.isNaN(parsed.getTime())) {
+      return parsed.toISOString();
+    }
+  }
+  return fallback || (/* @__PURE__ */ new Date()).toISOString();
+}
+function maxIso(a, b) {
+  const tA = a ? new Date(a).getTime() : NaN;
+  const tB = b ? new Date(b).getTime() : NaN;
+  if (Number.isFinite(tA) && Number.isFinite(tB)) {
+    return tA >= tB ? new Date(tA).toISOString() : new Date(tB).toISOString();
+  }
+  if (Number.isFinite(tA)) return new Date(tA).toISOString();
+  if (Number.isFinite(tB)) return new Date(tB).toISOString();
+  return (/* @__PURE__ */ new Date()).toISOString();
+}
+function minIso(a, b) {
+  const tA = a ? new Date(a).getTime() : NaN;
+  const tB = b ? new Date(b).getTime() : NaN;
+  if (Number.isFinite(tA) && Number.isFinite(tB)) {
+    return tA <= tB ? new Date(tA).toISOString() : new Date(tB).toISOString();
+  }
+  if (Number.isFinite(tA)) return new Date(tA).toISOString();
+  if (Number.isFinite(tB)) return new Date(tB).toISOString();
+  return (/* @__PURE__ */ new Date()).toISOString();
+}
+function normalizeScope(scope) {
+  if (scope === "myadmin" || scope === "mystaff") return scope;
+  return "user";
+}
+function buildDeviceKey(userId, deviceType, browser, os10) {
+  return `${userId.trim()}::${deviceType.toLowerCase()}::${browser.trim().toLowerCase()}::${os10.trim().toLowerCase()}`;
+}
+function buildUnifiedAdminDevices(params) {
+  const nowMs = params.nowMs ?? Date.now();
+  const userMap = /* @__PURE__ */ new Map();
+  for (const u of params.users || []) {
+    if (u?.id) {
+      userMap.set(String(u.id), u);
+    }
+  }
+  const resolveUserMeta = (userId, fallbackName, fallbackEmail) => {
+    const u = userMap.get(userId);
+    const email = (u?.email || fallbackEmail || "").trim();
+    const fullName = (u?.full_name || fallbackName || "").trim();
+    const user_name = fullName && fullName !== "Anonymous User" ? fullName : email ? email.split("@")[0] : "Registered User";
+    return { user_name, user_email: email };
+  };
+  const merged = /* @__PURE__ */ new Map();
+  for (const row of params.installedRows || []) {
+    if (!row?.user_id) continue;
+    const userId = String(row.user_id);
+    const platform = parseDevicePlatform(row.user_agent, row.browser, row.os, row.device_type);
+    const key = buildDeviceKey(userId, platform.device_type, platform.browser, platform.os);
+    const { user_name, user_email } = resolveUserMeta(userId, row.user_name, row.user_email);
+    const isInstalled = Boolean(row.is_installed || row.installation_status === "installed_pwa");
+    const createdAt = toValidIso(row.created_at || row.last_active_at);
+    const lastActiveAt = toValidIso(row.last_active_at || row.updated_at || row.created_at, createdAt);
+    const installedAt = isInstalled ? toValidIso(row.installed_at || createdAt, createdAt) : null;
+    const pushSubStatus = row.push_subscription_status === "active" ? "active" : row.push_subscription_status === "inactive" ? "inactive" : "none";
+    const pushPermission = row.push_permission === "granted" || pushSubStatus === "active" ? "granted" : row.push_permission || "default";
+    const existing = merged.get(key);
+    if (!existing) {
+      merged.set(key, {
+        id: String(row.id || `reg_${userId}_${platform.device_type}`),
+        user_id: userId,
+        user_name,
+        user_email,
+        device_type: platform.device_type,
+        browser: platform.browser,
+        os: platform.os,
+        user_agent: (row.user_agent || "").trim(),
+        installation_status: isInstalled ? "installed_pwa" : "browser",
+        is_installed: isInstalled,
+        installed_at: installedAt,
+        last_active_at: lastActiveAt,
+        push_permission: pushPermission,
+        push_subscription_status: pushSubStatus,
+        last_delivery_result: row.last_delivery_result === "delivered" || row.last_delivery_result === "failed" || row.last_delivery_result === "pending" ? row.last_delivery_result : "none",
+        portal_scope: normalizeScope(row.portal_scope),
+        session_active: false,
+        source: "registered",
+        ip_address: row.ip_address ? String(row.ip_address) : null,
+        created_at: createdAt
+      });
+    } else {
+      existing.is_installed = existing.is_installed || isInstalled;
+      existing.installation_status = existing.is_installed ? "installed_pwa" : "browser";
+      if (existing.is_installed) {
+        existing.installed_at = existing.installed_at ? minIso(existing.installed_at, installedAt) : installedAt;
+      }
+      existing.last_active_at = maxIso(existing.last_active_at, lastActiveAt);
+      existing.created_at = minIso(existing.created_at, createdAt);
+      if (pushSubStatus === "active") {
+        existing.push_subscription_status = "active";
+        existing.push_permission = "granted";
+      } else if (existing.push_permission === "default" && pushPermission !== "default") {
+        existing.push_permission = pushPermission;
+      }
+      if (!existing.user_agent && row.user_agent) existing.user_agent = String(row.user_agent);
+      if (!existing.ip_address && row.ip_address) existing.ip_address = String(row.ip_address);
+    }
+  }
+  for (const sess of params.sessionRows || []) {
+    if (!sess?.user_id) continue;
+    const userId = String(sess.user_id);
+    const platform = parseDevicePlatform(sess.user_agent);
+    const key = buildDeviceKey(userId, platform.device_type, platform.browser, platform.os);
+    const { user_name, user_email } = resolveUserMeta(userId);
+    const createdAt = toValidIso(sess.created_at || sess.last_active_at);
+    const lastActiveAt = toValidIso(sess.last_active_at || sess.created_at, createdAt);
+    const isSessionActive = !sess.is_revoked && Boolean(sess.expires_at && new Date(sess.expires_at).getTime() > nowMs);
+    const existing = merged.get(key);
+    if (!existing) {
+      merged.set(key, {
+        id: `sess_${String(sess.id)}`,
+        user_id: userId,
+        user_name,
+        user_email,
+        device_type: platform.device_type,
+        browser: platform.browser,
+        os: platform.os,
+        user_agent: (sess.user_agent || "").trim(),
+        installation_status: "browser",
+        is_installed: false,
+        installed_at: null,
+        last_active_at: lastActiveAt,
+        push_permission: "default",
+        push_subscription_status: "none",
+        last_delivery_result: "none",
+        portal_scope: "user",
+        session_active: isSessionActive,
+        source: "session",
+        ip_address: sess.ip_address ? String(sess.ip_address) : null,
+        created_at: createdAt
+      });
+    } else {
+      existing.last_active_at = maxIso(existing.last_active_at, lastActiveAt);
+      existing.created_at = minIso(existing.created_at, createdAt);
+      existing.session_active = existing.session_active || isSessionActive;
+      if (!existing.ip_address && sess.ip_address) existing.ip_address = String(sess.ip_address);
+      if (!existing.user_agent && sess.user_agent) existing.user_agent = String(sess.user_agent);
+      if (existing.source !== "registered" && existing.source !== "session") {
+        existing.source = "merged";
+      }
+    }
+  }
+  for (const sub of params.pushRows || []) {
+    if (!sub?.user_id) continue;
+    if (sub.is_active === false) continue;
+    const userId = String(sub.user_id);
+    const platform = parseDevicePlatform(sub.user_agent, sub.browser, sub.os);
+    const key = buildDeviceKey(userId, platform.device_type, platform.browser, platform.os);
+    const { user_name, user_email } = resolveUserMeta(userId);
+    const createdAt = toValidIso(sub.created_at || sub.updated_at);
+    const lastActiveAt = toValidIso(sub.last_used_at || sub.updated_at || sub.created_at, createdAt);
+    const existing = merged.get(key);
+    if (!existing) {
+      merged.set(key, {
+        id: `push_${String(sub.id)}`,
+        user_id: userId,
+        user_name,
+        user_email,
+        device_type: platform.device_type,
+        browser: platform.browser,
+        os: platform.os,
+        user_agent: (sub.user_agent || "").trim(),
+        installation_status: "browser",
+        is_installed: false,
+        installed_at: null,
+        last_active_at: lastActiveAt,
+        push_permission: "granted",
+        push_subscription_status: "active",
+        last_delivery_result: "none",
+        portal_scope: "user",
+        session_active: false,
+        source: "push",
+        ip_address: null,
+        created_at: createdAt
+      });
+    } else {
+      existing.push_permission = "granted";
+      existing.push_subscription_status = "active";
+      existing.last_active_at = maxIso(existing.last_active_at, lastActiveAt);
+      existing.created_at = minIso(existing.created_at, createdAt);
+      if (!existing.user_agent && sub.user_agent) existing.user_agent = String(sub.user_agent);
+      if (existing.source !== "registered") {
+        existing.source = "merged";
+      }
+    }
+  }
+  return Array.from(merged.values()).sort(
+    (a, b) => new Date(b.last_active_at).getTime() - new Date(a.last_active_at).getTime()
+  );
+}
+function filterAdminDevices(devices, filters) {
+  let list = devices;
+  if (filters?.installedStatus === "installed" || filters?.installedOnly) {
+    list = list.filter((d) => d.is_installed);
+  } else if (filters?.installedStatus === "browser") {
+    list = list.filter((d) => !d.is_installed);
+  }
+  if (filters?.deviceType && filters.deviceType !== "all") {
+    const dt = filters.deviceType.trim().toLowerCase();
+    list = list.filter((d) => d.device_type.toLowerCase() === dt);
+  }
+  if (filters?.pushPermission && filters.pushPermission !== "all") {
+    const perm = filters.pushPermission.trim().toLowerCase();
+    list = list.filter((d) => String(d.push_permission || "default").toLowerCase() === perm);
+  }
+  if (filters?.search && filters.search.trim()) {
+    const q = filters.search.trim().toLowerCase();
+    list = list.filter(
+      (d) => d.user_name.toLowerCase().includes(q) || d.user_email.toLowerCase().includes(q) || d.user_id.toLowerCase().includes(q) || d.browser.toLowerCase().includes(q) || d.os.toLowerCase().includes(q) || d.device_type.toLowerCase().includes(q)
+    );
+  }
+  return list;
+}
+function enrichActiveAdminSessions(params) {
+  const nowMs = params.nowMs ?? Date.now();
+  const userMap = /* @__PURE__ */ new Map();
+  for (const u of params.users || []) {
+    if (u?.id) userMap.set(String(u.id), u);
+  }
+  return (params.sessionRows || []).filter((s2) => {
+    if (!s2 || s2.is_revoked) return false;
+    if (!s2.expires_at) return false;
+    const exp = new Date(s2.expires_at).getTime();
+    return Number.isFinite(exp) && exp > nowMs;
+  }).map((s2) => {
+    const user = userMap.get(String(s2.user_id));
+    const platform = parseDevicePlatform(s2.user_agent);
+    const userEmail = (user?.email || "").trim();
+    const userName = (user?.full_name || "").trim() || (userEmail ? userEmail.split("@")[0] : "Registered User");
+    return {
+      ...s2,
+      user_name: userName,
+      user_email: userEmail,
+      device_type: platform.device_type,
+      browser: platform.browser,
+      os: platform.os,
+      last_active_at: toValidIso(s2.last_active_at || s2.created_at)
+    };
+  }).sort((a, b) => new Date(b.last_active_at).getTime() - new Date(a.last_active_at).getTime());
+}
+var init_deviceDirectory = __esm({
+  "server/deviceDirectory.ts"() {
+    init_pwaUtils();
+  }
+});
+
 // server/notificationService.ts
 var notificationService_exports = {};
 __export(notificationService_exports, {
@@ -42336,7 +42624,43 @@ async function processScheduledCampaigns() {
     return 0;
   }
 }
+function hydrateLocalInstalledDevices() {
+  if (localInstalledDevicesHydrated) return;
+  localInstalledDevicesHydrated = true;
+  for (const dir of INSTALLED_DEVICES_STORE_DIRS) {
+    try {
+      const target = path13.join(dir, INSTALLED_DEVICES_STORE_FILE);
+      if (!fs14.existsSync(target)) continue;
+      const raw = fs14.readFileSync(target, "utf8");
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          if (item?.user_id) {
+            const key = `${item.user_id}:${item.portal_scope || "user"}:${item.browser || "Browser"}:${item.os || "Unknown OS"}:${item.device_type || "desktop"}`;
+            localInstalledDevices.set(key, item);
+          }
+        }
+        return;
+      }
+    } catch {
+    }
+  }
+}
+function persistLocalInstalledDevices() {
+  const payload = JSON.stringify(Array.from(localInstalledDevices.values()), null, 2);
+  for (const dir of INSTALLED_DEVICES_STORE_DIRS) {
+    try {
+      if (!fs14.existsSync(dir)) {
+        fs14.mkdirSync(dir, { recursive: true });
+      }
+      fs14.writeFileSync(path13.join(dir, INSTALLED_DEVICES_STORE_FILE), payload, "utf8");
+      return;
+    } catch {
+    }
+  }
+}
 async function recordDeviceInstallation(params) {
+  hydrateLocalInstalledDevices();
   const {
     userId,
     deviceType = "desktop",
@@ -42357,8 +42681,15 @@ async function recordDeviceInstallation(params) {
   const scopeLabel = normalizedScope === "myadmin" ? "Admin App" : normalizedScope === "mystaff" ? "Staff App" : "User App";
   let isNewInstall = false;
   const now = /* @__PURE__ */ new Date();
-  const installedAt = isInstalled ? now.toISOString() : null;
-  if (isDatabaseConfigured) {
+  const nowIso = now.toISOString();
+  const installedAt = isInstalled ? nowIso : null;
+  const key = `${userId}:${normalizedScope}:${browser}:${os10}:${deviceType}`;
+  const prevLocal = localInstalledDevices.get(key);
+  if (!prevLocal?.is_installed && isInstalled) {
+    isNewInstall = true;
+  }
+  let persistedRecord = null;
+  if (isDatabaseAvailable()) {
     try {
       const existing = await query(
         `SELECT id, is_installed, installed_at FROM public.installed_devices
@@ -42366,8 +42697,8 @@ async function recordDeviceInstallation(params) {
         [userId, browser, os10, deviceType]
       );
       if (existing.rows.length > 0) {
-        const prev2 = existing.rows[0];
-        if (!prev2.is_installed && isInstalled) {
+        const prev = existing.rows[0];
+        if (!prev.is_installed && isInstalled) {
           isNewInstall = true;
         }
         const updateRes = await query(
@@ -42392,23 +42723,10 @@ async function recordDeviceInstallation(params) {
             pushSubscriptionStatus,
             userAgent,
             ipAddress,
-            prev2.id
+            prev.id
           ]
         );
-        const record2 = updateRes.rows && updateRes.rows[0];
-        if (record2) {
-          if (isNewInstall) {
-            recordAdminNotification({
-              eventType: "pwa_install",
-              title: `${scopeLabel} Installed`,
-              message: `User installed ${scopeLabel} on ${browser} (${os10}, ${deviceType}).`,
-              userId,
-              metadata: { deviceType, browser, os: os10, portalScope: normalizedScope, installedAt }
-            }).catch(() => {
-            });
-          }
-          return { success: true, isNewInstall, record: { ...record2, portal_scope: normalizedScope } };
-        }
+        persistedRecord = updateRes.rows?.[0] || null;
       } else {
         if (isInstalled) {
           isNewInstall = true;
@@ -42432,46 +42750,88 @@ async function recordDeviceInstallation(params) {
             ipAddress
           ]
         );
-        const record2 = insertRes.rows && insertRes.rows[0];
-        if (record2) {
-          if (isNewInstall) {
-            recordAdminNotification({
-              eventType: "pwa_install",
-              title: `${scopeLabel} Installed`,
-              message: `User installed ${scopeLabel} on ${browser} (${os10}, ${deviceType}).`,
-              userId,
-              metadata: { deviceType, browser, os: os10, portalScope: normalizedScope, installedAt }
-            }).catch(() => {
-            });
+        persistedRecord = insertRes.rows?.[0] || null;
+      }
+    } catch {
+    }
+  } else {
+    try {
+      const existingSb = await sbRestRequest(
+        `installed_devices?user_id=eq.${encodeURIComponent(userId)}&browser=eq.${encodeURIComponent(browser)}&os=eq.${encodeURIComponent(os10)}&device_type=eq.${encodeURIComponent(deviceType)}&select=id,is_installed,installed_at&limit=1`
+      );
+      if (existingSb.ok && Array.isArray(existingSb.data)) {
+        const prev = existingSb.data[0];
+        if (prev?.id) {
+          if (!prev.is_installed && isInstalled) isNewInstall = true;
+          const upd = await sbRestRequest(
+            `installed_devices?id=eq.${encodeURIComponent(prev.id)}`,
+            {
+              method: "PATCH",
+              prefer: "return=representation",
+              body: {
+                installation_status: installationStatus,
+                is_installed: isInstalled || Boolean(prev.is_installed),
+                installed_at: prev.installed_at || installedAt,
+                last_active_at: nowIso,
+                push_permission: pushPermission,
+                push_subscription_status: pushSubscriptionStatus,
+                user_agent: userAgent,
+                ip_address: ipAddress,
+                updated_at: nowIso
+              }
+            }
+          );
+          if (upd.ok && Array.isArray(upd.data) && upd.data[0]) {
+            persistedRecord = upd.data[0];
           }
-          return { success: true, isNewInstall, record: { ...record2, portal_scope: normalizedScope } };
+        } else {
+          if (isInstalled) isNewInstall = true;
+          const ins = await sbRestRequest("installed_devices", {
+            method: "POST",
+            prefer: "return=representation",
+            body: {
+              user_id: userId,
+              device_type: deviceType,
+              browser,
+              os: os10,
+              user_agent: userAgent,
+              installation_status: installationStatus,
+              is_installed: isInstalled,
+              installed_at: installedAt,
+              last_active_at: nowIso,
+              push_permission: pushPermission,
+              push_subscription_status: pushSubscriptionStatus,
+              ip_address: ipAddress
+            }
+          });
+          if (ins.ok && Array.isArray(ins.data) && ins.data[0]) {
+            persistedRecord = ins.data[0];
+          }
         }
       }
     } catch {
     }
   }
-  const key = `${userId}:${normalizedScope}:${browser}:${os10}:${deviceType}`;
-  const prev = localInstalledDevices.get(key);
-  if (!prev?.is_installed && isInstalled) {
-    isNewInstall = true;
-  }
-  const record = {
-    id: prev?.id || `dev_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+  const record = persistedRecord ? { ...persistedRecord, portal_scope: normalizedScope } : {
+    id: prevLocal?.id || `dev_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     user_id: userId,
     portal_scope: normalizedScope,
     device_type: deviceType,
     browser,
     os: os10,
     user_agent: userAgent,
-    installation_status: installationStatus,
-    is_installed: isInstalled,
-    installed_at: prev?.installed_at || (isInstalled ? now.toISOString() : null),
-    last_active_at: now.toISOString(),
+    installation_status: isInstalled || prevLocal?.is_installed ? "installed_pwa" : installationStatus,
+    is_installed: Boolean(isInstalled || prevLocal?.is_installed),
+    installed_at: prevLocal?.installed_at || installedAt,
+    last_active_at: nowIso,
     push_permission: pushPermission,
     push_subscription_status: pushSubscriptionStatus,
-    last_delivery_result: prev?.last_delivery_result || "none"
+    last_delivery_result: prevLocal?.last_delivery_result || "none",
+    ip_address: ipAddress || prevLocal?.ip_address || null,
+    created_at: prevLocal?.created_at || nowIso
   };
   localInstalledDevices.set(key, record);
+  persistLocalInstalledDevices();
   if (isNewInstall) {
     recordAdminNotification({
       eventType: "pwa_install",
@@ -42485,62 +42845,111 @@ async function recordDeviceInstallation(params) {
   return { success: true, isNewInstall, record };
 }
 async function getAdminInstalledDevices(filters) {
-  try {
-    const res = await query(`
-      SELECT 
-        d.id,
-        d.user_id,
-        COALESCE(u.full_name, u.email, 'Anonymous User') as user_name,
-        u.email as user_email,
-        d.device_type,
-        d.browser,
-        d.os,
-        d.installation_status,
-        d.is_installed,
-        d.installed_at,
-        d.last_active_at,
-        d.push_permission,
-        d.push_subscription_status,
-        d.last_delivery_result,
-        d.created_at,
-        d.updated_at
-      FROM public.installed_devices d
-      LEFT JOIN public.app_users u ON d.user_id = u.id
-      ORDER BY d.last_active_at DESC
-      LIMIT 200
-    `);
-    if (res.rows && res.rows.length > 0) {
-      let rows = res.rows;
-      if (filters?.installedOnly) {
-        rows = rows.filter((r2) => r2.is_installed);
-      }
-      if (filters?.search) {
-        const q = filters.search.toLowerCase();
-        rows = rows.filter(
-          (r2) => r2.user_name?.toLowerCase().includes(q) || r2.user_email?.toLowerCase().includes(q) || r2.user_id?.toLowerCase().includes(q) || r2.browser?.toLowerCase().includes(q) || r2.os?.toLowerCase().includes(q)
-        );
-      }
-      return rows;
+  hydrateLocalInstalledDevices();
+  let installedRows = Array.from(localInstalledDevices.values());
+  let sessionRows = [];
+  let pushRows = [];
+  let users = [];
+  if (isDatabaseAvailable()) {
+    const [pgInstalled, pgSessions, pgPush, pgUsers] = await Promise.all([
+      query(
+        `SELECT 
+          d.id, d.user_id, COALESCE(u.full_name, u.email, 'Registered User') as user_name,
+          u.email as user_email, d.device_type, d.browser, d.os, d.user_agent,
+          d.installation_status, d.is_installed, d.installed_at, d.last_active_at,
+          d.push_permission, d.push_subscription_status, d.last_delivery_result,
+          d.ip_address, d.created_at, d.updated_at
+         FROM public.installed_devices d
+         LEFT JOIN public.app_users u ON d.user_id = u.id
+         ORDER BY d.last_active_at DESC
+         LIMIT 300`
+      ).catch(() => ({ rows: [] })),
+      query(
+        `SELECT id, user_id, user_agent, ip_address, expires_at, is_revoked, created_at, last_active_at
+         FROM public.user_sessions
+         ORDER BY COALESCE(last_active_at, created_at) DESC
+         LIMIT 300`
+      ).catch(() => ({ rows: [] })),
+      query(
+        `SELECT id, user_id, endpoint, user_agent, created_at, updated_at
+         FROM public.push_subscriptions
+         ORDER BY updated_at DESC
+         LIMIT 300`
+      ).catch(() => ({ rows: [] })),
+      query(
+        `SELECT id, full_name, email, role, status, last_login_at
+         FROM public.app_users
+         LIMIT 500`
+      ).catch(() => ({ rows: [] }))
+    ]);
+    if (pgInstalled.rows?.length) {
+      installedRows = [...pgInstalled.rows, ...installedRows];
     }
-  } catch (err) {
+    if (pgSessions.rows?.length) {
+      sessionRows = pgSessions.rows;
+    }
+    if (pgPush.rows?.length) {
+      pushRows = pgPush.rows;
+    }
+    if (pgUsers.rows?.length) {
+      users = pgUsers.rows;
+    }
   }
-  let list = Array.from(localInstalledDevices.values());
-  if (filters?.installedOnly) {
-    list = list.filter((r2) => r2.is_installed);
+  if (sessionRows.length === 0 || pushRows.length === 0 || users.length === 0) {
+    const shouldQuerySbInstalled = Date.now() >= sbInstalledDevicesMissingUntil;
+    const [sbInstalled, sbSessions, sbPush, sbUsers] = await Promise.all([
+      shouldQuerySbInstalled ? sbRestRequest(
+        "installed_devices?select=*&order=last_active_at.desc&limit=300"
+      ).catch(() => ({ ok: false, status: 0, data: null })) : Promise.resolve({ ok: false, status: 404, data: null }),
+      sessionRows.length === 0 ? sbRestRequest(
+        "user_sessions?select=id,user_id,user_agent,ip_address,expires_at,is_revoked,created_at,last_active_at&order=created_at.desc&limit=300"
+      ).catch(() => ({ ok: false, data: null })) : Promise.resolve({ ok: false, data: null }),
+      pushRows.length === 0 ? sbRestRequest(
+        "push_subscriptions?select=id,user_id,endpoint,user_agent,created_at,updated_at&order=updated_at.desc&limit=300"
+      ).catch(() => ({ ok: false, data: null })) : Promise.resolve({ ok: false, data: null }),
+      users.length === 0 ? listAllAppUsersFallback().catch(() => []) : Promise.resolve([])
+    ]);
+    if (shouldQuerySbInstalled && !sbInstalled.ok && sbInstalled.status === 404) {
+      sbInstalledDevicesMissingUntil = Date.now() + 5 * 60 * 1e3;
+    }
+    if (sbInstalled.ok && Array.isArray(sbInstalled.data) && sbInstalled.data.length > 0) {
+      installedRows = [...sbInstalled.data, ...installedRows];
+    }
+    if (sbSessions.ok && Array.isArray(sbSessions.data)) {
+      sessionRows = sbSessions.data;
+    }
+    if (sbPush.ok && Array.isArray(sbPush.data)) {
+      pushRows = sbPush.data;
+    }
+    if (Array.isArray(sbUsers) && sbUsers.length > 0) {
+      users = sbUsers;
+    }
   }
-  if (filters?.deviceType) {
-    list = list.filter((r2) => r2.device_type === filters.deviceType);
+  for (const [uid, store] of memoryPushStore.entries()) {
+    for (const sub of store.subscriptions || []) {
+      if (sub.is_active !== false) {
+        pushRows.push({
+          id: sub.id,
+          user_id: uid,
+          endpoint: sub.endpoint,
+          user_agent: sub.user_agent,
+          browser: sub.browser,
+          os: sub.os,
+          is_active: true,
+          created_at: sub.created_at,
+          updated_at: sub.updated_at,
+          last_used_at: sub.last_used_at
+        });
+      }
+    }
   }
-  if (filters?.pushPermission) {
-    list = list.filter((r2) => r2.push_permission === filters.pushPermission);
-  }
-  if (filters?.search) {
-    const q = filters.search.toLowerCase();
-    list = list.filter(
-      (r2) => r2.user_name?.toLowerCase().includes(q) || r2.user_email?.toLowerCase().includes(q) || r2.user_id?.toLowerCase().includes(q) || r2.browser?.toLowerCase().includes(q) || r2.os?.toLowerCase().includes(q)
-    );
-  }
-  return list;
+  const unified = buildUnifiedAdminDevices({
+    installedRows,
+    sessionRows,
+    pushRows,
+    users
+  });
+  return filterAdminDevices(unified, filters);
 }
 async function recordAdminNotification(params) {
   const { eventType, title, message, userId, userEmail, metadata = {} } = params;
@@ -42832,7 +43241,7 @@ async function markAllStaffNotificationsRead(staffUserId) {
   writeStaffNotifs(all);
   return true;
 }
-var DEFAULT_PREFERENCES, PRIMARY_PUSH_FALLBACK_DIR, TMP_PUSH_FALLBACK_DIR, memoryPushStore, localCampaigns, localInstalledDevices, localAdminNotifications, localAdminPreferences, STAFF_NOTIFS_FILE, TMP_STAFF_NOTIFS_FILE, memoryStaffNotifications;
+var DEFAULT_PREFERENCES, PRIMARY_PUSH_FALLBACK_DIR, TMP_PUSH_FALLBACK_DIR, memoryPushStore, localCampaigns, INSTALLED_DEVICES_STORE_DIRS, INSTALLED_DEVICES_STORE_FILE, localInstalledDevices, localInstalledDevicesHydrated, sbInstalledDevicesMissingUntil, localAdminNotifications, localAdminPreferences, STAFF_NOTIFS_FILE, TMP_STAFF_NOTIFS_FILE, memoryStaffNotifications;
 var init_notificationService = __esm({
   "server/notificationService.ts"() {
     init_src();
@@ -42844,6 +43253,7 @@ var init_notificationService = __esm({
     init_pwaUtils();
     init_siteControlCenter();
     init_supabaseRestFallback();
+    init_deviceDirectory();
     try {
       if (APP_CONFIG.vapid.publicKey && APP_CONFIG.vapid.privateKey) {
         setVapidDetails(
@@ -42880,7 +43290,14 @@ var init_notificationService = __esm({
     TMP_PUSH_FALLBACK_DIR = path13.resolve(os9.tmpdir(), "mymoney-push-notifications");
     memoryPushStore = /* @__PURE__ */ new Map();
     localCampaigns = /* @__PURE__ */ new Map();
+    INSTALLED_DEVICES_STORE_DIRS = [
+      path13.resolve(process.cwd(), ".data", "runtime-store"),
+      path13.resolve(os9.tmpdir(), "mymoney-runtime-store")
+    ];
+    INSTALLED_DEVICES_STORE_FILE = "installed-devices.json";
     localInstalledDevices = /* @__PURE__ */ new Map();
+    localInstalledDevicesHydrated = false;
+    sbInstalledDevicesMissingUntil = 0;
     localAdminNotifications = [];
     localAdminPreferences = {
       alert_new_user_registration: true,
@@ -56058,22 +56475,22 @@ var require_crypto2 = __commonJS({
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.NodeCrypto = void 0;
-    var crypto32 = __require("crypto");
+    var crypto33 = __require("crypto");
     var NodeCrypto = class {
       async sha256DigestBase64(str) {
-        return crypto32.createHash("sha256").update(str).digest("base64");
+        return crypto33.createHash("sha256").update(str).digest("base64");
       }
       randomBytesBase64(count) {
-        return crypto32.randomBytes(count).toString("base64");
+        return crypto33.randomBytes(count).toString("base64");
       }
       async verify(pubkey, data, signature) {
-        const verifier = crypto32.createVerify("RSA-SHA256");
+        const verifier = crypto33.createVerify("RSA-SHA256");
         verifier.update(data);
         verifier.end();
         return verifier.verify(pubkey, signature, "base64");
       }
       async sign(privateKey, data) {
-        const signer = crypto32.createSign("RSA-SHA256");
+        const signer = crypto33.createSign("RSA-SHA256");
         signer.update(data);
         signer.end();
         return signer.sign(privateKey, "base64");
@@ -56091,7 +56508,7 @@ var require_crypto2 = __commonJS({
        *   string in hexadecimal encoding.
        */
       async sha256DigestHex(str) {
-        return crypto32.createHash("sha256").update(str).digest("hex");
+        return crypto33.createHash("sha256").update(str).digest("hex");
       }
       /**
        * Computes the HMAC hash of a message using the provided crypto key and the
@@ -56103,7 +56520,7 @@ var require_crypto2 = __commonJS({
        */
       async signWithHmacSha256(key, msg) {
         const cryptoKey = typeof key === "string" ? key : toBuffer(key);
-        return toArrayBuffer(crypto32.createHmac("sha256", cryptoKey).update(msg).digest());
+        return toArrayBuffer(crypto33.createHmac("sha256", cryptoKey).update(msg).digest());
       }
     };
     exports.NodeCrypto = NodeCrypto;
@@ -56794,10 +57211,10 @@ var require_oauth2client = __commonJS({
        * https://github.com/googleapis/google-auth-library-nodejs/blob/main/samples/oauth2-codeVerifier.js
        */
       async generateCodeVerifierAsync() {
-        const crypto32 = (0, crypto_1.createCrypto)();
-        const randomString = crypto32.randomBytesBase64(96);
+        const crypto33 = (0, crypto_1.createCrypto)();
+        const randomString = crypto33.randomBytesBase64(96);
         const codeVerifier = randomString.replace(/\+/g, "~").replace(/=/g, "_").replace(/\//g, "-");
-        const unencodedCodeChallenge = await crypto32.sha256DigestBase64(codeVerifier);
+        const unencodedCodeChallenge = await crypto33.sha256DigestBase64(codeVerifier);
         const codeChallenge = unencodedCodeChallenge.split("=")[0].replace(/\+/g, "-").replace(/\//g, "_");
         return { codeVerifier, codeChallenge };
       }
@@ -57238,7 +57655,7 @@ var require_oauth2client = __commonJS({
        * @return Returns a promise resolving to LoginTicket on verification.
        */
       async verifySignedJwtWithCertsAsync(jwt, certs, requiredAudience, issuers, maxExpiry) {
-        const crypto32 = (0, crypto_1.createCrypto)();
+        const crypto33 = (0, crypto_1.createCrypto)();
         if (!maxExpiry) {
           maxExpiry = _OAuth2Client.DEFAULT_MAX_TOKEN_LIFETIME_SECS_;
         }
@@ -57251,7 +57668,7 @@ var require_oauth2client = __commonJS({
         let envelope;
         let payload;
         try {
-          envelope = JSON.parse(crypto32.decodeBase64StringUtf8(segments[0]));
+          envelope = JSON.parse(crypto33.decodeBase64StringUtf8(segments[0]));
         } catch (err) {
           if (err instanceof Error) {
             err.message = `Can't parse token envelope: ${segments[0]}': ${err.message}`;
@@ -57262,7 +57679,7 @@ var require_oauth2client = __commonJS({
           throw new Error("Can't parse token envelope: " + segments[0]);
         }
         try {
-          payload = JSON.parse(crypto32.decodeBase64StringUtf8(segments[1]));
+          payload = JSON.parse(crypto33.decodeBase64StringUtf8(segments[1]));
         } catch (err) {
           if (err instanceof Error) {
             err.message = `Can't parse token payload '${segments[0]}`;
@@ -57279,7 +57696,7 @@ var require_oauth2client = __commonJS({
         if (envelope.alg === "ES256") {
           signature = formatEcdsa.joseToDer(signature, "ES256").toString("base64");
         }
-        const verified = await crypto32.verify(cert, signed, signature);
+        const verified = await crypto33.verify(cert, signed, signature);
         if (!verified) {
           throw new Error("Invalid token signature: " + jwt);
         }
@@ -59849,14 +60266,14 @@ var require_awsrequestsigner = __commonJS({
       }
     };
     exports.AwsRequestSigner = AwsRequestSigner;
-    async function sign2(crypto32, key, msg) {
-      return await crypto32.signWithHmacSha256(key, msg);
+    async function sign2(crypto33, key, msg) {
+      return await crypto33.signWithHmacSha256(key, msg);
     }
-    async function getSigningKey(crypto32, key, dateStamp, region, serviceName) {
-      const kDate = await sign2(crypto32, `AWS4${key}`, dateStamp);
-      const kRegion = await sign2(crypto32, kDate, region);
-      const kService = await sign2(crypto32, kRegion, serviceName);
-      const kSigning = await sign2(crypto32, kService, "aws4_request");
+    async function getSigningKey(crypto33, key, dateStamp, region, serviceName) {
+      const kDate = await sign2(crypto33, `AWS4${key}`, dateStamp);
+      const kRegion = await sign2(crypto33, kDate, region);
+      const kService = await sign2(crypto33, kRegion, serviceName);
+      const kSigning = await sign2(crypto33, kService, "aws4_request");
       return kSigning;
     }
     async function generateAuthenticationHeaderMap(options) {
@@ -60822,7 +61239,7 @@ var require_gdchclient = __commonJS({
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.GdchClient = exports.GDCH_SERVICE_ACCOUNT_TYPE = void 0;
-    var crypto32 = __require("crypto");
+    var crypto33 = __require("crypto");
     var fs19 = __require("fs");
     var https4 = __require("https");
     var oauth2client_1 = require_oauth2client();
@@ -61013,7 +61430,7 @@ var require_gdchclient = __commonJS({
         const encodedHeader = this.base64UrlEncode(JSON.stringify(header));
         const encodedPayload = this.base64UrlEncode(JSON.stringify(payload));
         const signingInput = `${encodedHeader}.${encodedPayload}`;
-        const signature = crypto32.sign("sha256", Buffer.from(signingInput), {
+        const signature = crypto33.sign("sha256", Buffer.from(signingInput), {
           key: this.privateKey,
           dsaEncoding: "ieee-p1363"
         });
@@ -61876,24 +62293,24 @@ var require_googleauth = __commonJS({
           const signed = await client.sign(data);
           return signed.signedBlob;
         }
-        const crypto32 = (0, crypto_1.createCrypto)();
+        const crypto33 = (0, crypto_1.createCrypto)();
         if (client instanceof jwtclient_1.JWT && client.key) {
-          const sign2 = await crypto32.sign(client.key, data);
+          const sign2 = await crypto33.sign(client.key, data);
           return sign2;
         }
         const creds = await this.getCredentials();
         if (!creds.client_email) {
           throw new Error("Cannot sign data without `client_email`.");
         }
-        return this.signBlob(crypto32, creds.client_email, data, endpoint);
+        return this.signBlob(crypto33, creds.client_email, data, endpoint);
       }
-      async signBlob(crypto32, emailOrUniqueId, data, endpoint) {
+      async signBlob(crypto33, emailOrUniqueId, data, endpoint) {
         const url = new URL(endpoint + `${emailOrUniqueId}:signBlob`);
         const res = await this.request({
           method: "POST",
           url: url.href,
           data: {
-            payload: crypto32.encodeBase64StringUtf8(data)
+            payload: crypto33.encodeBase64StringUtf8(data)
           },
           retry: true,
           retryConfig: {
@@ -62496,7 +62913,7 @@ var require_limiter = __commonJS({
 var require_permessage_deflate = __commonJS({
   "node_modules/ws/lib/permessage-deflate.js"(exports, module) {
     "use strict";
-    var zlib3 = __require("zlib");
+    var zlib4 = __require("zlib");
     var bufferUtil = require_buffer_util();
     var Limiter = require_limiter();
     var { kStatusCode } = require_constants2();
@@ -62762,8 +63179,8 @@ var require_permessage_deflate = __commonJS({
         const endpoint = this._isServer ? "client" : "server";
         if (!this._inflate) {
           const key = `${endpoint}_max_window_bits`;
-          const windowBits = typeof this.params[key] !== "number" ? zlib3.Z_DEFAULT_WINDOWBITS : this.params[key];
-          this._inflate = zlib3.createInflateRaw({
+          const windowBits = typeof this.params[key] !== "number" ? zlib4.Z_DEFAULT_WINDOWBITS : this.params[key];
+          this._inflate = zlib4.createInflateRaw({
             ...this._options.zlibInflateOptions,
             windowBits
           });
@@ -62811,8 +63228,8 @@ var require_permessage_deflate = __commonJS({
         const endpoint = this._isServer ? "server" : "client";
         if (!this._deflate) {
           const key = `${endpoint}_max_window_bits`;
-          const windowBits = typeof this.params[key] !== "number" ? zlib3.Z_DEFAULT_WINDOWBITS : this.params[key];
-          this._deflate = zlib3.createDeflateRaw({
+          const windowBits = typeof this.params[key] !== "number" ? zlib4.Z_DEFAULT_WINDOWBITS : this.params[key];
+          this._deflate = zlib4.createDeflateRaw({
             ...this._options.zlibDeflateOptions,
             windowBits
           });
@@ -62822,7 +63239,7 @@ var require_permessage_deflate = __commonJS({
         }
         this._deflate[kCallback] = callback;
         this._deflate.write(data);
-        this._deflate.flush(zlib3.Z_SYNC_FLUSH, () => {
+        this._deflate.flush(zlib4.Z_SYNC_FLUSH, () => {
           if (!this._deflate) {
             return;
           }
@@ -66100,7 +66517,7 @@ init_db();
 init_security();
 init_cache();
 import { parse as parseUrl2 } from "url";
-import crypto31 from "crypto";
+import crypto32 from "crypto";
 
 // server/auth.ts
 init_db();
@@ -68420,12 +68837,35 @@ async function connectWebRTCInteraction$1(parentClient, id, params = {}, options
 }
 var BaseModule = class {
 };
+function validateUrlPathParameter(paramName, value) {
+  for (let i2 = 0; i2 < value.length; i2++) {
+    const code = value.charCodeAt(i2);
+    const c = value[i2];
+    if (code <= 32 || code === 127 || c === "?" || c === "#" || c === "&" || c === "\\" || c === "{" || c === "}") {
+      throw new Error(`Invalid URL path parameter '${paramName}': contains disallowed character.`);
+    }
+  }
+  const lower2 = value.toLowerCase();
+  for (const seq of ["%2f", "%5c", "%3f", "%23", "%00", "%25"]) {
+    if (lower2.includes(seq)) {
+      throw new Error(`Invalid URL path parameter '${paramName}': contains disallowed percent-encoded sequence.`);
+    }
+  }
+  for (const segment of lower2.split("/")) {
+    const baseSegment = segment.split(";", 1)[0].replace(/%2e/g, ".");
+    if (baseSegment === "." || baseSegment === "..") {
+      throw new Error(`Invalid URL path parameter '${paramName}': path traversal is not allowed.`);
+    }
+  }
+}
 function formatMap(templateString, valueMap) {
   const regex = /\{([^}]+)\}/g;
   return templateString.replace(regex, (match2, key) => {
     if (valueMap && Object.prototype.hasOwnProperty.call(valueMap, key)) {
       const value = valueMap[key];
-      return value !== void 0 && value !== null ? String(value) : "";
+      const strValue = value !== void 0 && value !== null ? String(value) : "";
+      validateUrlPathParameter(key, strValue);
+      return strValue;
     } else if (key === "api_version") {
       return match2;
     } else {
@@ -68883,18 +69323,12 @@ var DocumentMetadataContentLayer;
   DocumentMetadataContentLayer2["PAGE_IMAGE"] = "PAGE_IMAGE";
   DocumentMetadataContentLayer2["PAGE_TEXT"] = "PAGE_TEXT";
 })(DocumentMetadataContentLayer || (DocumentMetadataContentLayer = {}));
-var SpreadsheetMetadataContentLayer;
-(function(SpreadsheetMetadataContentLayer2) {
-  SpreadsheetMetadataContentLayer2["CONTENT_LAYER_UNSPECIFIED"] = "CONTENT_LAYER_UNSPECIFIED";
-  SpreadsheetMetadataContentLayer2["DATA"] = "DATA";
-  SpreadsheetMetadataContentLayer2["FORMULAS"] = "FORMULAS";
-  SpreadsheetMetadataContentLayer2["VISUAL"] = "VISUAL";
-})(SpreadsheetMetadataContentLayer || (SpreadsheetMetadataContentLayer = {}));
 var MediaProcessing;
 (function(MediaProcessing2) {
   MediaProcessing2["MEDIA_PROCESSING_UNSPECIFIED"] = "MEDIA_PROCESSING_UNSPECIFIED";
   MediaProcessing2["STATIC"] = "STATIC";
   MediaProcessing2["AGENTIC"] = "AGENTIC";
+  MediaProcessing2["AUTO"] = "AUTO";
 })(MediaProcessing || (MediaProcessing = {}));
 var ToolType;
 (function(ToolType2) {
@@ -68932,6 +69366,13 @@ var VideoMetadataContentLayer;
   VideoMetadataContentLayer2["AUDIO"] = "AUDIO";
   VideoMetadataContentLayer2["TRANSCRIPT"] = "TRANSCRIPT";
 })(VideoMetadataContentLayer || (VideoMetadataContentLayer = {}));
+var SpreadsheetMetadataContentLayer;
+(function(SpreadsheetMetadataContentLayer2) {
+  SpreadsheetMetadataContentLayer2["CONTENT_LAYER_UNSPECIFIED"] = "CONTENT_LAYER_UNSPECIFIED";
+  SpreadsheetMetadataContentLayer2["DATA"] = "DATA";
+  SpreadsheetMetadataContentLayer2["FORMULAS"] = "FORMULAS";
+  SpreadsheetMetadataContentLayer2["VISUAL"] = "VISUAL";
+})(SpreadsheetMetadataContentLayer || (SpreadsheetMetadataContentLayer = {}));
 var Type;
 (function(Type2) {
   Type2["TYPE_UNSPECIFIED"] = "TYPE_UNSPECIFIED";
@@ -69971,20 +70412,6 @@ var LiveServerMessage = class {
     return data.length > 0 ? btoa(data) : void 0;
   }
 };
-var LiveMusicServerMessage = class {
-  /**
-   * Returns the first audio chunk from the server content, if present.
-   *
-   * @remarks
-   * If there are no audio chunks in the response, undefined will be returned.
-   */
-  get audioChunk() {
-    if (this.serverContent && this.serverContent.audioChunks && this.serverContent.audioChunks.length > 0) {
-      return this.serverContent.audioChunks[0];
-    }
-    return void 0;
-  }
-};
 var UploadToFileSearchStoreOperation = class _UploadToFileSearchStoreOperation {
   /**
    * Instantiates an Operation of the same type as the one being called with the fields set from the API response.
@@ -70385,7 +70812,14 @@ function tFileName(fromName) {
     }
     name2 = match2[0];
   } else if (name2.startsWith("files/")) {
-    name2 = name2.split("files/")[1];
+    name2 = name2.slice("files/".length);
+  }
+  if (!name2) {
+    throw new Error(`Invalid file name: ${name2}`);
+  }
+  validateUrlPathParameter("file", name2);
+  if (name2.includes("/") || name2.includes("%") || name2.includes(":")) {
+    throw new Error(`Invalid file name: ${name2}`);
   }
   return name2;
 }
@@ -82801,32 +83235,6 @@ function liveConnectParametersToVertex(apiClient, fromObject) {
   }
   return toObject;
 }
-function liveMusicSetConfigParametersToMldev(fromObject) {
-  const toObject = {};
-  const fromMusicGenerationConfig = getValueByPath(fromObject, [
-    "musicGenerationConfig"
-  ]);
-  if (fromMusicGenerationConfig != null) {
-    setValueByPath(toObject, ["musicGenerationConfig"], fromMusicGenerationConfig);
-  }
-  return toObject;
-}
-function liveMusicSetWeightedPromptsParametersToMldev(fromObject) {
-  const toObject = {};
-  const fromWeightedPrompts = getValueByPath(fromObject, [
-    "weightedPrompts"
-  ]);
-  if (fromWeightedPrompts != null) {
-    let transformedList = fromWeightedPrompts;
-    if (Array.isArray(transformedList)) {
-      transformedList = transformedList.map((item) => {
-        return item;
-      });
-    }
-    setValueByPath(toObject, ["weightedPrompts"], transformedList);
-  }
-  return toObject;
-}
 function liveSendRealtimeInputParametersToMldev(fromObject) {
   const toObject = {};
   const fromMedia = getValueByPath(fromObject, ["media"]);
@@ -87440,7 +87848,7 @@ var CONTENT_TYPE_HEADER = "Content-Type";
 var SERVER_TIMEOUT_HEADER = "X-Server-Timeout";
 var USER_AGENT_HEADER = "User-Agent";
 var GOOGLE_API_CLIENT_HEADER = "x-goog-api-client";
-var SDK_VERSION = "3.9.0";
+var SDK_VERSION = "3.10.0";
 var LIBRARY_LABEL = `google-genai-sdk/${SDK_VERSION}`;
 var VERTEX_AI_API_DEFAULT_VERSION = "v1beta1";
 var defaultGoogleAiApiVersionOverride;
@@ -88232,197 +88640,21 @@ var McpCallableTool = class _McpCallableTool {
     return functionCallResponseParts;
   }
 };
-async function handleWebSocketMessage$1(apiClient, onmessage, event) {
-  const serverMessage = new LiveMusicServerMessage();
-  let data;
-  if (event.data instanceof Blob) {
-    data = JSON.parse(await event.data.text());
-  } else {
-    data = JSON.parse(event.data);
-  }
-  Object.assign(serverMessage, data);
-  onmessage(serverMessage);
-}
+var LIVE_MUSIC_UNSUPPORTED_ERROR = "Live music generation is no longer supported. See https://aistudio.google.com/docs/deprecations#lyria-preview-models for more details.";
 var LiveMusic = class {
-  constructor(apiClient, auth, webSocketFactory) {
-    this.apiClient = apiClient;
-    this.auth = auth;
-    this.webSocketFactory = webSocketFactory;
-  }
   /**
-       Establishes a connection to the specified model and returns a
-       LiveMusicSession object representing that connection.
-  
-       @experimental
-  
-       @remarks
-  
-       @param params - The parameters for establishing a connection to the model.
-       @return A live session.
-  
-       @example
-       ```ts
-       let model = 'models/lyria-realtime-exp';
-       const session = await ai.live.music.connect({
-         model: model,
-         callbacks: {
-           onmessage: (e: MessageEvent) => {
-             console.log('Received message from the server: %s\n', debug(e.data));
-           },
-           onerror: (e: ErrorEvent) => {
-             console.log('Error occurred: %s\n', debug(e.error));
-           },
-           onclose: (e: CloseEvent) => {
-             console.log('Connection closed.');
-           },
-         },
-       });
-       ```
-      */
-  async connect(params) {
-    var _a2, _b;
-    if (this.apiClient.isVertexAI()) {
-      throw new Error("Live music is not supported for Vertex AI.");
-    }
-    console.warn("Live music generation is experimental and may change in future versions.");
-    const websocketBaseUrl = this.apiClient.getWebsocketBaseUrl();
-    const apiVersion = this.apiClient.getApiVersion();
-    const headers = mapToHeaders$1(this.apiClient.getDefaultHeaders());
-    const apiKey = this.apiClient.getApiKey();
-    const url = `${websocketBaseUrl}/ws/google.ai.generativelanguage.${apiVersion}.GenerativeService.BidiGenerateMusic?key=${apiKey}`;
-    let onopenResolve = () => {
-    };
-    const onopenPromise = new Promise((resolve3) => {
-      onopenResolve = resolve3;
-    });
-    const callbacks = params.callbacks;
-    const onopenAwaitedCallback = function() {
-      onopenResolve({});
-    };
-    const apiClient = this.apiClient;
-    const websocketCallbacks = {
-      onopen: onopenAwaitedCallback,
-      onmessage: (event) => {
-        void handleWebSocketMessage$1(apiClient, callbacks.onmessage, event);
-      },
-      onerror: (_a2 = callbacks === null || callbacks === void 0 ? void 0 : callbacks.onerror) !== null && _a2 !== void 0 ? _a2 : function(e2) {
-      },
-      onclose: (_b = callbacks === null || callbacks === void 0 ? void 0 : callbacks.onclose) !== null && _b !== void 0 ? _b : function(e2) {
-      }
-    };
-    const conn = this.webSocketFactory.create(url, headersToMap$1(headers), websocketCallbacks);
-    conn.connect();
-    await onopenPromise;
-    const model = tModel(this.apiClient, params.model);
-    const setup = { model };
-    const clientMessage = { setup };
-    conn.send(JSON.stringify(clientMessage));
-    return new LiveMusicSession(conn, this.apiClient);
+   * Establishes a connection to the specified model and returns a
+   * LiveMusicSession object representing that connection.
+   *
+   * @deprecated Live music generation is no longer supported.
+   *
+   * @param _params - The parameters for establishing a connection to the model.
+   * @return A live session.
+   */
+  async connect(_params) {
+    throw new Error(LIVE_MUSIC_UNSUPPORTED_ERROR);
   }
 };
-var LiveMusicSession = class {
-  constructor(conn, apiClient) {
-    this.conn = conn;
-    this.apiClient = apiClient;
-  }
-  /**
-      Sets inputs to steer music generation. Updates the session's current
-      weighted prompts.
-  
-      @param params - Contains one property, `weightedPrompts`.
-  
-        - `weightedPrompts` to send to the model; weights are normalized to
-          sum to 1.0.
-  
-      @experimental
-     */
-  async setWeightedPrompts(params) {
-    if (!params.weightedPrompts || Object.keys(params.weightedPrompts).length === 0) {
-      throw new Error("Weighted prompts must be set and contain at least one entry.");
-    }
-    const clientContent = liveMusicSetWeightedPromptsParametersToMldev(params);
-    this.conn.send(JSON.stringify({ clientContent }));
-  }
-  /**
-      Sets a configuration to the model. Updates the session's current
-      music generation config.
-  
-      @param params - Contains one property, `musicGenerationConfig`.
-  
-        - `musicGenerationConfig` to set in the model. Passing an empty or
-      undefined config to the model will reset the config to defaults.
-  
-      @experimental
-     */
-  async setMusicGenerationConfig(params) {
-    if (!params.musicGenerationConfig) {
-      params.musicGenerationConfig = {};
-    }
-    const setConfigParameters = liveMusicSetConfigParametersToMldev(params);
-    this.conn.send(JSON.stringify(setConfigParameters));
-  }
-  sendPlaybackControl(playbackControl) {
-    const clientMessage = { playbackControl };
-    this.conn.send(JSON.stringify(clientMessage));
-  }
-  /**
-   * Start the music stream.
-   *
-   * @experimental
-   */
-  play() {
-    this.sendPlaybackControl(LiveMusicPlaybackControl.PLAY);
-  }
-  /**
-   * Temporarily halt the music stream. Use `play` to resume from the current
-   * position.
-   *
-   * @experimental
-   */
-  pause() {
-    this.sendPlaybackControl(LiveMusicPlaybackControl.PAUSE);
-  }
-  /**
-   * Stop the music stream and reset the state. Retains the current prompts
-   * and config.
-   *
-   * @experimental
-   */
-  stop() {
-    this.sendPlaybackControl(LiveMusicPlaybackControl.STOP);
-  }
-  /**
-   * Resets the context of the music generation without stopping it.
-   * Retains the current prompts and config.
-   *
-   * @experimental
-   */
-  resetContext() {
-    this.sendPlaybackControl(LiveMusicPlaybackControl.RESET_CONTEXT);
-  }
-  /**
-       Terminates the WebSocket connection.
-  
-       @experimental
-     */
-  close() {
-    this.conn.close();
-  }
-};
-function headersToMap$1(headers) {
-  const headerMap = {};
-  headers.forEach((value, key) => {
-    headerMap[key] = value;
-  });
-  return headerMap;
-}
-function mapToHeaders$1(map2) {
-  const headers = new Headers();
-  for (const [key, value] of Object.entries(map2)) {
-    headers.append(key, value);
-  }
-  return headers;
-}
 var FUNCTION_RESPONSE_REQUIRES_ID = "FunctionResponse request must have an `id` field from the response of a ToolCall.FunctionalCalls in Google AI.";
 async function handleWebSocketMessage(apiClient, onmessage, event) {
   const serverMessage = new LiveServerMessage();
@@ -88449,7 +88681,7 @@ var Live = class {
     this.apiClient = apiClient;
     this.auth = auth;
     this.webSocketFactory = webSocketFactory;
-    this.music = new LiveMusic(this.apiClient, this.auth, this.webSocketFactory);
+    this.music = new LiveMusic();
   }
   /**
        Establishes a connection to the specified model with the given
@@ -91766,6 +91998,57 @@ var FileSearchStores = class extends BaseModule {
     }
     return this.apiClient.uploadFileToFileSearchStore(params.fileSearchStoreName, params.file, params.config);
   }
+  validateMediaPath(uri) {
+    if (!uri) {
+      throw new Error(`Invalid uri format: ${uri}. Expected to contain /media/`);
+    }
+    if (uri.startsWith("//")) {
+      throw new Error(`Invalid uri format (unexpected authority): ${uri}`);
+    }
+    let parsedUri;
+    try {
+      parsedUri = new URL(uri, "http://dummy.com");
+    } catch (_a2) {
+      throw new Error(`Invalid uri format: ${uri}`);
+    }
+    if (parsedUri.protocol !== "http:" && parsedUri.protocol !== "https:") {
+      throw new Error(`Invalid uri scheme: ${uri}`);
+    }
+    let rawPath = uri;
+    const queryOrHashIdx = rawPath.search(/[?#]/);
+    if (queryOrHashIdx >= 0) {
+      rawPath = rawPath.slice(0, queryOrHashIdx);
+    }
+    if (/^https?:/i.test(rawPath)) {
+      if (!/^https?:\/\//i.test(rawPath)) {
+        throw new Error(`Invalid uri format: ${uri}`);
+      }
+      const afterScheme = rawPath.replace(/^https?:\/\//i, "");
+      const firstSlash = afterScheme.indexOf("/");
+      rawPath = firstSlash >= 0 ? afterScheme.slice(firstSlash) : "";
+    }
+    if (!rawPath) {
+      throw new Error(`Invalid uri format (no path): ${uri}`);
+    }
+    validateUrlPathParameter("uri", rawPath);
+    let path17;
+    try {
+      path17 = decodeURIComponent(rawPath);
+    } catch (_b) {
+      throw new Error(`Invalid uri format: ${uri}`);
+    }
+    validateUrlPathParameter("uri", path17);
+    if (path17.includes("%")) {
+      throw new Error(`Invalid uri format (disallowed character in path): ${uri}`);
+    }
+    if (path17.startsWith("/")) {
+      path17 = path17.slice(1);
+    }
+    if (!path17 || path17.startsWith("/") || path17.endsWith("/") || path17.includes("//") || !path17.includes("/media/")) {
+      throw new Error(`Invalid uri format: ${uri}. Expected to contain /media/`);
+    }
+    return path17;
+  }
   /**
    * Downloads media using a Media ID or URI.
    * This method is only supported in the Gemini Developer client.
@@ -91778,14 +92061,8 @@ var FileSearchStores = class extends BaseModule {
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported in the Gemini Developer client.");
     }
+    const pathname = this.validateMediaPath(uri);
     const parsedUri = new URL(uri, "http://dummy.com");
-    let pathname = parsedUri.pathname;
-    if (pathname.startsWith("/")) {
-      pathname = pathname.slice(1);
-    }
-    if (!pathname.includes("/media/")) {
-      throw new Error(`Invalid uri format: ${uri}. Expected to contain /media/`);
-    }
     const queryParams = {};
     parsedUri.searchParams.forEach((value, key) => {
       queryParams[key] = value;
@@ -94967,6 +95244,7 @@ init_email();
 init_errorMonitor();
 init_emailTemplateService();
 init_notificationService();
+init_deviceDirectory();
 init_supabaseRestFallback();
 function sendJson(res, statusCode, data) {
   if (res.writableEnded || res.headersSent) return;
@@ -95432,8 +95710,17 @@ async function handleAdminApiRequest(req, res, pathname, method) {
         }
       }
       if (sessions.length === 0) {
-        const sbRes = await sbRestRequest("user_sessions?is_revoked=eq.false&select=*&order=last_active_at.desc&limit=50");
-        sessions = sbRes.ok && Array.isArray(sbRes.data) ? sbRes.data : [];
+        const [sbRes, fbUsers] = await Promise.all([
+          sbRestRequest(
+            "user_sessions?is_revoked=eq.false&select=id,user_id,user_agent,ip_address,created_at,expires_at,is_revoked,last_active_at&order=created_at.desc&limit=100"
+          ),
+          listAllAppUsersFallback().catch(() => [])
+        ]);
+        const rawSessions = sbRes.ok && Array.isArray(sbRes.data) ? sbRes.data : [];
+        sessions = enrichActiveAdminSessions({
+          sessionRows: rawSessions,
+          users: fbUsers
+        });
       }
       sendJson(res, 200, { success: true, sessions });
       return true;
@@ -97769,7 +98056,7 @@ ${noteLine}` : noteLine;
       const [fbUsers, fbCampaigns, sbSubsRes, sbNotifsRes] = await Promise.all([
         listAllAppUsersFallback(),
         listCampaignsFallback(),
-        sbRestRequest("push_subscriptions?select=id&is_active=eq.true"),
+        sbRestRequest("push_subscriptions?select=id,user_id"),
         sbRestRequest("user_notifications?select=id,is_read&is_deleted=eq.false")
       ]);
       const activePushSubscribers = sbSubsRes.ok && Array.isArray(sbSubsRes.data) ? sbSubsRes.data.length : 0;
@@ -97792,11 +98079,15 @@ ${noteLine}` : noteLine;
       const urlObj = new URL(req.url || "", `http://${req.headers.host || "localhost"}`);
       const search = (urlObj.searchParams.get("q") || "").trim();
       const installedOnly = urlObj.searchParams.get("installed_only") === "true";
+      const installedStatusParam = (urlObj.searchParams.get("installed_status") || "").trim().toLowerCase();
+      const installedStatus = installedStatusParam === "installed" || installedOnly ? "installed" : installedStatusParam === "browser" ? "browser" : "all";
       const deviceType = (urlObj.searchParams.get("device_type") || "").trim();
       const pushPermission = (urlObj.searchParams.get("push_permission") || "").trim();
-      const devices = await getAdminInstalledDevices({
+      const allDevices = await getAdminInstalledDevices();
+      const devices = filterAdminDevices(allDevices, {
         search,
         installedOnly,
+        installedStatus,
         deviceType: deviceType || void 0,
         pushPermission: pushPermission || void 0
       });
@@ -97805,7 +98096,14 @@ ${noteLine}` : noteLine;
         devices,
         total: devices.length,
         installedCount: devices.filter((d) => d.is_installed).length,
-        pushSubscribedCount: devices.filter((d) => d.push_subscription_status === "active").length
+        pushSubscribedCount: devices.filter((d) => d.push_subscription_status === "active").length,
+        summary: {
+          totalDevices: allDevices.length,
+          installedCount: allDevices.filter((d) => d.is_installed).length,
+          pushSubscribedCount: allDevices.filter((d) => d.push_subscription_status === "active").length,
+          mobileCount: allDevices.filter((d) => d.device_type?.toLowerCase() === "mobile").length,
+          activeSessionsCount: allDevices.filter((d) => d.session_active).length
+        }
       });
       return true;
     }
@@ -98510,12 +98808,30 @@ ${noteLine}` : noteLine;
         }
       }
       if (admins.length === 0) {
-        const fbUsers = await listAllAppUsersFallback();
+        const [fbUsers, sbSessionsRes] = await Promise.all([
+          listAllAppUsersFallback(),
+          sbRestRequest(
+            "user_sessions?is_revoked=eq.false&select=id,user_id,expires_at&limit=200"
+          ).catch(() => ({ ok: false, data: null }))
+        ]);
+        const nowMs = Date.now();
+        const activeCounts = /* @__PURE__ */ new Map();
+        if (sbSessionsRes.ok && Array.isArray(sbSessionsRes.data)) {
+          for (const s2 of sbSessionsRes.data) {
+            if (s2?.user_id && s2?.expires_at && new Date(s2.expires_at).getTime() > nowMs) {
+              const uid = String(s2.user_id);
+              activeCounts.set(uid, (activeCounts.get(uid) || 0) + 1);
+            }
+          }
+        }
         admins = fbUsers.filter((u) => {
           const r2 = String(u.role || "").toLowerCase();
           const rs = String(u.role_slug || "").toLowerCase();
           return ["admin", "superadmin", "support", "analyst"].includes(r2) || rs && rs !== "user";
-        });
+        }).map((u) => ({
+          ...u,
+          active_sessions_count: activeCounts.get(String(u.id)) || 0
+        }));
       }
       sendJson(res, 200, { success: true, admins });
       return true;
@@ -102542,16 +102858,24 @@ function unpackStructuredNote(rawNote) {
   if (!rawNote || typeof rawNote !== "string") {
     return { note: "", meta: {} };
   }
-  const idx = rawNote.indexOf(META_MARKER);
+  const inlineMarker = "<!--MM_META:";
+  let idx = rawNote.indexOf(META_MARKER);
+  let markerLen = META_MARKER.length;
+  if (idx === -1) {
+    idx = rawNote.indexOf(inlineMarker);
+    markerLen = inlineMarker.length;
+  }
   if (idx === -1) {
     return { note: rawNote.trim(), meta: {} };
   }
-  const endIdx = rawNote.indexOf(META_END, idx + META_MARKER.length);
+  const endIdx = rawNote.indexOf(META_END, idx + markerLen);
   if (endIdx === -1) {
     return { note: rawNote.trim(), meta: {} };
   }
-  const notePart = rawNote.slice(0, idx).trim();
-  const jsonPart = rawNote.slice(idx + META_MARKER.length, endIdx);
+  const beforePart = rawNote.slice(0, idx).trim();
+  const afterPart = rawNote.slice(endIdx + META_END.length).trim();
+  const notePart = [beforePart, afterPart].filter(Boolean).join("\n").trim();
+  const jsonPart = rawNote.slice(idx + markerLen, endIdx);
   try {
     const parsed = JSON.parse(jsonPart);
     if (parsed && typeof parsed === "object") {
@@ -102671,6 +102995,84 @@ function resolveUniqueContactName(desiredName, existingContacts, linkedUserId) {
   return {
     matchedContactId: null,
     resolvedName: `${cleanName} (${suffix})`
+  };
+}
+function resolveSharedUdharInitialStatus(input) {
+  const isInstantQr = input.creationMethod === "qr" || input.creationMethod === "code";
+  if (isInstantQr) {
+    return {
+      initialLifecycle: "confirmed",
+      initialConfirmStatus: "confirmed",
+      requiresConfirmation: false,
+      autoConfirmedReason: "verified_qr_code"
+    };
+  }
+  if (input.isAlreadyConnected) {
+    return {
+      initialLifecycle: "confirmed",
+      initialConfirmStatus: "confirmed",
+      requiresConfirmation: false,
+      autoConfirmedReason: "already_connected"
+    };
+  }
+  return {
+    initialLifecycle: "pending_confirmation",
+    initialConfirmStatus: "pending",
+    requiresConfirmation: true,
+    autoConfirmedReason: null
+  };
+}
+function computePartialSettlement(input) {
+  const originalAmount = roundMoney(Math.max(0, Number(input.originalAmount) || 0));
+  const currentBalance = roundMoney(Math.max(0, Number(input.currentBalance) || 0));
+  const existingPaid = input.alreadyPaid !== void 0 && Number.isFinite(Number(input.alreadyPaid)) ? roundMoney(Math.max(0, Number(input.alreadyPaid))) : roundMoney(Math.max(0, originalAmount - currentBalance));
+  if (currentBalance <= 0.01) {
+    return {
+      valid: false,
+      error: "This transaction is already fully settled.",
+      settledAmount: 0,
+      nextPaidAmount: originalAmount || existingPaid,
+      nextRemainingBalance: 0,
+      isFullSettlement: true,
+      nextStatus: "settled"
+    };
+  }
+  const hasCustomAmount = input.requestedAmount !== void 0 && input.requestedAmount !== null && String(input.requestedAmount).trim() !== "";
+  const rawRequested = hasCustomAmount ? Number(input.requestedAmount) : currentBalance;
+  if (!Number.isFinite(rawRequested) || rawRequested <= 0) {
+    return {
+      valid: false,
+      error: "Settlement amount must be greater than \u20B90.",
+      settledAmount: 0,
+      nextPaidAmount: existingPaid,
+      nextRemainingBalance: currentBalance,
+      isFullSettlement: false,
+      nextStatus: "confirmed"
+    };
+  }
+  if (rawRequested > currentBalance + 0.01) {
+    return {
+      valid: false,
+      error: `Settlement amount (\u20B9${roundMoney(rawRequested)}) cannot exceed remaining balance (\u20B9${currentBalance}).`,
+      settledAmount: 0,
+      nextPaidAmount: existingPaid,
+      nextRemainingBalance: currentBalance,
+      isFullSettlement: false,
+      nextStatus: "confirmed"
+    };
+  }
+  const settledAmount = roundMoney(Math.min(currentBalance, rawRequested));
+  const rawRemaining = roundMoney(Math.max(0, currentBalance - settledAmount));
+  const isFullSettlement = rawRemaining <= 0.01;
+  const nextRemainingBalance = isFullSettlement ? 0 : rawRemaining;
+  const nextPaidAmount = isFullSettlement ? originalAmount > 0 ? originalAmount : roundMoney(existingPaid + settledAmount) : roundMoney(Math.min(originalAmount > 0 ? originalAmount : existingPaid + settledAmount, existingPaid + settledAmount));
+  return {
+    valid: true,
+    settledAmount,
+    nextPaidAmount,
+    nextRemainingBalance,
+    isFullSettlement,
+    nextStatus: isFullSettlement ? "settled" : "confirmed"
   };
 }
 
@@ -105673,9 +106075,31 @@ async function createUdharTransactionRest(authUser, body) {
   const linkId = crypto26.randomUUID();
   const nowIso = (/* @__PURE__ */ new Date()).toISOString();
   if (registeredUser) {
-    const isInstantQr = verifiedCreationMethod === "qr" || verifiedCreationMethod === "code";
-    const initialLifecycle = isInstantQr ? "confirmed" : "pending_confirmation";
-    const initialConfirmStatus = isInstantQr ? "confirmed" : "pending";
+    let isAlreadyConnected = false;
+    if (verifiedCreationMethod === "manual") {
+      const [connCheck, contactCheck, priorTxCheck] = await Promise.all([
+        sbRest2(
+          `user_connections?or=(and(user_a_id.eq.${encodeURIComponent(authUser.id)},user_b_id.eq.${encodeURIComponent(registeredUser.id)}),and(user_a_id.eq.${encodeURIComponent(registeredUser.id)},user_b_id.eq.${encodeURIComponent(authUser.id)}))&status=eq.connected&select=id&limit=1`
+        ).catch(() => ({ ok: false, data: null })),
+        sbRest2(
+          `udhar_contacts?user_id=eq.${encodeURIComponent(authUser.id)}&linked_user_id=eq.${encodeURIComponent(registeredUser.id)}&select=id&limit=1`
+        ).catch(() => ({ ok: false, data: null })),
+        sbRest2(
+          `udhar_transactions?user_id=eq.${encodeURIComponent(authUser.id)}&counterpart_user_id=eq.${encodeURIComponent(registeredUser.id)}&status=not.in.(cancelled,deleted,rejected)&select=id&limit=1`
+        ).catch(() => ({ ok: false, data: null }))
+      ]);
+      isAlreadyConnected = Boolean(
+        connCheck.ok && Array.isArray(connCheck.data) && connCheck.data.length > 0 || contactCheck.ok && Array.isArray(contactCheck.data) && contactCheck.data.length > 0 || priorTxCheck.ok && Array.isArray(priorTxCheck.data) && priorTxCheck.data.length > 0
+      );
+    }
+    const initialStatus = resolveSharedUdharInitialStatus({
+      creationMethod: verifiedCreationMethod,
+      isAlreadyConnected
+    });
+    const isInstantQr = initialStatus.autoConfirmedReason === "verified_qr_code";
+    const isAutoConfirmed = !initialStatus.requiresConfirmation;
+    const initialLifecycle = initialStatus.initialLifecycle;
+    const initialConfirmStatus = initialStatus.initialConfirmStatus;
     const packedNotes = packStructuredNote(plainNotes, {
       category,
       payment_method: paymentMethod,
@@ -105683,8 +106107,8 @@ async function createUdharTransactionRest(authUser, body) {
       attachment_url: attachmentUrl || void 0,
       creation_method: verifiedCreationMethod,
       lifecycle_status: initialLifecycle,
-      accepted_by: isInstantQr ? registeredUser.id : void 0,
-      responded_at: isInstantQr ? nowIso : void 0
+      accepted_by: isAutoConfirmed ? registeredUser.id : void 0,
+      responded_at: isAutoConfirmed ? nowIso : void 0
     });
     const counterpartDirection = direction === "gave" ? "took" : "gave";
     const userARow = {
@@ -105786,6 +106210,26 @@ async function createUdharTransactionRest(authUser, body) {
           }
         })
       ]);
+    } else if (isAutoConfirmed) {
+      const dirHuman = direction === "gave" ? "You'll Pay" : "You'll Receive";
+      await createTargetedNotificationRest({
+        targetUserId: registeredUser.id,
+        actorUserId: authUser.id,
+        title: `New Udhar Added by ${authUser.full_name}`,
+        message: `${authUser.full_name} added an Udhar of \u20B9${amount.toLocaleString("en-IN")} (${dirHuman}). If you did not take this Udhar, you can delete it anytime from People.`,
+        type: "udhar_created",
+        relatedEntityId: linkId,
+        dedupeKey: `udhar_direct_${linkId}`,
+        metadata: {
+          actionType: "udhar_added_direct",
+          linkId,
+          udharId: createdUserB.id,
+          senderName: authUser.full_name,
+          amount,
+          direction: counterpartDirection,
+          creationMethod: verifiedCreationMethod
+        }
+      });
     } else {
       const dirHuman = direction === "gave" ? "gave you (You Borrowed)" : "borrowed from you (You Gave)";
       await createTargetedNotificationRest({
@@ -105833,9 +106277,10 @@ async function createUdharTransactionRest(authUser, body) {
       status: 201,
       body: {
         success: true,
-        requiresConfirmation: !isInstantQr,
+        requiresConfirmation: initialStatus.requiresConfirmation,
+        autoConfirmed: isAutoConfirmed,
         creationMethod: verifiedCreationMethod,
-        message: isInstantQr ? `Udhaar added successfully.` : `Udhaar request sent to ${registeredUser.full_name}. Waiting for recipient confirmation.`,
+        message: isAutoConfirmed ? `Udhar of \u20B9${amount.toLocaleString("en-IN")} with ${registeredUser.full_name} added and synced.` : `Udhaar request sent to ${registeredUser.full_name}. Waiting for recipient confirmation.`,
         transaction: enrichTransactionRow(createdUserA, userMap, [], []),
         isLinked: true
       }
@@ -106741,38 +107186,56 @@ async function settleUdharRest(authUser, txId, body) {
   if (lifecycle === "disputed") {
     return { status: 409, body: { success: false, message: "Cannot settle a disputed transaction. Resolve the dispute first." } };
   }
+  const origAmount = roundMoney(parseFloat(tx.original_amount) || 0);
+  const existingPaid = roundMoney(parseFloat(tx.paid_amount) || Math.max(0, origAmount - currentBal));
+  const requestedAmount = body?.amount !== void 0 ? body.amount : body?.settle_amount;
+  const calc = computePartialSettlement({
+    originalAmount: origAmount,
+    currentBalance: currentBal,
+    alreadyPaid: existingPaid,
+    requestedAmount
+  });
+  if (!calc.valid) {
+    return { status: 400, body: { success: false, message: calc.error || "Invalid settlement amount." } };
+  }
   const settleDate = body.settlement_date || body.date || (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
   const paymentMethod = (body.payment_method || "UPI").trim();
-  const notes = (body.notes || "Settled in full").trim();
+  const notes = (body.notes || (calc.isFullSettlement ? "Settled in full" : `Partial settlement of \u20B9${calc.settledAmount.toLocaleString("en-IN")}`)).trim();
   const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const patchBody = {
+    current_balance: calc.nextRemainingBalance,
+    paid_amount: calc.nextPaidAmount,
+    status: calc.nextStatus,
+    updated_at: nowIso
+  };
+  if (calc.isFullSettlement) {
+    patchBody.settled_at = nowIso;
+    patchBody.settled_by = authUser.id;
+  }
   let patchRes = await sbRest2(
     `udhar_transactions?link_id=eq.${encodeURIComponent(tx.link_id)}&status=not.in.(settled,cancelled,disputed,rejected,pending_confirmation)`,
     {
       method: "PATCH",
       prefer: "return=representation",
-      body: {
-        current_balance: 0,
-        paid_amount: parseFloat(tx.original_amount) || 0,
-        status: "settled",
-        settled_at: nowIso,
-        settled_by: authUser.id,
-        updated_at: nowIso
-      }
+      body: patchBody
     }
   );
   if (!patchRes.ok && patchRes.status === 400) {
+    const fallbackBody = {
+      current_balance: calc.nextRemainingBalance,
+      paid_amount: calc.nextPaidAmount,
+      status: calc.nextStatus,
+      updated_at: nowIso
+    };
+    if (calc.isFullSettlement) {
+      fallbackBody.settled_at = nowIso;
+    }
     patchRes = await sbRest2(
       `udhar_transactions?link_id=eq.${encodeURIComponent(tx.link_id)}&status=not.in.(settled,cancelled,disputed,pending_confirmation)`,
       {
         method: "PATCH",
         prefer: "return=representation",
-        body: {
-          current_balance: 0,
-          paid_amount: parseFloat(tx.original_amount) || 0,
-          status: "settled",
-          settled_at: nowIso,
-          updated_at: nowIso
-        }
+        body: fallbackBody
       }
     );
   }
@@ -106789,7 +107252,7 @@ async function settleUdharRest(authUser, txId, body) {
       link_id: tx.link_id,
       udhar_id: tx.id,
       recorded_by_user_id: authUser.id,
-      amount: currentBal,
+      amount: calc.settledAmount,
       repayment_date: settleDate,
       payment_method: paymentMethod,
       notes,
@@ -106802,8 +107265,8 @@ async function settleUdharRest(authUser, txId, body) {
     await createTargetedNotificationRest({
       targetUserId: tx.counterpart_user_id,
       actorUserId: authUser.id,
-      title: `Udhar Settled with ${authUser.full_name}`,
-      message: `${authUser.full_name} marked the Udhar of \u20B9${parseFloat(tx.original_amount).toLocaleString("en-IN")} as fully settled.`,
+      title: calc.isFullSettlement ? `Udhar Settled with ${authUser.full_name}` : `Partial Udhar Settlement with ${authUser.full_name}`,
+      message: calc.isFullSettlement ? `${authUser.full_name} marked the Udhar of \u20B9${origAmount.toLocaleString("en-IN")} as fully settled.` : `${authUser.full_name} settled \u20B9${calc.settledAmount.toLocaleString("en-IN")} of the \u20B9${origAmount.toLocaleString("en-IN")} Udhar. Remaining balance: \u20B9${calc.nextRemainingBalance.toLocaleString("en-IN")}.`,
       type: "settlement",
       relatedEntityId: tx.link_id
     });
@@ -106817,9 +107280,9 @@ async function settleUdharRest(authUser, txId, body) {
     counterpartUserId: tx.counterpart_user_id || null,
     counterpartName: tx.counterpart_name,
     isLocalOnly: !tx.counterpart_user_id,
-    amountSettled: currentBal,
+    amountSettled: calc.settledAmount,
     settlementDate: settleDate,
-    updatedBalance: 0,
+    updatedBalance: calc.nextRemainingBalance,
     direction: tx.direction
   }).catch(() => {
   });
@@ -106827,10 +107290,13 @@ async function settleUdharRest(authUser, txId, body) {
     status: 200,
     body: {
       success: true,
-      message: `Udhar with ${tx.counterpart_name} settled in full.`,
-      isSettled: true,
-      settledAt: nowIso,
-      settledBy: authUser.id
+      message: calc.isFullSettlement ? `Udhar with ${tx.counterpart_name} settled in full.` : `Settled \u20B9${calc.settledAmount.toLocaleString("en-IN")} with ${tx.counterpart_name}. Remaining balance: \u20B9${calc.nextRemainingBalance.toLocaleString("en-IN")}.`,
+      isSettled: calc.isFullSettlement,
+      settledAmount: calc.settledAmount,
+      paidAmount: calc.nextPaidAmount,
+      remainingBalance: calc.nextRemainingBalance,
+      settledAt: calc.isFullSettlement ? nowIso : null,
+      settledBy: calc.isFullSettlement ? authUser.id : null
     }
   };
 }
@@ -106944,15 +107410,16 @@ async function cancelUdharRest(authUser, txId, reason) {
     await createTargetedNotificationRest({
       targetUserId: tx.counterpart_user_id,
       actorUserId: authUser.id,
-      title: `Udhar Deleted by ${authUser.full_name}`,
-      message: `${authUser.full_name} permanently deleted the shared Udhar entry of \u20B9${parseFloat(tx.original_amount).toLocaleString("en-IN")}. Both accounts have been updated.`,
+      title: cleanReason ? `Udhar Removed by ${authUser.full_name}` : `Udhar Deleted by ${authUser.full_name}`,
+      message: cleanReason ? `${authUser.full_name} deleted the shared Udhar of \u20B9${parseFloat(tx.original_amount).toLocaleString("en-IN")} ("${cleanReason}"). Both accounts have been updated.` : `${authUser.full_name} permanently deleted the shared Udhar entry of \u20B9${parseFloat(tx.original_amount).toLocaleString("en-IN")}. Both accounts have been updated.`,
       type: "udhar_deleted",
       dedupeKey: `udhar_del_${tx.link_id}`,
       metadata: {
         actionType: "udhar_deleted",
         deletedLinkId: tx.link_id,
         deletedTxId: tx.id,
-        amount: parseFloat(tx.original_amount) || 0
+        amount: parseFloat(tx.original_amount) || 0,
+        reason: cleanReason
       }
     }).catch(() => {
     });
@@ -110959,6 +111426,185 @@ async function handleUpiDetectionRequest(req, res, pathname, method, authResolve
 init_notificationService();
 init_siteControlCenter();
 init_telemetry();
+
+// server/httpCompression.ts
+import zlib3 from "zlib";
+import crypto31 from "crypto";
+var COMPRESS_MIN_BYTES = 1024;
+function acceptsGzip(req) {
+  const header = req.headers["accept-encoding"];
+  const val = Array.isArray(header) ? header.join(",") : String(header || "");
+  return /\bgzip\b/i.test(val);
+}
+function isCompressibleContentType(contentType) {
+  const ct = contentType.toLowerCase();
+  if (!ct) return false;
+  if (ct.includes("text/event-stream")) return false;
+  return ct.includes("application/json") || ct.includes("text/") || ct.includes("application/javascript") || ct.includes("application/xml") || ct.includes("image/svg+xml");
+}
+function shouldCompressPayload(params) {
+  if (params.statusCode < 200 || params.statusCode === 204 || params.statusCode === 304) {
+    return false;
+  }
+  if (params.existingContentEncoding && params.existingContentEncoding.trim() !== "" && params.existingContentEncoding !== "identity") {
+    return false;
+  }
+  if (params.byteLength < COMPRESS_MIN_BYTES) {
+    return false;
+  }
+  const acceptStr = Array.isArray(params.acceptEncodingHeader) ? params.acceptEncodingHeader.join(",") : String(params.acceptEncodingHeader || "");
+  if (!/\bgzip\b/i.test(acceptStr)) {
+    return false;
+  }
+  return isCompressibleContentType(params.contentType || "");
+}
+function compressBufferGzip(buf) {
+  return zlib3.gzipSync(buf, { level: zlib3.constants.Z_DEFAULT_COMPRESSION });
+}
+function computeWeakEtag(payload) {
+  const hash2 = crypto31.createHash("sha1").update(payload).digest("base64url").slice(0, 20);
+  return `W/"${hash2}"`;
+}
+function matchesIfNoneMatch(req, etag) {
+  const raw = req.headers["if-none-match"];
+  if (!raw) return false;
+  const str = Array.isArray(raw) ? raw.join(",") : String(raw);
+  return str.split(",").map((part) => part.trim()).some((candidate) => candidate === "*" || candidate === etag || candidate === etag.replace(/^W\//, ""));
+}
+function attachGzipResponseCompression(req, res) {
+  if (!acceptsGzip(req)) return;
+  if (res.__mmGzipAttached) return;
+  if (typeof res.writeHead !== "function" || typeof res.end !== "function") return;
+  res.__mmGzipAttached = true;
+  const originalWriteHead = res.writeHead.bind(res);
+  const originalWrite = res.write.bind(res);
+  const originalEnd = res.end.bind(res);
+  let pendingStatusCode = null;
+  let pendingStatusMessage;
+  let pendingHeaders = null;
+  let streamedDirectly = false;
+  const restoreOriginals = () => {
+    res.writeHead = originalWriteHead;
+    res.write = originalWrite;
+    res.end = originalEnd;
+  };
+  const flushPendingWriteHead = () => {
+    restoreOriginals();
+    if (pendingStatusCode === null) return;
+    const code = pendingStatusCode;
+    const msg = pendingStatusMessage;
+    const hdrs = pendingHeaders;
+    pendingStatusCode = null;
+    pendingStatusMessage = void 0;
+    pendingHeaders = null;
+    if (msg !== void 0 && hdrs !== null) {
+      originalWriteHead(code, msg, hdrs);
+    } else if (hdrs !== null) {
+      originalWriteHead(code, hdrs);
+    } else if (msg !== void 0) {
+      originalWriteHead(code, msg);
+    } else {
+      originalWriteHead(code);
+    }
+  };
+  res.writeHead = function patchedWriteHead(statusCode, arg2, arg3) {
+    let statusMessage;
+    let headersObj = null;
+    if (typeof arg2 === "string") {
+      statusMessage = arg2;
+      if (arg3 && typeof arg3 === "object") headersObj = { ...arg3 };
+    } else if (arg2 && typeof arg2 === "object") {
+      headersObj = { ...arg2 };
+    }
+    const ctHeader = headersObj && (headersObj["Content-Type"] || headersObj["content-type"]) || res.getHeader("content-type") || "";
+    if (String(ctHeader).toLowerCase().includes("text/event-stream")) {
+      streamedDirectly = true;
+      restoreOriginals();
+      return originalWriteHead(statusCode, arg2, arg3);
+    }
+    pendingStatusCode = statusCode;
+    pendingStatusMessage = statusMessage;
+    pendingHeaders = headersObj;
+    res.statusCode = statusCode;
+    return res;
+  };
+  res.write = function patchedWrite(chunk, encoding, cb) {
+    streamedDirectly = true;
+    flushPendingWriteHead();
+    return originalWrite(chunk, encoding, cb);
+  };
+  res.end = function patchedEnd(chunk, encoding, cb) {
+    let bodyChunk = chunk;
+    let bodyEncoding = encoding;
+    let callback = cb;
+    if (typeof bodyChunk === "function") {
+      callback = bodyChunk;
+      bodyChunk = void 0;
+      bodyEncoding = void 0;
+    } else if (typeof bodyEncoding === "function") {
+      callback = bodyEncoding;
+      bodyEncoding = void 0;
+    }
+    if (streamedDirectly || res.headersSent || bodyChunk === void 0 || bodyChunk === null) {
+      flushPendingWriteHead();
+      return originalEnd(chunk, encoding, cb);
+    }
+    const buf = Buffer.isBuffer(bodyChunk) ? bodyChunk : Buffer.from(String(bodyChunk), bodyEncoding || "utf8");
+    const statusCode = pendingStatusCode ?? res.statusCode ?? 200;
+    const getHeaderValue = (name2) => {
+      const lower2 = name2.toLowerCase();
+      if (pendingHeaders) {
+        for (const [k, v] of Object.entries(pendingHeaders)) {
+          if (k.toLowerCase() === lower2) return String(v ?? "");
+        }
+      }
+      const existing = res.getHeader(name2);
+      return existing ? String(existing) : "";
+    };
+    const contentType = getHeaderValue("content-type");
+    const contentEncoding = getHeaderValue("content-encoding");
+    if (shouldCompressPayload({
+      acceptEncodingHeader: req.headers["accept-encoding"],
+      contentType,
+      existingContentEncoding: contentEncoding,
+      byteLength: buf.byteLength,
+      statusCode
+    })) {
+      try {
+        const compressed = compressBufferGzip(buf);
+        if (compressed.byteLength < buf.byteLength) {
+          if (pendingHeaders) {
+            for (const k of Object.keys(pendingHeaders)) {
+              if (k.toLowerCase() === "content-length") {
+                delete pendingHeaders[k];
+              }
+            }
+            const existingVary = getHeaderValue("vary");
+            pendingHeaders["Content-Encoding"] = "gzip";
+            pendingHeaders["Content-Length"] = compressed.byteLength;
+            pendingHeaders["Vary"] = existingVary ? existingVary.toLowerCase().includes("accept-encoding") ? existingVary : `${existingVary}, Accept-Encoding` : "Accept-Encoding";
+          } else {
+            res.removeHeader("Content-Length");
+            res.setHeader("Content-Encoding", "gzip");
+            res.setHeader("Content-Length", compressed.byteLength);
+            const existingVary = getHeaderValue("vary");
+            res.setHeader(
+              "Vary",
+              existingVary ? existingVary.toLowerCase().includes("accept-encoding") ? existingVary : `${existingVary}, Accept-Encoding` : "Accept-Encoding"
+            );
+          }
+          flushPendingWriteHead();
+          return callback ? originalEnd(compressed, callback) : originalEnd(compressed);
+        }
+      } catch {
+      }
+    }
+    flushPendingWriteHead();
+    return originalEnd(chunk, encoding, cb);
+  };
+}
+
+// server/api.ts
 init_uploadSecurity();
 init_storageService();
 init_supabaseRestFallback();
@@ -111271,6 +111917,9 @@ async function handleApiRequest(req, res) {
   if (!pathname.startsWith("/api/") && pathname !== "/robots.txt" && pathname !== "/sitemap.xml") {
     return false;
   }
+  if (pathname !== "/api/public/site-config/stream") {
+    attachGzipResponseCompression(req, res);
+  }
   if (pathname !== "/api/public/site-config/stream" && !res.__mmTelemetryHooked && typeof res.on === "function") {
     res.__mmTelemetryHooked = true;
     const reqStart = Date.now();
@@ -111388,7 +112037,7 @@ async function handleApiRequest(req, res) {
     let authorized = false;
     if (cronSecret && bearer2 && bearer2.length === cronSecret.length) {
       try {
-        authorized = crypto31.timingSafeEqual(Buffer.from(bearer2, "utf8"), Buffer.from(cronSecret, "utf8"));
+        authorized = crypto32.timingSafeEqual(Buffer.from(bearer2, "utf8"), Buffer.from(cronSecret, "utf8"));
       } catch {
         authorized = false;
       }
@@ -111476,10 +112125,19 @@ async function handleApiRequest(req, res) {
           () => getPublicSiteConfigPayload(),
           12e4
         );
-        sendJson6(res, 200, payload, {
+        const serialized = JSON.stringify(payload);
+        const etag = computeWeakEtag(serialized);
+        const cacheHeaders = {
           "Cache-Control": "public, max-age=60, stale-while-revalidate=120",
+          ETag: etag,
           "X-Cache": cacheStatus
-        });
+        };
+        if (matchesIfNoneMatch(req, etag)) {
+          res.writeHead(304, cacheHeaders);
+          res.end();
+          return true;
+        }
+        sendJson6(res, 200, payload, cacheHeaders);
       } catch {
         const [maintenance, appPopup] = await Promise.all([
           getMaintenanceSettings().catch(() => ({ isEnabled: false })),
@@ -114281,7 +114939,7 @@ async function handleApiRequest(req, res) {
       if (pathname === "/api/account/deletion/process-expired" && method === "POST") {
         const cronSecret = process.env.CRON_SECRET || "";
         const providedCron = String(req.headers["x-cron-secret"] || "").trim();
-        const validCron = cronSecret.length >= 16 && providedCron.length === cronSecret.length && crypto31.timingSafeEqual(Buffer.from(providedCron), Buffer.from(cronSecret));
+        const validCron = cronSecret.length >= 16 && providedCron.length === cronSecret.length && crypto32.timingSafeEqual(Buffer.from(providedCron), Buffer.from(cronSecret));
         if (!validCron) {
           const authUser = await authenticateRequest(req);
           if (!authUser || authUser.role !== "admin" && authUser.role !== "superadmin") {
@@ -115756,7 +116414,7 @@ async function handleApiRequest(req, res) {
           });
           return true;
         }
-        const tokenHash = crypto31.randomBytes(32).toString("hex");
+        const tokenHash = crypto32.randomBytes(32).toString("hex");
         const expiresAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1e3);
         const appBaseUrl = APP_CONFIG.appBaseUrl || "https://mymoney.nileshbarela.site";
         const inviteLink = `${appBaseUrl}/#register?invite=${tokenHash}&email=${encodeURIComponent(contact.email)}`;
@@ -115946,8 +116604,8 @@ async function handleApiRequest(req, res) {
             if (tokenRes.rows[0].expires_at) expiresAt = tokenRes.rows[0].expires_at;
           }
           if (!pairingToken) {
-            pairingToken = crypto31.randomBytes(32).toString("hex");
-            pairingCode = `MM-${crypto31.randomBytes(3).toString("hex").toUpperCase()}`;
+            pairingToken = crypto32.randomBytes(32).toString("hex");
+            pairingCode = `MM-${crypto32.randomBytes(3).toString("hex").toUpperCase()}`;
             await query(
               `INSERT INTO public.qr_pairing_tokens (user_id, pairing_token, pairing_code, is_single_use, expires_at)
              VALUES ($1, $2, $3, FALSE, $4)`,
@@ -116133,8 +116791,8 @@ async function handleApiRequest(req, res) {
         }
         try {
           await query("UPDATE public.qr_pairing_tokens SET used = TRUE WHERE user_id = $1", [authUser.id]);
-          const pairingToken = crypto31.randomBytes(32).toString("hex");
-          const pairingCode = `MM-${crypto31.randomBytes(3).toString("hex").toUpperCase()}`;
+          const pairingToken = crypto32.randomBytes(32).toString("hex");
+          const pairingCode = `MM-${crypto32.randomBytes(3).toString("hex").toUpperCase()}`;
           const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1e3);
           await query(
             `INSERT INTO public.qr_pairing_tokens (user_id, pairing_token, pairing_code, is_single_use, expires_at)
@@ -116677,15 +117335,43 @@ async function handleApiRequest(req, res) {
           sendJson6(res, 400, { success: false, message: "Person's name is required." });
           return true;
         }
-        const linkId = crypto31.randomUUID();
+        const linkId = crypto32.randomUUID();
         const nowIso = (/* @__PURE__ */ new Date()).toISOString();
         const client = await pool.connect();
         try {
           await client.query("BEGIN");
           if (isRegisteredCounterpart) {
-            const isInstantQr = verifiedCreationMethod === "qr" || verifiedCreationMethod === "code";
-            const initialLifecycle = isInstantQr ? "confirmed" : "pending_confirmation";
-            const initialConfirmStatus = isInstantQr ? "confirmed" : "pending";
+            let isAlreadyConnected = false;
+            if (verifiedCreationMethod === "manual") {
+              const [connCheck, contactCheck, priorTxCheck] = await Promise.all([
+                client.query(
+                  `SELECT 1 FROM public.user_connections
+                 WHERE ((user_a_id = $1 AND user_b_id = $2) OR (user_a_id = $2 AND user_b_id = $1))
+                   AND status = 'connected' LIMIT 1`,
+                  [authUser.id, registeredUser.id]
+                ).catch(() => ({ rows: [] })),
+                client.query(
+                  `SELECT 1 FROM public.udhar_contacts
+                 WHERE user_id = $1 AND linked_user_id = $2 LIMIT 1`,
+                  [authUser.id, registeredUser.id]
+                ).catch(() => ({ rows: [] })),
+                client.query(
+                  `SELECT 1 FROM public.udhar_transactions
+                 WHERE user_id = $1 AND counterpart_user_id = $2
+                   AND status NOT IN ('cancelled', 'deleted', 'rejected') LIMIT 1`,
+                  [authUser.id, registeredUser.id]
+                ).catch(() => ({ rows: [] }))
+              ]);
+              isAlreadyConnected = connCheck.rows.length > 0 || contactCheck.rows.length > 0 || priorTxCheck.rows.length > 0;
+            }
+            const initialStatus = resolveSharedUdharInitialStatus({
+              creationMethod: verifiedCreationMethod,
+              isAlreadyConnected
+            });
+            const isInstantQr = initialStatus.autoConfirmedReason === "verified_qr_code";
+            const isAutoConfirmed = !initialStatus.requiresConfirmation;
+            const initialLifecycle = initialStatus.initialLifecycle;
+            const initialConfirmStatus = initialStatus.initialConfirmStatus;
             const packedNotes = packStructuredNote(plainNotes, {
               category,
               payment_method: paymentMethod,
@@ -116693,8 +117379,8 @@ async function handleApiRequest(req, res) {
               attachment_url: attachmentUrl || void 0,
               creation_method: verifiedCreationMethod,
               lifecycle_status: initialLifecycle,
-              accepted_by: isInstantQr ? registeredUser.id : void 0,
-              responded_at: isInstantQr ? nowIso : void 0
+              accepted_by: isAutoConfirmed ? registeredUser.id : void 0,
+              responded_at: isAutoConfirmed ? nowIso : void 0
             });
             const userARes = await client.query(
               `INSERT INTO public.udhar_transactions (
@@ -116775,6 +117461,20 @@ async function handleApiRequest(req, res) {
                 ]
               ).catch(() => {
               });
+            } else if (isAutoConfirmed) {
+              const dirHuman = direction === "gave" ? "You'll Pay" : "You'll Receive";
+              await client.query(
+                `INSERT INTO public.notifications (title, message, type, target_user_id, related_entity_id, actor_user_id, is_active)
+               VALUES ($1, $2, 'udhar_created', $3, $4, $5, TRUE)`,
+                [
+                  `New Udhar Added by ${authUser.full_name}`,
+                  `${authUser.full_name} added an Udhar of \u20B9${amount.toLocaleString("en-IN")} (${dirHuman}). If you did not take this Udhar, you can delete it anytime from People.`,
+                  registeredUser.id,
+                  linkId,
+                  authUser.id
+                ]
+              ).catch(() => {
+              });
             } else {
               const dirHuman = direction === "gave" ? "gave you (You Borrowed)" : "borrowed from you (You Gave)";
               await client.query(
@@ -116792,11 +117492,14 @@ async function handleApiRequest(req, res) {
             }
             await client.query("COMMIT");
             await ensureReciprocalContact(registeredUser.id, authUser, "Friend");
-            await logSecurityEvent(isInstantQr ? "UDHAR_QR_INSTANT_CREATED" : "UDHAR_REQUEST_CREATED", {
-              userId: authUser.id,
-              userEmail: authUser.email,
-              details: { linkId, counterpartId: registeredUser.id, amount, direction, creationMethod: verifiedCreationMethod }
-            });
+            await logSecurityEvent(
+              isInstantQr ? "UDHAR_QR_INSTANT_CREATED" : isAutoConfirmed ? "UDHAR_DIRECT_CONNECTED_CREATED" : "UDHAR_REQUEST_CREATED",
+              {
+                userId: authUser.id,
+                userEmail: authUser.email,
+                details: { linkId, counterpartId: registeredUser.id, amount, direction, creationMethod: verifiedCreationMethod }
+              }
+            );
             const recipientUdharId = userBRes.rows[0]?.id || userARes.rows[0].id;
             if (isInstantQr) {
               const viaLabel = verifiedCreationMethod === "qr" ? "QR code" : "confirmation code";
@@ -116824,6 +117527,20 @@ async function handleApiRequest(req, res) {
                   channels: ["in_app", "push"]
                 })
               ]).catch(() => {
+              });
+            } else if (isAutoConfirmed) {
+              const dirHuman = direction === "gave" ? "You'll Pay" : "You'll Receive";
+              createNotification({
+                userId: registeredUser.id,
+                title: `New Udhar Added by ${authUser.full_name}`,
+                message: `${authUser.full_name} added an Udhar of \u20B9${amount.toLocaleString("en-IN")} (${dirHuman}). If you did not take this Udhar, you can delete it anytime from People.`,
+                category: "udhar",
+                type: "info",
+                deepLink: "people",
+                dedupeKey: `udhar_direct_${linkId}`,
+                metadata: { actionType: "udhar_added_direct", linkId, udharId: recipientUdharId, amount, creationMethod: verifiedCreationMethod },
+                channels: ["in_app", "push"]
+              }).catch(() => {
               });
             } else {
               const dirHuman = direction === "gave" ? "gave you (You Borrowed)" : "borrowed from you (You Gave)";
@@ -116874,9 +117591,10 @@ async function handleApiRequest(req, res) {
             });
             sendJson6(res, 201, {
               success: true,
-              requiresConfirmation: !isInstantQr,
+              requiresConfirmation: initialStatus.requiresConfirmation,
+              autoConfirmed: isAutoConfirmed,
               creationMethod: verifiedCreationMethod,
-              message: isInstantQr ? "Udhaar added successfully." : `Udhaar request sent to ${registeredUser.full_name}. Waiting for recipient confirmation.`,
+              message: isAutoConfirmed ? `Udhar of \u20B9${amount.toLocaleString("en-IN")} with ${registeredUser.full_name} added and synced.` : `Udhaar request sent to ${registeredUser.full_name}. Waiting for recipient confirmation.`,
               transaction: {
                 ...createdRow,
                 status: initialLifecycle,
@@ -117947,29 +118665,53 @@ async function handleApiRequest(req, res) {
             sendJson6(res, 409, { success: false, message: "Cannot settle a disputed transaction. Resolve the dispute first." });
             return true;
           }
+          const origAmount = roundMoney(parseFloat(tx.original_amount) || 0);
+          const existingPaid = roundMoney(parseFloat(tx.paid_amount) || Math.max(0, origAmount - currentBal));
+          const requestedAmount = body?.amount !== void 0 ? body.amount : body?.settle_amount;
+          const calc = computePartialSettlement({
+            originalAmount: origAmount,
+            currentBalance: currentBal,
+            alreadyPaid: existingPaid,
+            requestedAmount
+          });
+          if (!calc.valid) {
+            await client.query("ROLLBACK");
+            sendJson6(res, 400, { success: false, message: calc.error || "Invalid settlement amount." });
+            return true;
+          }
+          const effectiveNotes = (body.notes || (calc.isFullSettlement ? "Settled in full" : `Partial settlement of \u20B9${calc.settledAmount.toLocaleString("en-IN")}`)).trim();
           await client.query(
             `INSERT INTO public.udhar_repayments (
             link_id, udhar_id, recorded_by_user_id, amount, repayment_date, payment_method, notes, status,
             confirmed_at, confirmed_by
           ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'confirmed', NOW(), $8)`,
-            [tx.link_id, tx.id, authUser.id, currentBal, settleDate, paymentMethod, notes, authUser.id]
+            [tx.link_id, tx.id, authUser.id, calc.settledAmount, settleDate, paymentMethod, effectiveNotes, authUser.id]
           );
           await client.query("SAVEPOINT settle_audit_cols");
           try {
-            await client.query(
-              `UPDATE public.udhar_transactions 
-             SET current_balance = 0, paid_amount = original_amount, status = 'settled', settled_at = NOW(), settled_by = $2, updated_at = NOW() 
-             WHERE link_id = $1`,
-              [tx.link_id, authUser.id]
-            );
+            if (calc.isFullSettlement) {
+              await client.query(
+                `UPDATE public.udhar_transactions 
+               SET current_balance = $2, paid_amount = $3, status = 'settled', settled_at = NOW(), settled_by = $4, updated_at = NOW() 
+               WHERE link_id = $1`,
+                [tx.link_id, calc.nextRemainingBalance, calc.nextPaidAmount, authUser.id]
+              );
+            } else {
+              await client.query(
+                `UPDATE public.udhar_transactions 
+               SET current_balance = $2, paid_amount = $3, status = 'confirmed', updated_at = NOW() 
+               WHERE link_id = $1`,
+                [tx.link_id, calc.nextRemainingBalance, calc.nextPaidAmount]
+              );
+            }
             await client.query("RELEASE SAVEPOINT settle_audit_cols");
           } catch {
             await client.query("ROLLBACK TO SAVEPOINT settle_audit_cols");
             await client.query(
               `UPDATE public.udhar_transactions 
-             SET current_balance = 0, paid_amount = original_amount, status = 'settled', settled_at = NOW(), updated_at = NOW() 
+             SET current_balance = $2, paid_amount = $3, status = $4, settled_at = CASE WHEN $4 = 'settled' THEN NOW() ELSE settled_at END, updated_at = NOW() 
              WHERE link_id = $1`,
-              [tx.link_id]
+              [tx.link_id, calc.nextRemainingBalance, calc.nextPaidAmount, calc.nextStatus]
             );
           }
           if (tx.counterpart_user_id) {
@@ -117977,8 +118719,8 @@ async function handleApiRequest(req, res) {
               `INSERT INTO public.notifications (title, message, type, target_user_id, related_entity_id, actor_user_id, is_active)
              VALUES ($1, $2, 'settlement', $3, $4, $5, TRUE)`,
               [
-                `Udhar Settled with ${authUser.full_name}`,
-                `${authUser.full_name} marked the transaction of \u20B9${parseFloat(tx.original_amount).toLocaleString("en-IN")} as fully settled.`,
+                calc.isFullSettlement ? `Udhar Settled with ${authUser.full_name}` : `Partial Udhar Settlement with ${authUser.full_name}`,
+                calc.isFullSettlement ? `${authUser.full_name} marked the transaction of \u20B9${origAmount.toLocaleString("en-IN")} as fully settled.` : `${authUser.full_name} settled \u20B9${calc.settledAmount.toLocaleString("en-IN")} of the \u20B9${origAmount.toLocaleString("en-IN")} Udhar. Remaining balance: \u20B9${calc.nextRemainingBalance.toLocaleString("en-IN")}.`,
                 tx.counterpart_user_id,
                 tx.link_id,
                 authUser.id
@@ -117995,21 +118737,24 @@ async function handleApiRequest(req, res) {
             initiatorEmail: authUser.email,
             counterpartUserId: tx.counterpart_user_id || null,
             counterpartName: tx.counterpart_name,
-            amountSettled: currentBal,
+            amountSettled: calc.settledAmount,
             settlementDate: settleDate,
-            updatedBalance: 0,
+            updatedBalance: calc.nextRemainingBalance,
             direction: tx.direction,
             isLocalOnly: !tx.counterpart_user_id
           }).catch((e2) => console.warn("[Udhar Settled Email Error]:", e2));
-          await logSecurityEvent("UDHAR_SETTLED_IN_FULL", {
+          await logSecurityEvent(calc.isFullSettlement ? "UDHAR_SETTLED_IN_FULL" : "UDHAR_PARTIALLY_SETTLED", {
             userId: authUser.id,
             userEmail: authUser.email,
-            details: { txId, linkId: tx.link_id, settledAmount: currentBal }
+            details: { txId, linkId: tx.link_id, settledAmount: calc.settledAmount, remainingBalance: calc.nextRemainingBalance }
           });
           sendJson6(res, 200, {
             success: true,
-            message: `Transaction with ${tx.counterpart_name} has been settled in full.`,
-            isSettled: true
+            message: calc.isFullSettlement ? `Transaction with ${tx.counterpart_name} has been settled in full.` : `Settled \u20B9${calc.settledAmount.toLocaleString("en-IN")} with ${tx.counterpart_name}. Remaining balance: \u20B9${calc.nextRemainingBalance.toLocaleString("en-IN")}.`,
+            isSettled: calc.isFullSettlement,
+            settledAmount: calc.settledAmount,
+            paidAmount: calc.nextPaidAmount,
+            remainingBalance: calc.nextRemainingBalance
           });
           return true;
         } catch (err) {

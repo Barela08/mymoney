@@ -52,9 +52,9 @@ function getPermissionDisplay(status: NotificationAccessStatus) {
       };
     case 'not_supported':
       return {
-        label: 'Not Supported',
-        className: 'text-amber-700 dark:text-amber-400',
-        icon: <Info className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
+        label: 'Browser Mode (Manual)',
+        className: 'text-sky-700 dark:text-sky-400',
+        icon: <Info className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />,
       };
     default:
       return {
@@ -253,7 +253,9 @@ export const UpiAutoDetectionSettings: React.FC<UpiAutoDetectionSettingsProps> =
               Detection service
             </p>
             <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 capitalize">
-              {serviceStatus}
+              {serviceStatus === 'unavailable' && permissionStatus === 'not_supported'
+                ? 'Quick-Add Ready (Web)'
+                : serviceStatus}
             </p>
           </div>
 

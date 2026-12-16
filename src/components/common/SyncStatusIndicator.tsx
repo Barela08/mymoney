@@ -94,10 +94,11 @@ export const SyncStatusIndicator: React.FC<SyncStatusIndicatorProps> = ({
         onClick={() => setIsOpen((prev) => !prev)}
         aria-label={`System Status: ${statusText}. Click to view synchronization details`}
         aria-expanded={isOpen}
-        className={`inline-flex items-center gap-1.5 h-9 px-2.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer select-none focus:outline-none focus:ring-2 focus:ring-emerald-500/50 ${badgeColor}`}
+        className={`relative inline-flex items-center justify-center sm:justify-start gap-1.5 h-9 w-9 sm:w-auto sm:px-2.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer select-none focus:outline-none focus:ring-2 focus:ring-emerald-500/50 ${badgeColor}`}
       >
-        <span className={`w-2 h-2 rounded-full shrink-0 ${dotColor}`} />
-        <IconComponent className={`w-3.5 h-3.5 shrink-0 ${isSyncing || isManualSyncing ? 'animate-spin' : ''}`} />
+        <span className={`hidden sm:inline-block w-2 h-2 rounded-full shrink-0 ${dotColor}`} />
+        <IconComponent className={`w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0 ${isSyncing || isManualSyncing ? 'animate-spin' : ''}`} />
+        <span className={`sm:hidden absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full ${dotColor}`} />
         {!compact && <span className="hidden sm:inline font-mono tracking-tight">{statusText}</span>}
       </button>
 

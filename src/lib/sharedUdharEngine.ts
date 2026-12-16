@@ -1264,16 +1264,24 @@ export function unpackStructuredNote(rawNote: string | null | undefined): {
   if (!rawNote || typeof rawNote !== 'string') {
     return { note: '', meta: {} };
   }
-  const idx = rawNote.indexOf(META_MARKER);
+  const inlineMarker = '<!--MM_META:';
+  let idx = rawNote.indexOf(META_MARKER);
+  let markerLen = META_MARKER.length;
+  if (idx === -1) {
+    idx = rawNote.indexOf(inlineMarker);
+    markerLen = inlineMarker.length;
+  }
   if (idx === -1) {
     return { note: rawNote.trim(), meta: {} };
   }
-  const endIdx = rawNote.indexOf(META_END, idx + META_MARKER.length);
+  const endIdx = rawNote.indexOf(META_END, idx + markerLen);
   if (endIdx === -1) {
     return { note: rawNote.trim(), meta: {} };
   }
-  const notePart = rawNote.slice(0, idx).trim();
-  const jsonPart = rawNote.slice(idx + META_MARKER.length, endIdx);
+  const beforePart = rawNote.slice(0, idx).trim();
+  const afterPart = rawNote.slice(endIdx + META_END.length).trim();
+  const notePart = [beforePart, afterPart].filter(Boolean).join('\n').trim();
+  const jsonPart = rawNote.slice(idx + markerLen, endIdx);
   try {
     const parsed = JSON.parse(jsonPart);
     if (parsed && typeof parsed === 'object') {
@@ -1488,3 +1496,270 @@ export function resolveUniqueContactName(
     resolvedName: `${cleanName} (${suffix})`,
   };
 }
+
+// ============================================================================
+// Connected-Person Auto-Confirmation, Partial Settlement & "Not Taken" Rules
+// ============================================================================
+
+export interface SharedUdharInitialStatusInput {
+  creationMethod: UdharCreationMethod;
+  isAlreadyConnected: boolean;
+}
+
+export interface SharedUdharInitialStatusResult {
+  initialLifecycle: 'confirmed' | 'pending_confirmation';
+  initialConfirmStatus: 'confirmed' | 'pending';
+  requiresConfirmation: boolean;
+  autoConfirmedReason: 'verified_qr_code' | 'already_connected' | null;
+}
+
+/**
+ * Once two users are already connected in People (or verified via QR/code),
+ * new Udhar entries auto-confirm immediately without sending a pending approval request.
+ * Either participant can still mark an entry as "Didn't take this Udhar" and delete it.
+ */
+export function resolveSharedUdharInitialStatus(
+  input: SharedUdharInitialStatusInput
+): SharedUdharInitialStatusResult {
+  const isInstantQr = input.creationMethod === 'qr' || input.creationMethod === 'code';
+  if (isInstantQr) {
+    return {
+      initialLifecycle: 'confirmed',
+      initialConfirmStatus: 'confirmed',
+      requiresConfirmation: false,
+      autoConfirmedReason: 'verified_qr_code',
+    };
+  }
+  if (input.isAlreadyConnected) {
+    return {
+      initialLifecycle: 'confirmed',
+      initialConfirmStatus: 'confirmed',
+      requiresConfirmation: false,
+      autoConfirmedReason: 'already_connected',
+    };
+  }
+  return {
+    initialLifecycle: 'pending_confirmation',
+    initialConfirmStatus: 'pending',
+    requiresConfirmation: true,
+    autoConfirmedReason: null,
+  };
+}
+
+export interface PartialSettlementInput {
+  originalAmount: number;
+  currentBalance: number;
+  alreadyPaid?: number;
+  requestedAmount?: number | string | null;
+}
+
+export interface PartialSettlementResult {
+  valid: boolean;
+  error?: string;
+  settledAmount: number;
+  nextPaidAmount: number;
+  nextRemainingBalance: number;
+  isFullSettlement: boolean;
+  nextStatus: 'confirmed' | 'settled';
+}
+
+/**
+ * Pure calculation for settling either the full remaining amount OR any partial amount
+ * (e.g. settling ₹50 out of ₹100 leaves ₹50 remaining and keeps status active/partially settled).
+ */
+export function computePartialSettlement(
+  input: PartialSettlementInput
+): PartialSettlementResult {
+  const originalAmount = roundMoney(Math.max(0, Number(input.originalAmount) || 0));
+  const currentBalance = roundMoney(Math.max(0, Number(input.currentBalance) || 0));
+  const existingPaid =
+    input.alreadyPaid !== undefined && Number.isFinite(Number(input.alreadyPaid))
+      ? roundMoney(Math.max(0, Number(input.alreadyPaid)))
+      : roundMoney(Math.max(0, originalAmount - currentBalance));
+
+  if (currentBalance <= 0.01) {
+    return {
+      valid: false,
+      error: 'This transaction is already fully settled.',
+      settledAmount: 0,
+      nextPaidAmount: originalAmount || existingPaid,
+      nextRemainingBalance: 0,
+      isFullSettlement: true,
+      nextStatus: 'settled',
+    };
+  }
+
+  const hasCustomAmount =
+    input.requestedAmount !== undefined &&
+    input.requestedAmount !== null &&
+    String(input.requestedAmount).trim() !== '';
+
+  const rawRequested = hasCustomAmount ? Number(input.requestedAmount) : currentBalance;
+  if (!Number.isFinite(rawRequested) || rawRequested <= 0) {
+    return {
+      valid: false,
+      error: 'Settlement amount must be greater than ₹0.',
+      settledAmount: 0,
+      nextPaidAmount: existingPaid,
+      nextRemainingBalance: currentBalance,
+      isFullSettlement: false,
+      nextStatus: 'confirmed',
+    };
+  }
+
+  if (rawRequested > currentBalance + 0.01) {
+    return {
+      valid: false,
+      error: `Settlement amount (₹${roundMoney(rawRequested)}) cannot exceed remaining balance (₹${currentBalance}).`,
+      settledAmount: 0,
+      nextPaidAmount: existingPaid,
+      nextRemainingBalance: currentBalance,
+      isFullSettlement: false,
+      nextStatus: 'confirmed',
+    };
+  }
+
+  const settledAmount = roundMoney(Math.min(currentBalance, rawRequested));
+  const rawRemaining = roundMoney(Math.max(0, currentBalance - settledAmount));
+  const isFullSettlement = rawRemaining <= 0.01;
+  const nextRemainingBalance = isFullSettlement ? 0 : rawRemaining;
+  const nextPaidAmount = isFullSettlement
+    ? originalAmount > 0
+      ? originalAmount
+      : roundMoney(existingPaid + settledAmount)
+    : roundMoney(Math.min(originalAmount > 0 ? originalAmount : existingPaid + settledAmount, existingPaid + settledAmount));
+
+  return {
+    valid: true,
+    settledAmount,
+    nextPaidAmount,
+    nextRemainingBalance,
+    isFullSettlement,
+    nextStatus: isFullSettlement ? 'settled' : 'confirmed',
+  };
+}
+
+export interface PersonSettlementAllocationEntry {
+  id: string;
+  remainingBalance: number;
+}
+
+export interface PersonSettlementAllocationResult {
+  valid: boolean;
+  error?: string;
+  totalRemainingBefore: number;
+  totalAllocated: number;
+  remainingAfter: number;
+  isFullSettlement: boolean;
+  allocations: Array<{ id: string; amount: number; isFullForEntry: boolean }>;
+}
+
+/**
+ * Allocates a person-level partial or full settlement (e.g., ₹50 out of ₹100) FIFO
+ * across open Udhar entries with that person.
+ */
+export function allocatePersonPartialSettlement(
+  openEntries: PersonSettlementAllocationEntry[],
+  requestedAmount?: number | string | null
+): PersonSettlementAllocationResult {
+  const validEntries = (openEntries || [])
+    .map((e) => ({ id: e.id, remainingBalance: roundMoney(Math.max(0, Number(e.remainingBalance) || 0)) }))
+    .filter((e) => e.remainingBalance > 0.01);
+
+  const totalRemainingBefore = roundMoney(
+    validEntries.reduce((sum, e) => sum + e.remainingBalance, 0)
+  );
+
+  if (totalRemainingBefore <= 0.01) {
+    return {
+      valid: false,
+      error: 'No pending balance left to settle.',
+      totalRemainingBefore: 0,
+      totalAllocated: 0,
+      remainingAfter: 0,
+      isFullSettlement: true,
+      allocations: [],
+    };
+  }
+
+  const hasCustomAmount =
+    requestedAmount !== undefined &&
+    requestedAmount !== null &&
+    String(requestedAmount).trim() !== '';
+
+  const rawRequested = hasCustomAmount ? Number(requestedAmount) : totalRemainingBefore;
+  if (!Number.isFinite(rawRequested) || rawRequested <= 0) {
+    return {
+      valid: false,
+      error: 'Settlement amount must be greater than ₹0.',
+      totalRemainingBefore,
+      totalAllocated: 0,
+      remainingAfter: totalRemainingBefore,
+      isFullSettlement: false,
+      allocations: [],
+    };
+  }
+
+  if (rawRequested > totalRemainingBefore + 0.01) {
+    return {
+      valid: false,
+      error: `Settlement amount (₹${roundMoney(rawRequested)}) cannot exceed total pending balance (₹${totalRemainingBefore}).`,
+      totalRemainingBefore,
+      totalAllocated: 0,
+      remainingAfter: totalRemainingBefore,
+      isFullSettlement: false,
+      allocations: [],
+    };
+  }
+
+  let leftToAllocate = roundMoney(Math.min(totalRemainingBefore, rawRequested));
+  const allocations: Array<{ id: string; amount: number; isFullForEntry: boolean }> = [];
+
+  for (const entry of validEntries) {
+    if (leftToAllocate <= 0.01) break;
+    const take = roundMoney(Math.min(entry.remainingBalance, leftToAllocate));
+    if (take > 0.01) {
+      const isFullForEntry = roundMoney(entry.remainingBalance - take) <= 0.01;
+      allocations.push({ id: entry.id, amount: take, isFullForEntry });
+      leftToAllocate = roundMoney(Math.max(0, leftToAllocate - take));
+    }
+  }
+
+  const totalAllocated = roundMoney(allocations.reduce((sum, a) => sum + a.amount, 0));
+  const remainingAfter = roundMoney(Math.max(0, totalRemainingBefore - totalAllocated));
+  const isFullSettlement = remainingAfter <= 0.01;
+
+  return {
+    valid: true,
+    totalRemainingBefore,
+    totalAllocated,
+    remainingAfter: isFullSettlement ? 0 : remainingAfter,
+    isFullSettlement,
+    allocations,
+  };
+}
+
+/**
+ * Checks whether a participant can mark an active Udhar entry as
+ * "Didn't take this Udhar" and delete it from both accounts.
+ */
+export function canMarkUdharNotTaken(tx: {
+  status: string;
+  deleted_at?: string | null;
+  notes?: string | null;
+  counterpart_user_id?: string | null;
+  is_initiator?: boolean | null;
+}): { allowed: boolean; reason?: string } {
+  const lifecycle = normalizeUdharLifecycleStatus(tx);
+  if (lifecycle === 'deleted' || lifecycle === 'cancelled' || lifecycle === 'rejected') {
+    return { allowed: false, reason: 'This Udhar entry is already removed or cancelled.' };
+  }
+  if (lifecycle === 'disputed') {
+    return { allowed: false, reason: 'This Udhar entry is already under dispute.' };
+  }
+  if (lifecycle === 'settled') {
+    return { allowed: false, reason: 'Settled Udhar entries cannot be marked as not taken.' };
+  }
+  return { allowed: true };
+}
+

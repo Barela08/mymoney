@@ -87,7 +87,7 @@ interface ExpenseContextType {
   undoLastDelete: () => Promise<boolean>;
 
   // Udhar & People Settlement
-  settlePersonUdhar: (personName: string, notes?: string) => Promise<Transaction>;
+  settlePersonUdhar: (personName: string, notes?: string, amount?: number) => Promise<Transaction>;
   clearPersonTransactions: (personName: string) => Promise<boolean>;
   permanentDeletePersonTransactions: (personName: string) => Promise<boolean>;
   permanentDeleteMultipleTransactions: (ids: string[]) => Promise<boolean>;
@@ -1493,7 +1493,11 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // -------------------------------------------------------------
   // SETTLE & CLEAR PERSON UDHAR (उधार चुकता / FULL SETTLEMENT)
   // -------------------------------------------------------------
-  const settlePersonUdhar = async (personName: string, customNotes?: string): Promise<Transaction> => {
+  const settlePersonUdhar = async (
+    personName: string,
+    customNotes?: string,
+    customAmount?: number
+  ): Promise<Transaction> => {
     if (!user) {
       throw new SecurityAuthorizationError('Authentication required to settle transactions.');
     }
@@ -1510,13 +1514,34 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
 
     const isOwed = balance > 0; // We gave money, person is returning it (Income/Received)
-    const amountToSettle = Math.abs(balance);
+    const maxAmount = Math.round(Math.abs(balance) * 100) / 100;
+    const requested =
+      customAmount !== undefined && Number.isFinite(customAmount)
+        ? Math.round(customAmount * 100) / 100
+        : maxAmount;
+
+    if (requested <= 0) {
+      throw new Error('Settlement amount must be greater than ₹0.');
+    }
+    if (requested > maxAmount + 0.01) {
+      throw new Error(`Settlement amount (₹${requested}) cannot exceed remaining balance (₹${maxAmount}).`);
+    }
+
+    const amountToSettle = Math.min(maxAmount, requested);
+    const remainingAfter = Math.max(0, Math.round((maxAmount - amountToSettle) * 100) / 100);
+    const isFullSettlement = remainingAfter <= 0.01;
     const subcategory = isOwed ? 'money_received' : 'money_given';
     const type = isOwed ? 'income' : 'expense';
-    const title = isOwed
-      ? `Full Udhar Cleared by ${cleanName}`
-      : `Full Udhar Cleared to ${cleanName}`;
-    const description = `Account settled in full. Balance cleared to ₹0.`;
+    const title = isFullSettlement
+      ? isOwed
+        ? `Full Udhar Cleared by ${cleanName}`
+        : `Full Udhar Cleared to ${cleanName}`
+      : isOwed
+        ? `Partial Udhar Settled by ${cleanName}`
+        : `Partial Udhar Settled to ${cleanName}`;
+    const description = isFullSettlement
+      ? `Account settled in full. Balance cleared to ₹0.`
+      : `Partial settlement of ₹${amountToSettle.toLocaleString('en-IN')}. Remaining balance: ₹${remainingAfter.toLocaleString('en-IN')}.`;
 
     const tx = await addTransaction({
       category: 'people',
@@ -1528,7 +1553,11 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
       person_name: cleanName,
       transaction_date: getCurrentISTDate(),
       transaction_time: getCurrentISTTime(),
-      notes: customNotes || 'Udhar Complete / Cleared (हिसाब चुकता)',
+      notes:
+        customNotes ||
+        (isFullSettlement
+          ? 'Udhar Complete / Cleared (हिसाब चुकता)'
+          : `Partial Settlement (₹${amountToSettle.toLocaleString('en-IN')} settled, ₹${remainingAfter.toLocaleString('en-IN')} remaining)`),
     });
 
     return tx;

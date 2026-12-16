@@ -42,6 +42,8 @@ import {
   extractPendingConnectionRequestsFromNotifications,
   resolveUniqueContactName,
   isValidUuid,
+  resolveSharedUdharInitialStatus,
+  computePartialSettlement,
   type UdharCreationMethod,
 } from '../src/lib/sharedUdharEngine.js';
 
@@ -3095,9 +3097,35 @@ export async function createUdharTransactionRest(authUser: AuthenticatedUser, bo
   const nowIso = new Date().toISOString();
 
   if (registeredUser) {
-    const isInstantQr = verifiedCreationMethod === 'qr' || verifiedCreationMethod === 'code';
-    const initialLifecycle = isInstantQr ? 'confirmed' : 'pending_confirmation';
-    const initialConfirmStatus = isInstantQr ? 'confirmed' : 'pending';
+    // Check if the two users are already connected (connection, linked contact, or prior shared Udhar)
+    let isAlreadyConnected = false;
+    if (verifiedCreationMethod === 'manual') {
+      const [connCheck, contactCheck, priorTxCheck] = await Promise.all([
+        sbRest<any[]>(
+          `user_connections?or=(and(user_a_id.eq.${encodeURIComponent(authUser.id)},user_b_id.eq.${encodeURIComponent(registeredUser.id)}),and(user_a_id.eq.${encodeURIComponent(registeredUser.id)},user_b_id.eq.${encodeURIComponent(authUser.id)}))&status=eq.connected&select=id&limit=1`
+        ).catch(() => ({ ok: false, data: null })),
+        sbRest<any[]>(
+          `udhar_contacts?user_id=eq.${encodeURIComponent(authUser.id)}&linked_user_id=eq.${encodeURIComponent(registeredUser.id)}&select=id&limit=1`
+        ).catch(() => ({ ok: false, data: null })),
+        sbRest<any[]>(
+          `udhar_transactions?user_id=eq.${encodeURIComponent(authUser.id)}&counterpart_user_id=eq.${encodeURIComponent(registeredUser.id)}&status=not.in.(cancelled,deleted,rejected)&select=id&limit=1`
+        ).catch(() => ({ ok: false, data: null })),
+      ]);
+      isAlreadyConnected = Boolean(
+        (connCheck.ok && Array.isArray(connCheck.data) && connCheck.data.length > 0) ||
+        (contactCheck.ok && Array.isArray(contactCheck.data) && contactCheck.data.length > 0) ||
+        (priorTxCheck.ok && Array.isArray(priorTxCheck.data) && priorTxCheck.data.length > 0)
+      );
+    }
+
+    const initialStatus = resolveSharedUdharInitialStatus({
+      creationMethod: verifiedCreationMethod,
+      isAlreadyConnected,
+    });
+    const isInstantQr = initialStatus.autoConfirmedReason === 'verified_qr_code';
+    const isAutoConfirmed = !initialStatus.requiresConfirmation;
+    const initialLifecycle = initialStatus.initialLifecycle;
+    const initialConfirmStatus = initialStatus.initialConfirmStatus;
 
     const packedNotes = packStructuredNote(plainNotes, {
       category,
@@ -3106,8 +3134,8 @@ export async function createUdharTransactionRest(authUser: AuthenticatedUser, bo
       attachment_url: attachmentUrl || undefined,
       creation_method: verifiedCreationMethod,
       lifecycle_status: initialLifecycle,
-      accepted_by: isInstantQr ? registeredUser.id : undefined,
-      responded_at: isInstantQr ? nowIso : undefined,
+      accepted_by: isAutoConfirmed ? registeredUser.id : undefined,
+      responded_at: isAutoConfirmed ? nowIso : undefined,
     });
 
     const counterpartDirection = direction === 'gave' ? 'took' : 'gave';
@@ -3217,8 +3245,29 @@ export async function createUdharTransactionRest(authUser: AuthenticatedUser, bo
           },
         }),
       ]);
+    } else if (isAutoConfirmed) {
+      // Already-connected user: confirmed immediately with zero approval friction; recipient can still delete if not taken
+      const dirHuman = direction === 'gave' ? "You'll Pay" : "You'll Receive";
+      await createTargetedNotificationRest({
+        targetUserId: registeredUser.id,
+        actorUserId: authUser.id,
+        title: `New Udhar Added by ${authUser.full_name}`,
+        message: `${authUser.full_name} added an Udhar of ₹${amount.toLocaleString('en-IN')} (${dirHuman}). If you did not take this Udhar, you can delete it anytime from People.`,
+        type: 'udhar_created',
+        relatedEntityId: linkId,
+        dedupeKey: `udhar_direct_${linkId}`,
+        metadata: {
+          actionType: 'udhar_added_direct',
+          linkId,
+          udharId: createdUserB.id,
+          senderName: authUser.full_name,
+          amount,
+          direction: counterpartDirection,
+          creationMethod: verifiedCreationMethod,
+        },
+      });
     } else {
-      // Method A: Notify User B ONLY that confirmation is requested
+      // First-time unconnected user: notify recipient that confirmation is requested
       const dirHuman = direction === 'gave' ? 'gave you (You Borrowed)' : 'borrowed from you (You Gave)';
       await createTargetedNotificationRest({
         targetUserId: registeredUser.id,
@@ -3266,10 +3315,11 @@ export async function createUdharTransactionRest(authUser: AuthenticatedUser, bo
       status: 201,
       body: {
         success: true,
-        requiresConfirmation: !isInstantQr,
+        requiresConfirmation: initialStatus.requiresConfirmation,
+        autoConfirmed: isAutoConfirmed,
         creationMethod: verifiedCreationMethod,
-        message: isInstantQr
-          ? `Udhaar added successfully.`
+        message: isAutoConfirmed
+          ? `Udhar of ₹${amount.toLocaleString('en-IN')} with ${registeredUser.full_name} added and synced.`
           : `Udhaar request sent to ${registeredUser.full_name}. Waiting for recipient confirmation.`,
         transaction: enrichTransactionRow(createdUserA, userMap, [], []),
         isLinked: true,
@@ -4264,39 +4314,65 @@ export async function settleUdharRest(authUser: AuthenticatedUser, txId: string,
     return { status: 409, body: { success: false, message: 'Cannot settle a disputed transaction. Resolve the dispute first.' } };
   }
 
+  const origAmount = roundMoney(parseFloat(tx.original_amount) || 0);
+  const existingPaid = roundMoney(parseFloat(tx.paid_amount) || Math.max(0, origAmount - currentBal));
+  const requestedAmount = body?.amount !== undefined ? body.amount : body?.settle_amount;
+  const calc = computePartialSettlement({
+    originalAmount: origAmount,
+    currentBalance: currentBal,
+    alreadyPaid: existingPaid,
+    requestedAmount,
+  });
+
+  if (!calc.valid) {
+    return { status: 400, body: { success: false, message: calc.error || 'Invalid settlement amount.' } };
+  }
+
   const settleDate = body.settlement_date || body.date || new Date().toISOString().split('T')[0];
   const paymentMethod = (body.payment_method || 'UPI').trim();
-  const notes = (body.notes || 'Settled in full').trim();
+  const notes = (
+    body.notes ||
+    (calc.isFullSettlement
+      ? 'Settled in full'
+      : `Partial settlement of ₹${calc.settledAmount.toLocaleString('en-IN')}`)
+  ).trim();
   const nowIso = new Date().toISOString();
+
+  const patchBody: Record<string, any> = {
+    current_balance: calc.nextRemainingBalance,
+    paid_amount: calc.nextPaidAmount,
+    status: calc.nextStatus,
+    updated_at: nowIso,
+  };
+  if (calc.isFullSettlement) {
+    patchBody.settled_at = nowIso;
+    patchBody.settled_by = authUser.id;
+  }
 
   let patchRes = await sbRest<any[]>(
     `udhar_transactions?link_id=eq.${encodeURIComponent(tx.link_id)}&status=not.in.(settled,cancelled,disputed,rejected,pending_confirmation)`,
     {
       method: 'PATCH',
       prefer: 'return=representation',
-      body: {
-        current_balance: 0,
-        paid_amount: parseFloat(tx.original_amount) || 0,
-        status: 'settled',
-        settled_at: nowIso,
-        settled_by: authUser.id,
-        updated_at: nowIso,
-      },
+      body: patchBody,
     }
   );
   if (!patchRes.ok && patchRes.status === 400) {
+    const fallbackBody: Record<string, any> = {
+      current_balance: calc.nextRemainingBalance,
+      paid_amount: calc.nextPaidAmount,
+      status: calc.nextStatus,
+      updated_at: nowIso,
+    };
+    if (calc.isFullSettlement) {
+      fallbackBody.settled_at = nowIso;
+    }
     patchRes = await sbRest<any[]>(
       `udhar_transactions?link_id=eq.${encodeURIComponent(tx.link_id)}&status=not.in.(settled,cancelled,disputed,pending_confirmation)`,
       {
         method: 'PATCH',
         prefer: 'return=representation',
-        body: {
-          current_balance: 0,
-          paid_amount: parseFloat(tx.original_amount) || 0,
-          status: 'settled',
-          settled_at: nowIso,
-          updated_at: nowIso,
-        },
+        body: fallbackBody,
       }
     );
   }
@@ -4314,7 +4390,7 @@ export async function settleUdharRest(authUser: AuthenticatedUser, txId: string,
       link_id: tx.link_id,
       udhar_id: tx.id,
       recorded_by_user_id: authUser.id,
-      amount: currentBal,
+      amount: calc.settledAmount,
       repayment_date: settleDate,
       payment_method: paymentMethod,
       notes,
@@ -4328,8 +4404,12 @@ export async function settleUdharRest(authUser: AuthenticatedUser, txId: string,
     await createTargetedNotificationRest({
       targetUserId: tx.counterpart_user_id,
       actorUserId: authUser.id,
-      title: `Udhar Settled with ${authUser.full_name}`,
-      message: `${authUser.full_name} marked the Udhar of ₹${parseFloat(tx.original_amount).toLocaleString('en-IN')} as fully settled.`,
+      title: calc.isFullSettlement
+        ? `Udhar Settled with ${authUser.full_name}`
+        : `Partial Udhar Settlement with ${authUser.full_name}`,
+      message: calc.isFullSettlement
+        ? `${authUser.full_name} marked the Udhar of ₹${origAmount.toLocaleString('en-IN')} as fully settled.`
+        : `${authUser.full_name} settled ₹${calc.settledAmount.toLocaleString('en-IN')} of the ₹${origAmount.toLocaleString('en-IN')} Udhar. Remaining balance: ₹${calc.nextRemainingBalance.toLocaleString('en-IN')}.`,
       type: 'settlement',
       relatedEntityId: tx.link_id,
     });
@@ -4344,9 +4424,9 @@ export async function settleUdharRest(authUser: AuthenticatedUser, txId: string,
     counterpartUserId: tx.counterpart_user_id || null,
     counterpartName: tx.counterpart_name,
     isLocalOnly: !tx.counterpart_user_id,
-    amountSettled: currentBal,
+    amountSettled: calc.settledAmount,
     settlementDate: settleDate,
-    updatedBalance: 0,
+    updatedBalance: calc.nextRemainingBalance,
     direction: tx.direction,
   }).catch(() => {});
 
@@ -4354,10 +4434,15 @@ export async function settleUdharRest(authUser: AuthenticatedUser, txId: string,
     status: 200,
     body: {
       success: true,
-      message: `Udhar with ${tx.counterpart_name} settled in full.`,
-      isSettled: true,
-      settledAt: nowIso,
-      settledBy: authUser.id,
+      message: calc.isFullSettlement
+        ? `Udhar with ${tx.counterpart_name} settled in full.`
+        : `Settled ₹${calc.settledAmount.toLocaleString('en-IN')} with ${tx.counterpart_name}. Remaining balance: ₹${calc.nextRemainingBalance.toLocaleString('en-IN')}.`,
+      isSettled: calc.isFullSettlement,
+      settledAmount: calc.settledAmount,
+      paidAmount: calc.nextPaidAmount,
+      remainingBalance: calc.nextRemainingBalance,
+      settledAt: calc.isFullSettlement ? nowIso : null,
+      settledBy: calc.isFullSettlement ? authUser.id : null,
     },
   };
 }
@@ -4495,8 +4580,12 @@ export async function cancelUdharRest(authUser: AuthenticatedUser, txId: string,
     await createTargetedNotificationRest({
       targetUserId: tx.counterpart_user_id,
       actorUserId: authUser.id,
-      title: `Udhar Deleted by ${authUser.full_name}`,
-      message: `${authUser.full_name} permanently deleted the shared Udhar entry of ₹${parseFloat(tx.original_amount).toLocaleString('en-IN')}. Both accounts have been updated.`,
+      title: cleanReason
+        ? `Udhar Removed by ${authUser.full_name}`
+        : `Udhar Deleted by ${authUser.full_name}`,
+      message: cleanReason
+        ? `${authUser.full_name} deleted the shared Udhar of ₹${parseFloat(tx.original_amount).toLocaleString('en-IN')} ("${cleanReason}"). Both accounts have been updated.`
+        : `${authUser.full_name} permanently deleted the shared Udhar entry of ₹${parseFloat(tx.original_amount).toLocaleString('en-IN')}. Both accounts have been updated.`,
       type: 'udhar_deleted',
       dedupeKey: `udhar_del_${tx.link_id}`,
       metadata: {
@@ -4504,6 +4593,7 @@ export async function cancelUdharRest(authUser: AuthenticatedUser, txId: string,
         deletedLinkId: tx.link_id,
         deletedTxId: tx.id,
         amount: parseFloat(tx.original_amount) || 0,
+        reason: cleanReason,
       },
     }).catch(() => {});
   }

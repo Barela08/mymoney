@@ -86,7 +86,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     : titles[currentTab] || { title: 'Dashboard', shortTitle: 'Dashboard', subtitle: 'Overview & Main Financial Sections' };
 
   return (
-    <header className="sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 transition-colors">
+    <header className="sticky top-0 z-30 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 transition-colors">
       {showAnnouncement && (
         <div
           className={`px-3 sm:px-6 py-2 text-xs font-semibold flex items-center justify-between gap-2 ${
@@ -163,7 +163,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
         </div>
 
-        {/* Right: Only Account Controls — Settings and Profile */}
+        {/* Right: Account Controls — Compact on mobile so page title never truncates */}
         <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
           {/* Admin Maintenance Mode Indicator */}
           {isAdmin && maintenanceSettings.isEnabled && (
@@ -180,18 +180,17 @@ export const Navbar: React.FC<NavbarProps> = ({
           {/* Real-time Network & Cloud Synchronization Indicator */}
           <SyncStatusIndicator />
 
-          {/* Add Transaction Button */}
+          {/* Add Transaction Button (Desktop/tablet header; mobile uses dedicated FAB & menu) */}
           {onOpenAddModal && (
             <button
               type="button"
               onClick={onOpenAddModal}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white rounded-xl text-xs font-bold shadow-xs transition-all cursor-pointer shrink-0"
+              className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white rounded-xl text-xs font-bold shadow-xs transition-all cursor-pointer shrink-0"
               title="Add Transaction"
               aria-label="Add Transaction"
             >
               <PlusCircle className="w-3.5 h-3.5 stroke-[2.5]" />
-              <span className="hidden sm:inline">Add Transaction</span>
-              <span className="sm:hidden">Add</span>
+              <span>Add Transaction</span>
             </button>
           )}
 

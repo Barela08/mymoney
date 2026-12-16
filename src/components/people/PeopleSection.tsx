@@ -53,6 +53,7 @@ import {
   canAcceptUdhar,
   canCancelUdhar,
   canDeleteRepayment,
+  canMarkUdharNotTaken,
   canRejectUdhar,
   canSenderCancelUdhar,
   getUdharSettlementStatus,
@@ -62,6 +63,7 @@ import { MyUdharQrModal } from './MyUdharQrModal';
 import { ScanQrModal } from './ScanQrModal';
 import { AddUdharModal } from './AddUdharModal';
 import { RepayUdharModal } from './RepayUdharModal';
+import { SettleUdharModal } from './SettleUdharModal';
 import { DisputeModal } from './DisputeModal';
 import { SavedPeopleManagerModal } from './SavedPeopleManagerModal';
 import { PersonDetailsView } from './PersonDetailsView';
@@ -135,6 +137,8 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
   const [quickLocalNotes, setQuickLocalNotes] = useState('');
   const [isSavingQuickLocal, setIsSavingQuickLocal] = useState(false);
   const [selectedTxForRepay, setSelectedTxForRepay] = useState<UdharTransactionItem | null>(null);
+  const [selectedTxForSettle, setSelectedTxForSettle] = useState<UdharTransactionItem | null>(null);
+  const [isSettlingTx, setIsSettlingTx] = useState(false);
   const [selectedTxForDispute, setSelectedTxForDispute] = useState<UdharTransactionItem | null>(null);
   const [selectedTxForDetail, setSelectedTxForDetail] = useState<UdharTransactionItem | null>(null);
   const [initialPersonForAdd, setInitialPersonForAdd] = useState<string | undefined>(undefined);
@@ -148,8 +152,8 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
   } | null>(null);
 
   const [pendingConfirmAction, setPendingConfirmAction] = useState<
-    | { type: 'settle_single'; tx: UdharTransactionItem }
     | { type: 'delete_single'; tx: UdharTransactionItem }
+    | { type: 'not_taken_delete'; tx: UdharTransactionItem }
     | { type: 'delete_repayment'; tx: UdharTransactionItem; rep: UdharRepayment }
     | { type: 'reject_request'; tx: UdharTransactionItem }
     | { type: 'cancel_request'; tx: UdharTransactionItem }
@@ -237,22 +241,50 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
     };
   }, [fetchUdharData, refreshTransactions, refreshNotifications]);
 
+  const handleSettleFeedTxConfirm = async (notes?: string, amount?: number) => {
+    if (!selectedTxForSettle || isSettlingTx) return;
+    try {
+      setIsSettlingTx(true);
+      const res = await udharDeletionApi.settleUdharTransaction(selectedTxForSettle.id, {
+        amount,
+        notes,
+      });
+      if (res.success) {
+        toast.success(
+          res.isSettled ? 'Transaction Settled' : 'Partial Settlement Saved',
+          res.message ||
+            (res.isSettled
+              ? 'This Udhar entry is now marked settled.'
+              : `Remaining balance: ${formatINR(res.remainingBalance ?? 0)}`)
+        );
+        setSelectedTxForSettle(null);
+        await fetchUdharData();
+        await refreshTransactions();
+        await refreshNotifications();
+      }
+    } catch (err: any) {
+      toast.error('Settlement Failed', err?.message || 'Unable to settle this Udhar entry.');
+    } finally {
+      setIsSettlingTx(false);
+    }
+  };
+
   const executePendingConfirmAction = async () => {
     if (!pendingConfirmAction || confirmBusy) return;
     setConfirmBusy(true);
     try {
-      if (pendingConfirmAction.type === 'settle_single') {
-        const res = await udharDeletionApi.settleUdharTransaction(pendingConfirmAction.tx.id);
+      if (pendingConfirmAction.type === 'delete_single' || pendingConfirmAction.type === 'not_taken_delete') {
+        const reasonText =
+          pendingConfirmAction.type === 'not_taken_delete'
+            ? rejectReasonInput.trim() || 'I did not take this Udhar'
+            : undefined;
+        const res = await udharDeletionApi.cancelUdharTransaction(pendingConfirmAction.tx.id, reasonText);
         if (res.success) {
-          toast.success('Transaction Settled', res.message || 'This Udhar entry is now marked settled.');
-          await fetchUdharData();
-          await refreshTransactions();
-          await refreshNotifications();
-        }
-      } else if (pendingConfirmAction.type === 'delete_single') {
-        const res = await udharDeletionApi.cancelUdharTransaction(pendingConfirmAction.tx.id);
-        if (res.success) {
-          toast.success('Transaction Deleted', res.message || 'Udhar entry deleted and totals recalculated.');
+          toast.success(
+            pendingConfirmAction.type === 'not_taken_delete' ? 'Udhar Removed (Not Taken)' : 'Transaction Deleted',
+            res.message || 'Udhar entry removed from both accounts and totals recalculated.'
+          );
+          setRejectReasonInput('');
           setPendingConfirmAction(null);
           void Promise.all([fetchUdharData(), refreshTransactions(), refreshNotifications()]);
           return;
@@ -2025,16 +2057,32 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
                             {isGave && (
                               <button
                                 type="button"
-                                onClick={() => setPendingConfirmAction({ type: 'settle_single', tx })}
+                                onClick={() => setSelectedTxForSettle(tx)}
                                 data-testid={`udhar-feed-settle-btn-${tx.id}`}
                                 className="px-3 py-1.5 bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-900 dark:text-white rounded-xl text-xs font-bold transition-colors flex items-center gap-1 cursor-pointer"
-                                title="Mark only this Udhar entry as settled (Lender only)"
+                                title="Settle full or partial amount (e.g. ₹50 of ₹100)"
                               >
                                 <CheckCircle2 className="w-3.5 h-3.5" />
                                 <span>Settle</span>
                               </button>
                             )}
                           </>
+                        )}
+
+                        {!isSettled && !isPendingConfirm && !isRejectedOrCancelled && canMarkUdharNotTaken(tx).allowed && deleteGuard.allowed && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRejectReasonInput('');
+                              setPendingConfirmAction({ type: 'not_taken_delete', tx });
+                            }}
+                            data-testid={`udhar-feed-not-taken-btn-${tx.id}`}
+                            className="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/70 rounded-xl text-xs font-bold transition-colors flex items-center gap-1 cursor-pointer"
+                            title="Didn't take this Udhar? Remove it from both accounts"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                            <span>Didn&apos;t Take (Delete)</span>
+                          </button>
                         )}
 
                         {!isPendingConfirm && deleteGuard.allowed && (
@@ -2267,6 +2315,18 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
 
       {sharedProfileModals}
 
+      {selectedTxForSettle && (
+        <SettleUdharModal
+          isOpen={Boolean(selectedTxForSettle)}
+          personName={selectedTxForSettle.counterpart_name}
+          subtitle={selectedTxForSettle.description || selectedTxForSettle.notes || undefined}
+          balance={getUdharSettlementStatus(selectedTxForSettle).remainingAmount}
+          isLoading={isSettlingTx}
+          onConfirm={handleSettleFeedTxConfirm}
+          onClose={() => setSelectedTxForSettle(null)}
+        />
+      )}
+
       {pendingConfirmAction && (
         <ModalPortal>
           <div
@@ -2282,8 +2342,8 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
             >
             <div>
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                {pendingConfirmAction.type === 'settle_single'
-                  ? 'Settle This Udhar Transaction?'
+                {pendingConfirmAction.type === 'not_taken_delete'
+                  ? "Didn't Take This Udhar? Delete Entry"
                   : pendingConfirmAction.type === 'reject_request'
                     ? 'Are you sure you want to reject this Udhaar request?'
                     : pendingConfirmAction.type === 'cancel_request'
@@ -2293,15 +2353,13 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
                         : 'Delete This Repayment?'}
               </h3>
               <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                {pendingConfirmAction.type === 'settle_single' ? (
+                {pendingConfirmAction.type === 'not_taken_delete' ? (
                   <>
-                    Only this single Udhar entry of{' '}
-                    <strong>{formatINR(parseFloat(String(pendingConfirmAction.tx.current_balance)) || 0)}</strong>{' '}
-                    with <strong>{pendingConfirmAction.tx.counterpart_name}</strong>
-                    {pendingConfirmAction.tx.description || pendingConfirmAction.tx.notes
-                      ? ` (“${pendingConfirmAction.tx.description || pendingConfirmAction.tx.notes}”)`
-                      : ''}{' '}
-                    will be marked as <strong>Settled</strong>. Other pending entries will stay untouched.
+                    Mark this Udhar of{' '}
+                    <strong>{formatINR(parseFloat(String(pendingConfirmAction.tx.original_amount)) || 0)}</strong>{' '}
+                    with <strong>{pendingConfirmAction.tx.counterpart_name}</strong> as <strong>not taken</strong> and
+                    delete it? It will be removed from both accounts immediately and{' '}
+                    <strong>{pendingConfirmAction.tx.counterpart_name}</strong> will be notified.
                   </>
                 ) : pendingConfirmAction.type === 'reject_request' ? (
                   <>
@@ -2348,11 +2406,15 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
                 )}
               </p>
 
-              {pendingConfirmAction.type === 'reject_request' && (
+              {(pendingConfirmAction.type === 'reject_request' || pendingConfirmAction.type === 'not_taken_delete') && (
                 <div className="mt-3">
                   <input
                     type="text"
-                    placeholder="Reason for rejecting (optional)..."
+                    placeholder={
+                      pendingConfirmAction.type === 'not_taken_delete'
+                        ? 'Reason (optional — defaults to "I did not take this Udhar")...'
+                        : 'Reason for rejecting (optional)...'
+                    }
                     value={rejectReasonInput}
                     disabled={confirmBusy}
                     onChange={(e) => setRejectReasonInput(e.target.value)}
@@ -2364,7 +2426,10 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
             <div className="flex items-center justify-end gap-2 pt-1">
               <button
                 type="button"
-                onClick={() => setPendingConfirmAction(null)}
+                onClick={() => {
+                  setPendingConfirmAction(null);
+                  setRejectReasonInput('');
+                }}
                 disabled={confirmBusy}
                 className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50"
               >
@@ -2375,16 +2440,12 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ onOpenAddModal }) 
                 onClick={executePendingConfirmAction}
                 disabled={confirmBusy}
                 data-testid="udhar-feed-confirm-action-btn"
-                className={`px-4 py-2 rounded-xl text-xs font-bold text-white disabled:opacity-50 cursor-pointer ${
-                  pendingConfirmAction.type === 'settle_single'
-                    ? 'bg-emerald-600 hover:bg-emerald-700'
-                    : 'bg-rose-600 hover:bg-rose-700'
-                }`}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-white disabled:opacity-50 cursor-pointer bg-rose-600 hover:bg-rose-700"
               >
                 {confirmBusy
                   ? 'Processing...'
-                  : pendingConfirmAction.type === 'settle_single'
-                    ? 'Confirm Settlement'
+                  : pendingConfirmAction.type === 'not_taken_delete'
+                    ? "Didn't Take — Delete"
                     : pendingConfirmAction.type === 'reject_request'
                       ? 'Confirm Reject'
                       : pendingConfirmAction.type === 'cancel_request'

@@ -553,15 +553,17 @@ export const MobileNav: React.FC<MobileNavProps> = ({
           </button>
         )}
 
-        {/* Floating Add Transaction (+) Button */}
-        <button
-          onClick={onOpenAddModal}
-          className="flex items-center justify-center w-12 h-12 rounded-full bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white shadow-lg border border-emerald-500/30 transition-transform cursor-pointer"
-          aria-label="Add transaction"
-          title="Add transaction"
-        >
-          <Plus className="w-5 h-5 stroke-[2.2]" />
-        </button>
+        {/* Floating Add Transaction (+) Button — hidden on Settings/Profile/Help/Legal so it never overlaps toggle switches */}
+        {!['settings', 'profile', 'help_support', 'legal'].includes(currentTab) && (
+          <button
+            onClick={onOpenAddModal}
+            className="flex items-center justify-center w-12 h-12 rounded-full bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white shadow-lg border border-emerald-500/30 transition-transform cursor-pointer"
+            aria-label="Add transaction"
+            title="Add transaction"
+          >
+            <Plus className="w-5 h-5 stroke-[2.2]" />
+          </button>
+        )}
       </div>
       )}
 
@@ -679,9 +681,9 @@ export const MobileNav: React.FC<MobileNavProps> = ({
             ref={bottomNavRef}
             aria-label="Mobile Navigation"
             data-testid="floating-notch-tab-bar"
-            className="fixed bottom-0 inset-x-0 z-30 lg:hidden pointer-events-none px-2 sm:px-3 pb-[max(0.65rem,env(safe-area-inset-bottom,0px))] pt-1.5"
+            className="fixed bottom-0 inset-x-0 z-30 lg:hidden pointer-events-none px-2 sm:px-3 pb-[max(0.65rem,env(safe-area-inset-bottom,0px))] pt-2 bg-gradient-to-t from-slate-50 via-slate-50/95 to-transparent dark:from-slate-950 dark:via-slate-950/95 dark:to-transparent"
           >
-            <div className="pointer-events-auto relative mx-auto max-w-lg rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200/90 dark:border-slate-700/80 shadow-[0_12px_32px_-8px_rgba(15,23,42,0.22)] dark:shadow-[0_12px_32px_-8px_rgba(0,0,0,0.65)] px-1.5 py-1.5">
+            <div className="pointer-events-auto relative mx-auto max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-[0_12px_32px_-8px_rgba(15,23,42,0.22)] dark:shadow-[0_12px_32px_-8px_rgba(0,0,0,0.75)] px-1.5 py-1.5">
               {/* Smooth Sliding Floating Notch Pill */}
               <div
                 aria-hidden="true"
