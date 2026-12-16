@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Calculator as CalcIcon,
   Percent,
@@ -107,6 +107,13 @@ export const CalculatorSection: React.FC<CalculatorSectionProps> = ({ onOpenAddM
   const [historyList, setHistoryList] = useState<CalculationHistoryRecord[]>([]);
   const [isSavingHistory, setIsSavingHistory] = useState(false);
 
+  // Track whether user edited GST / Offer / Split fields before async settings arrive
+  const userEditedRef = useRef({
+    gstRate: false,
+    discountValue: false,
+    people: false,
+  });
+
   useEffect(() => {
     let mounted = true;
     (async () => {
@@ -116,9 +123,15 @@ export const CalculatorSection: React.FC<CalculatorSectionProps> = ({ onOpenAddM
           fetchCalculationHistory(),
         ]);
         if (!mounted) return;
-        if (settings?.default_gst_percent) setGstRate(String(settings.default_gst_percent));
-        if (settings?.default_offer_percent) setDiscountValue(String(settings.default_offer_percent));
-        if (settings?.default_split_people) setPeople(String(settings.default_split_people));
+        if (settings?.default_gst_percent && !userEditedRef.current.gstRate) {
+          setGstRate(String(settings.default_gst_percent));
+        }
+        if (settings?.default_offer_percent && !userEditedRef.current.discountValue) {
+          setDiscountValue(String(settings.default_offer_percent));
+        }
+        if (settings?.default_split_people && !userEditedRef.current.people) {
+          setPeople(String(settings.default_split_people));
+        }
         setHistoryList(history);
       } catch {
         // Offline / unauthenticated: calculator still works with local defaults.
@@ -246,14 +259,21 @@ export const CalculatorSection: React.FC<CalculatorSectionProps> = ({ onOpenAddM
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
       const target = event.target as HTMLElement | null;
       if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
-      if (target?.tagName === 'BUTTON' && (event.key === 'Enter' || event.key === ' ')) return;
+      if (
+        (target?.tagName === 'BUTTON' || target?.closest('[role="button"], summary')) &&
+        (event.key === 'Enter' || event.key === ' ')
+      ) {
+        return;
+      }
 
       const map: Record<string, string> = {
         Enter: '=',
         '=': '=',
         Backspace: '⌫',
+        Delete: 'AC',
         Escape: 'AC',
         '+': '+',
         '-': '−',
@@ -422,23 +442,33 @@ export const CalculatorSection: React.FC<CalculatorSectionProps> = ({ onOpenAddM
   };
 
   const handleRestore = (item: CalculationHistoryRecord) => {
+    setDisplayError(null);
     const inputs = item.input_values || {};
     if (item.calc_type === 'gst') {
       setActiveMode('gst');
       if (inputs.amount !== undefined) setExpression(String(inputs.amount));
-      if (inputs.gst_percent !== undefined) setGstRate(String(inputs.gst_percent));
+      if (inputs.gst_percent !== undefined) {
+        userEditedRef.current.gstRate = true;
+        setGstRate(String(inputs.gst_percent));
+      }
       if (inputs.type === 'add' || inputs.type === 'remove') setGstOperation(inputs.type);
     } else if (item.calc_type === 'offer') {
       setActiveMode('offer');
       if (inputs.original_amount !== undefined) setExpression(String(inputs.original_amount));
-      if (inputs.discount_value !== undefined) setDiscountValue(String(inputs.discount_value));
+      if (inputs.discount_value !== undefined) {
+        userEditedRef.current.discountValue = true;
+        setDiscountValue(String(inputs.discount_value));
+      }
       if (inputs.discount_type === 'percent' || inputs.discount_type === 'fixed') {
         setDiscountType(inputs.discount_type);
       }
     } else if (item.calc_type === 'split') {
       setActiveMode('split');
       if (inputs.total_amount !== undefined) setExpression(String(inputs.total_amount));
-      if (inputs.people_count !== undefined) setPeople(String(inputs.people_count));
+      if (inputs.people_count !== undefined) {
+        userEditedRef.current.people = true;
+        setPeople(String(inputs.people_count));
+      }
     } else if (item.result_values?.result !== undefined) {
       setActiveMode('normal');
       setExpression(String(item.result_values.result));
@@ -539,7 +569,14 @@ export const CalculatorSection: React.FC<CalculatorSectionProps> = ({ onOpenAddM
 
               <div className="flex flex-wrap items-center gap-1.5">
                 {GST_RATES.map((rate) => (
-                  <Chip key={rate} active={gstRate === String(rate)} onClick={() => setGstRate(String(rate))}>
+                  <Chip
+                    key={rate}
+                    active={gstRate === String(rate)}
+                    onClick={() => {
+                      userEditedRef.current.gstRate = true;
+                      setGstRate(String(rate));
+                    }}
+                  >
                     {rate}%
                   </Chip>
                 ))}
@@ -552,7 +589,10 @@ export const CalculatorSection: React.FC<CalculatorSectionProps> = ({ onOpenAddM
                     max="100"
                     step="any"
                     value={gstRate}
-                    onChange={(event) => setGstRate(event.target.value)}
+                    onChange={(event) => {
+                      userEditedRef.current.gstRate = true;
+                      setGstRate(event.target.value);
+                    }}
                     aria-label="Custom GST rate percentage"
                     className="w-16 rounded-lg border border-slate-600 bg-slate-900 px-2 py-1 text-right font-mono text-xs text-white focus:border-emerald-500 focus:outline-none"
                   />
@@ -616,7 +656,10 @@ export const CalculatorSection: React.FC<CalculatorSectionProps> = ({ onOpenAddM
                     min="0"
                     step="any"
                     value={discountValue}
-                    onChange={(event) => setDiscountValue(event.target.value)}
+                    onChange={(event) => {
+                      userEditedRef.current.discountValue = true;
+                      setDiscountValue(event.target.value);
+                    }}
                     aria-label={discountType === 'percent' ? 'Discount percentage' : 'Discount amount in rupees'}
                     className="w-16 rounded-lg border border-slate-600 bg-slate-900 px-2 py-1 text-right font-mono text-xs text-white focus:border-emerald-500 focus:outline-none"
                   />
@@ -630,7 +673,10 @@ export const CalculatorSection: React.FC<CalculatorSectionProps> = ({ onOpenAddM
                     <Chip
                       key={pct}
                       active={discountValue === String(pct)}
-                      onClick={() => setDiscountValue(String(pct))}
+                      onClick={() => {
+                        userEditedRef.current.discountValue = true;
+                        setDiscountValue(String(pct));
+                      }}
                     >
                       {pct}%
                     </Chip>
@@ -663,7 +709,10 @@ export const CalculatorSection: React.FC<CalculatorSectionProps> = ({ onOpenAddM
                     max={MAX_SPLIT_PEOPLE}
                     step="1"
                     value={people}
-                    onChange={(event) => setPeople(event.target.value)}
+                    onChange={(event) => {
+                      userEditedRef.current.people = true;
+                      setPeople(event.target.value);
+                    }}
                     aria-label="Number of people"
                     className="w-14 rounded-lg border border-slate-600 bg-slate-900 px-2 py-1 text-right font-mono text-xs text-white focus:border-emerald-500 focus:outline-none"
                   />
@@ -769,6 +818,7 @@ export const CalculatorSection: React.FC<CalculatorSectionProps> = ({ onOpenAddM
                 key={id}
                 type="button"
                 aria-pressed={active}
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => toggleMode(id)}
                 className={`flex h-9 items-center justify-center gap-1.5 rounded-xl border text-xs font-bold transition-colors ${
                   active
@@ -793,6 +843,7 @@ export const CalculatorSection: React.FC<CalculatorSectionProps> = ({ onOpenAddM
               <button
                 key={key}
                 type="button"
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => handleKey(key)}
                 aria-label={key === '⌫' ? 'Backspace' : key === 'AC' ? 'Clear all' : key}
                 className={`h-11 rounded-2xl text-base font-bold transition-colors active:scale-95 sm:h-12 ${
@@ -842,9 +893,17 @@ export const CalculatorSection: React.FC<CalculatorSectionProps> = ({ onOpenAddM
                     key={item.id}
                     role="button"
                     tabIndex={0}
-                    onClick={() => handleRestore(item)}
+                    onClick={(event) => {
+                      handleRestore(item);
+                      (event.currentTarget as HTMLElement).blur();
+                    }}
                     onKeyDown={(event) => {
-                      if (event.key === 'Enter' || event.key === ' ') handleRestore(item);
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        handleRestore(item);
+                        (event.currentTarget as HTMLElement).blur();
+                      }
                     }}
                     className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200/70 bg-slate-50 px-2.5 py-1.5 hover:bg-emerald-50 dark:border-slate-800 dark:bg-slate-800/60 dark:hover:bg-emerald-950/40"
                   >
@@ -903,6 +962,7 @@ function Segmented({
           key={option.id}
           type="button"
           aria-pressed={value === option.id}
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => onChange(option.id)}
           className={`rounded-md px-2 py-1 text-[10px] font-bold transition-colors sm:text-[11px] ${
             value === option.id
@@ -929,6 +989,7 @@ function Chip({
   return (
     <button
       type="button"
+      onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
       aria-pressed={active}
       className={`rounded-lg border px-2 py-1 text-[10px] font-bold transition-colors sm:text-[11px] ${

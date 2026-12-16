@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   FileQuestion,
@@ -24,6 +24,8 @@ export const DisputeModal: React.FC<DisputeModalProps> = ({
   const toast = useToast();
   const [reason, setReason] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (isOpen) {
@@ -36,12 +38,12 @@ export const DisputeModal: React.FC<DisputeModalProps> = ({
     if (!isOpen) return;
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !isSubmitting) {
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [isOpen, isSubmitting, onClose]);
+  }, [isOpen, isSubmitting]);
 
   if (!isOpen || !transaction) return null;
 

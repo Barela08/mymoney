@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   ShieldCheck,
   AlertTriangle,
@@ -25,11 +25,32 @@ interface SafeToSpendSectionProps {
   onSelectTab: (tab: NavTab) => void;
 }
 
+type NumericPrefKey =
+  | 'minimumBalanceReserve'
+  | 'emergencyReserve'
+  | 'savingsCommitment'
+  | 'essentialExpenseReserve'
+  | 'expectedRemainingIncome';
+
+function toReserveInputs(p: SafeToSpendPreferences): Record<NumericPrefKey, string> {
+  return {
+    minimumBalanceReserve: String(p.minimumBalanceReserve ?? 0),
+    emergencyReserve: String(p.emergencyReserve ?? 0),
+    savingsCommitment: String(p.savingsCommitment ?? 0),
+    essentialExpenseReserve: String(p.essentialExpenseReserve ?? 0),
+    expectedRemainingIncome: String(p.expectedRemainingIncome ?? 0),
+  };
+}
+
 export const SafeToSpendSection: React.FC<SafeToSpendSectionProps> = ({ onSelectTab }) => {
   const { transactions, summary } = useExpense();
   const toast = useToast();
 
   const [prefs, setPrefs] = useState<SafeToSpendPreferences>(DEFAULT_SAFE_TO_SPEND_PREFS);
+  const [reserveInputs, setReserveInputs] = useState<Record<NumericPrefKey, string>>(() =>
+    toReserveInputs(DEFAULT_SAFE_TO_SPEND_PREFS)
+  );
+  const hasEditedReservesRef = useRef(false);
   const [budgets, setBudgets] = useState<UserBudget[]>([]);
   const [bills, setBills] = useState<RecurringBill[]>([]);
   const [goals, setGoals] = useState<SavingsGoal[]>([]);
@@ -45,7 +66,10 @@ export const SafeToSpendSection: React.FC<SafeToSpendSectionProps> = ({ onSelect
         recurringBillsApi.getBills().catch(() => ({ success: true, bills: [] })),
         savingsGoalsApi.getGoals().catch(() => ({ success: true, goals: [] })),
       ]);
-      setPrefs(prefRes);
+      if (!hasEditedReservesRef.current) {
+        setPrefs(prefRes);
+        setReserveInputs(toReserveInputs(prefRes));
+      }
       setBudgets(budRes.budgets || []);
       setBills(billRes.bills || []);
       setGoals(goalRes.goals || []);
@@ -57,6 +81,20 @@ export const SafeToSpendSection: React.FC<SafeToSpendSectionProps> = ({ onSelect
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  const handleReserveInputChange = (key: NumericPrefKey, rawValue: string) => {
+    hasEditedReservesRef.current = true;
+    setReserveInputs((prev) => ({ ...prev, [key]: rawValue }));
+    const trimmed = rawValue.trim();
+    if (trimmed === '') {
+      setPrefs((p) => ({ ...p, [key]: 0 }));
+      return;
+    }
+    const parsed = Number(trimmed);
+    if (Number.isFinite(parsed)) {
+      setPrefs((p) => ({ ...p, [key]: Math.max(0, parsed) }));
+    }
+  };
 
   const result = useMemo(
     () =>
@@ -76,7 +114,9 @@ export const SafeToSpendSection: React.FC<SafeToSpendSectionProps> = ({ onSelect
     setIsSaving(true);
     try {
       const saved = await aiFinanceApi.saveSafeToSpendPreferences(prefs);
+      hasEditedReservesRef.current = false;
       setPrefs(saved);
+      setReserveInputs(toReserveInputs(saved));
       toast.success('Reserves updated', 'Your Safe-to-Spend calculation now reflects your protected reserves.');
     } catch (err: any) {
       toast.error('Save failed', err.message || 'Could not save Safe-to-Spend preferences.');
@@ -312,10 +352,9 @@ export const SafeToSpendSection: React.FC<SafeToSpendSectionProps> = ({ onSelect
                     type="number"
                     min="0"
                     step="100"
-                    value={prefs.minimumBalanceReserve}
-                    onChange={(e) =>
-                      setPrefs((p) => ({ ...p, minimumBalanceReserve: Math.max(0, Number(e.target.value) || 0) }))
-                    }
+                    placeholder="0"
+                    value={reserveInputs.minimumBalanceReserve}
+                    onChange={(e) => handleReserveInputChange('minimumBalanceReserve', e.target.value)}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-semibold tabular-nums"
                   />
                 </div>
@@ -328,10 +367,9 @@ export const SafeToSpendSection: React.FC<SafeToSpendSectionProps> = ({ onSelect
                     type="number"
                     min="0"
                     step="100"
-                    value={prefs.emergencyReserve}
-                    onChange={(e) =>
-                      setPrefs((p) => ({ ...p, emergencyReserve: Math.max(0, Number(e.target.value) || 0) }))
-                    }
+                    placeholder="0"
+                    value={reserveInputs.emergencyReserve}
+                    onChange={(e) => handleReserveInputChange('emergencyReserve', e.target.value)}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-semibold tabular-nums"
                   />
                 </div>
@@ -344,10 +382,9 @@ export const SafeToSpendSection: React.FC<SafeToSpendSectionProps> = ({ onSelect
                     type="number"
                     min="0"
                     step="100"
-                    value={prefs.savingsCommitment}
-                    onChange={(e) =>
-                      setPrefs((p) => ({ ...p, savingsCommitment: Math.max(0, Number(e.target.value) || 0) }))
-                    }
+                    placeholder="0"
+                    value={reserveInputs.savingsCommitment}
+                    onChange={(e) => handleReserveInputChange('savingsCommitment', e.target.value)}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-semibold tabular-nums"
                   />
                 </div>
@@ -360,10 +397,9 @@ export const SafeToSpendSection: React.FC<SafeToSpendSectionProps> = ({ onSelect
                     type="number"
                     min="0"
                     step="100"
-                    value={prefs.essentialExpenseReserve}
-                    onChange={(e) =>
-                      setPrefs((p) => ({ ...p, essentialExpenseReserve: Math.max(0, Number(e.target.value) || 0) }))
-                    }
+                    placeholder="0"
+                    value={reserveInputs.essentialExpenseReserve}
+                    onChange={(e) => handleReserveInputChange('essentialExpenseReserve', e.target.value)}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-semibold tabular-nums"
                   />
                 </div>
@@ -383,10 +419,8 @@ export const SafeToSpendSection: React.FC<SafeToSpendSectionProps> = ({ onSelect
                       type="number"
                       min="0"
                       step="500"
-                      value={prefs.expectedRemainingIncome}
-                      onChange={(e) =>
-                        setPrefs((p) => ({ ...p, expectedRemainingIncome: Math.max(0, Number(e.target.value) || 0) }))
-                      }
+                      value={reserveInputs.expectedRemainingIncome}
+                      onChange={(e) => handleReserveInputChange('expectedRemainingIncome', e.target.value)}
                       placeholder="Expected remaining income (₹)"
                       className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-semibold tabular-nums"
                     />

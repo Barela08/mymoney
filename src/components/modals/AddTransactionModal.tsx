@@ -332,9 +332,16 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
     setSpentFor('');
   };
 
+  const wasOpenRef = useRef<boolean>(false);
+
   // Initialize modal state on open
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
 
     setSaveSuccess(null);
     setExtraItems([]);

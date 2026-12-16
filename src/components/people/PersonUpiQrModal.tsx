@@ -66,10 +66,12 @@ export const PersonUpiQrModal: React.FC<PersonUpiQrModalProps> = ({
   const [showAppNotice, setShowAppNotice] = useState<boolean>(false);
 
   const amountInputRef = useRef<HTMLInputElement>(null);
+  const wasOpenRef = useRef<boolean>(false);
 
   // Initialize and fetch profile on open
   useEffect(() => {
     if (!isOpen) {
+      wasOpenRef.current = false;
       setProfile(null);
       setError(null);
       setAmount('');
@@ -78,11 +80,14 @@ export const PersonUpiQrModal: React.FC<PersonUpiQrModalProps> = ({
       return;
     }
 
-    // Prefill suggested amount if user owes money to this person (> 0)
-    if (suggestedAmount && suggestedAmount > 0) {
-      setAmount(String(Math.round(suggestedAmount)));
-    } else {
-      setAmount('');
+    // Prefill suggested amount only when first opening so user edits are never overwritten
+    if (!wasOpenRef.current) {
+      wasOpenRef.current = true;
+      if (suggestedAmount && suggestedAmount > 0) {
+        setAmount(String(Math.round(suggestedAmount)));
+      } else {
+        setAmount('');
+      }
     }
 
     let isCancelled = false;

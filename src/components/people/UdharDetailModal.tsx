@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   Receipt,
@@ -104,23 +104,26 @@ export const UdharDetailModal: React.FC<UdharDetailModalProps> = ({
     }
   };
 
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     setLatestTransaction(transaction);
     if (isOpen && transaction) {
       fetchDetails();
     }
-  }, [isOpen, transaction]);
+  }, [isOpen, transaction?.id]);
 
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !isProcessingAction && !isSettlingTx) {
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, isProcessingAction, isSettlingTx, onClose]);
+  }, [isOpen, isProcessingAction, isSettlingTx]);
 
   if (!isOpen || !activeTx) return null;
 
@@ -176,14 +179,21 @@ export const UdharDetailModal: React.FC<UdharDetailModalProps> = ({
     if (onRefreshUdhar) onRefreshUdhar();
   };
 
-  const handleSettleTransaction = async (notes?: string) => {
+  const handleSettleTransaction = async (notes?: string, amount?: number) => {
     try {
       setIsSettlingTx(true);
       const res = await udharDeletionApi.settleUdharTransaction(activeTx.id, {
-        notes: notes || 'Settled in full',
+        amount,
+        notes: notes || (amount && amount < currentBal ? `Partial settlement of ${formatINR(amount)}` : 'Settled in full'),
       });
       if (res.success) {
-        toast.success('Udhar Settled', res.message || 'Transaction marked as settled.');
+        toast.success(
+          res.isSettled ? 'Udhar Settled' : 'Partial Settlement Saved',
+          res.message ||
+            (res.isSettled
+              ? 'Transaction marked as settled.'
+              : `Remaining balance: ${formatINR(res.remainingBalance ?? 0)}`)
+        );
         setIsSettleModalOpen(false);
         await fetchDetails();
         notifyUdharChanged();

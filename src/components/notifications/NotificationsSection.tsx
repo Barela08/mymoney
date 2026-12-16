@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   Bell,
   CheckCheck,
@@ -188,6 +188,8 @@ export const NotificationsSection: React.FC<NotificationsSectionProps> = ({
   const [goals, setGoals] = useState<SavingsGoal[]>([]);
   const [udharRecords, setUdharRecords] = useState<UdharAlertInput[]>([]);
   const [alertPrefs, setAlertPrefs] = useState<SmartAlertPreferences>(DEFAULT_SMART_ALERT_PREFS);
+  const [lowBalanceInput, setLowBalanceInput] = useState<string>(String(DEFAULT_SMART_ALERT_PREFS.lowBalanceThreshold));
+  const hasEditedAlertPrefsRef = useRef(false);
   const [eventState, setEventState] = useState<SmartAlertEventState>({ readKeys: [], dismissedKeys: [] });
 
   useEffect(() => {
@@ -206,7 +208,10 @@ export const NotificationsSection: React.FC<NotificationsSectionProps> = ({
       ]);
 
       if (alertRes) {
-        setAlertPrefs(alertRes.preferences);
+        if (!hasEditedAlertPrefsRef.current) {
+          setAlertPrefs(alertRes.preferences);
+          setLowBalanceInput(String(alertRes.preferences.lowBalanceThreshold ?? 0));
+        }
         setEventState(alertRes.eventState);
       }
       setBudgets(budRes.budgets || []);
@@ -502,7 +507,9 @@ export const NotificationsSection: React.FC<NotificationsSectionProps> = ({
     setIsSavingRules(true);
     try {
       const saved = await aiFinanceApi.saveSmartAlertPreferences(alertPrefs);
+      hasEditedAlertPrefsRef.current = false;
       setAlertPrefs(saved);
+      setLowBalanceInput(String(saved.lowBalanceThreshold ?? 0));
       toast.success('Alert Rules Saved', 'Your threshold triggers and quiet hours are active.');
       setShowAlertRules(false);
     } catch (err: any) {
@@ -759,10 +766,22 @@ export const NotificationsSection: React.FC<NotificationsSectionProps> = ({
                 type="number"
                 min={0}
                 step={500}
-                value={alertPrefs.lowBalanceThreshold}
-                onChange={(e) =>
-                  setAlertPrefs((p) => ({ ...p, lowBalanceThreshold: Math.max(0, Number(e.target.value) || 0) }))
-                }
+                placeholder="0"
+                value={lowBalanceInput}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  hasEditedAlertPrefsRef.current = true;
+                  setLowBalanceInput(raw);
+                  const trimmed = raw.trim();
+                  if (trimmed === '') {
+                    setAlertPrefs((p) => ({ ...p, lowBalanceThreshold: 0 }));
+                    return;
+                  }
+                  const parsed = Number(trimmed);
+                  if (Number.isFinite(parsed)) {
+                    setAlertPrefs((p) => ({ ...p, lowBalanceThreshold: Math.max(0, parsed) }));
+                  }
+                }}
                 className="w-full px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100"
               />
             </div>

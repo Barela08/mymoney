@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   Edit3,
@@ -40,19 +40,33 @@ export const EditUdharModal: React.FC<EditUdharModalProps> = ({
   const [editReason, setEditReason] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
+  const initializedTxIdRef = useRef<string | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
-    if (!isOpen || !transaction) return;
-    setAmount(String(transaction.original_amount));
-    setTxDate(transaction.transaction_date ? transaction.transaction_date.split('T')[0] : '');
-    setDueDate(transaction.due_date ? transaction.due_date.split('T')[0] : '');
-    setNotes(transaction.notes || '');
-    setEditReason('');
+    if (!isOpen || !transaction) {
+      initializedTxIdRef.current = null;
+      return;
+    }
+    if (initializedTxIdRef.current !== transaction.id) {
+      initializedTxIdRef.current = transaction.id;
+      setAmount(String(transaction.original_amount));
+      setTxDate(transaction.transaction_date ? transaction.transaction_date.split('T')[0] : '');
+      setDueDate(transaction.due_date ? transaction.due_date.split('T')[0] : '');
+      setNotes(transaction.notes || '');
+      setEditReason('');
+    }
+  }, [isOpen, transaction]);
+
+  useEffect(() => {
+    if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isSubmitting) onClose();
+      if (e.key === 'Escape' && !isSubmitting) onCloseRef.current();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, transaction?.id, isSubmitting, onClose]);
+  }, [isOpen, isSubmitting]);
 
   if (!isOpen || !transaction) return null;
 

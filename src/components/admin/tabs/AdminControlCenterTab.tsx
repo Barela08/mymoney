@@ -139,6 +139,9 @@ export const AdminControlCenterTab: React.FC<AdminControlCenterTabProps> = ({
   const [autoGenerateVariants, setAutoGenerateVariants] = useState(true);
   const [isApplyingMaintAction, setIsApplyingMaintAction] = useState(false);
   const [maintTickMs, setMaintTickMs] = useState<number>(() => Date.now());
+  const [autoPromptDelayInput, setAutoPromptDelayInput] = useState<string>(() =>
+    String(normalizeClientSiteConfig(liveSiteConfig).pwa.autoPromptDelaySeconds ?? 0)
+  );
 
   const loadControlCenter = useCallback(async (silent: boolean = false) => {
     if (!silent) setIsLoading(true);
@@ -149,6 +152,7 @@ export const AdminControlCenterTab: React.FC<AdminControlCenterTabProps> = ({
         const draft = res.draft ? normalizeClientSiteConfig(res.draft) : pub;
         setPublishedConfig(pub);
         setDraftConfig(draft);
+        setAutoPromptDelayInput(String(draft.pwa.autoPromptDelaySeconds ?? 0));
         setHasSavedDraft(Boolean(res.hasUnpublishedDraft ?? res.hasDraft ?? res.draft));
         setIsDirty(false);
         setVersions(Array.isArray(res.versions) ? res.versions : []);
@@ -2607,16 +2611,30 @@ export const AdminControlCenterTab: React.FC<AdminControlCenterTabProps> = ({
                       type="number"
                       min={0}
                       max={600}
-                      value={draftConfig.pwa.autoPromptDelaySeconds}
-                      onChange={(e) =>
-                        patchDraft((p) => ({
-                          ...p,
-                          pwa: {
-                            ...p.pwa,
-                            autoPromptDelaySeconds: Math.max(0, Number(e.target.value) || 0),
-                          },
-                        }))
-                      }
+                      placeholder="0"
+                      value={autoPromptDelayInput}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        setAutoPromptDelayInput(raw);
+                        const trimmed = raw.trim();
+                        if (trimmed === '') {
+                          patchDraft((p) => ({
+                            ...p,
+                            pwa: { ...p.pwa, autoPromptDelaySeconds: 0 },
+                          }));
+                          return;
+                        }
+                        const parsed = Number(trimmed);
+                        if (Number.isFinite(parsed)) {
+                          patchDraft((p) => ({
+                            ...p,
+                            pwa: {
+                              ...p.pwa,
+                              autoPromptDelaySeconds: Math.max(0, Math.min(600, Math.round(parsed))),
+                            },
+                          }));
+                        }
+                      }}
                       className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
                     />
                   </div>

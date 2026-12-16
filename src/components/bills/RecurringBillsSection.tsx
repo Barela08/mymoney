@@ -44,7 +44,7 @@ export const RecurringBillsSection: React.FC = () => {
   const [category, setCategory] = useState('electricity');
   const [amount, setAmount] = useState('');
   const [frequency, setFrequency] = useState('monthly');
-  const [dueDay, setDueDay] = useState(1);
+  const [dueDay, setDueDay] = useState('1');
   const [reminderEnabled, setReminderEnabled] = useState(true);
   const [isActive, setIsActive] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -95,7 +95,7 @@ export const RecurringBillsSection: React.FC = () => {
     setCategory('electricity');
     setAmount('');
     setFrequency('monthly');
-    setDueDay(5);
+    setDueDay('5');
     setReminderEnabled(true);
     setIsActive(true);
     setIsModalOpen(true);
@@ -107,7 +107,7 @@ export const RecurringBillsSection: React.FC = () => {
     setCategory(bill.category);
     setAmount(String(bill.amount));
     setFrequency(bill.frequency);
-    setDueDay(bill.due_day);
+    setDueDay(String(bill.due_day));
     setReminderEnabled(bill.reminder_enabled);
     setIsActive(bill.is_active);
     setIsModalOpen(true);
@@ -116,12 +116,17 @@ export const RecurringBillsSection: React.FC = () => {
   const handleSaveBill = async (e: React.FormEvent) => {
     e.preventDefault();
     const numAmount = Number(amount);
+    const numDueDay = Number(dueDay);
     if (!title.trim() || title.trim().length < 2) {
       toast.error('Validation Error', 'Please enter a bill title.');
       return;
     }
     if (!numAmount || numAmount <= 0) {
       toast.error('Validation Error', 'Please enter an amount greater than ₹0.');
+      return;
+    }
+    if (!Number.isInteger(numDueDay) || numDueDay < 1 || numDueDay > 31) {
+      toast.error('Validation Error', 'Please enter a due day between 1 and 31.');
       return;
     }
 
@@ -133,7 +138,7 @@ export const RecurringBillsSection: React.FC = () => {
         category,
         amount: numAmount,
         frequency,
-        due_day: dueDay,
+        due_day: numDueDay,
         reminder_enabled: reminderEnabled,
         is_active: isActive,
       });
@@ -460,8 +465,9 @@ export const RecurringBillsSection: React.FC = () => {
                     min="1"
                     max="31"
                     required
+                    placeholder="1-31"
                     value={dueDay}
-                    onChange={(e) => setDueDay(Number(e.target.value))}
+                    onChange={(e) => setDueDay(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs font-medium focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { X, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
 import { formatINR } from '../../lib/dateUtils';
 import { computePartialSettlement, roundMoney } from '../../lib/sharedUdharEngine';
@@ -35,19 +35,33 @@ export const SettleUdharModal: React.FC<SettleUdharModalProps> = ({
   const [notes, setNotes] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const wasOpenRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (!wasOpenRef.current) {
+      wasOpenRef.current = true;
+      setAmountInput(absBal > 0 ? String(absBal) : '');
+      setNotes('');
+      setErrorMsg(null);
+    }
+  }, [isOpen, absBal]);
+
   useEffect(() => {
     if (!isOpen) return;
-    setAmountInput(absBal > 0 ? String(absBal) : '');
-    setNotes('');
-    setErrorMsg(null);
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !isLoading) {
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isLoading, onClose, absBal]);
+  }, [isOpen, isLoading]);
 
   if (!isOpen) return null;
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   Bell,
@@ -58,12 +58,18 @@ export const NotificationPreferencesModal: React.FC<Props> = ({ isOpen, onClose 
   const [quietEnd, setQuietEnd] = useState(preferences?.quiet_hours_end ?? '07:00');
   const [privacyAmounts, setPrivacyAmounts] = useState(preferences?.privacy_hide_amounts ?? false);
 
+  const wasOpenRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!isOpen) {
+      wasOpenRef.current = false;
       setPushNotice(null);
       return;
     }
-    if (!preferences) return;
+    if (wasOpenRef.current || !preferences) return;
+    wasOpenRef.current = true;
     setInApp(preferences.in_app_enabled ?? true);
     setPush(preferences.push_enabled ?? true);
     setEmail(preferences.email_enabled ?? true);
@@ -82,14 +88,15 @@ export const NotificationPreferencesModal: React.FC<Props> = ({ isOpen, onClose 
 
   // Nielsen Heuristic: User Control & Freedom — Escape key handling
   useEffect(() => {
+    if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen && !isSaving) {
-        onClose();
+      if (e.key === 'Escape' && !isSaving) {
+        onCloseRef.current();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isSaving, onClose]);
+  }, [isOpen, isSaving]);
 
   if (!isOpen) return null;
 

@@ -43,9 +43,15 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
   const [showUnsavedConfirm, setShowUnsavedConfirm] = useState(false);
   const cameraRef = useRef<HTMLInputElement>(null);
   const uploadRef = useRef<HTMLInputElement>(null);
+  const initializedTxIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (transaction && isOpen) {
+    if (!isOpen || !transaction) {
+      initializedTxIdRef.current = null;
+      return;
+    }
+    if (initializedTxIdRef.current !== transaction.id) {
+      initializedTxIdRef.current = transaction.id;
       setShowUnsavedConfirm(false);
       setAmount(String(transaction.amount));
       setTitle(transaction.title || '');
@@ -96,15 +102,19 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
     onClose();
   };
 
+  const handleAttemptCloseRef = useRef(handleAttemptClose);
+  handleAttemptCloseRef.current = handleAttemptClose;
+
   useEffect(() => {
+    if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen && !showUnsavedConfirm) {
-        handleAttemptClose();
+      if (e.key === 'Escape' && !showUnsavedConfirm) {
+        handleAttemptCloseRef.current();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isDirty, showUnsavedConfirm]);
+  }, [isOpen, showUnsavedConfirm]);
 
   if (!isOpen || !transaction) return null;
 

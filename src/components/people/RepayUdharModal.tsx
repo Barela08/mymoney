@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   CheckCircle2,
@@ -37,18 +37,32 @@ export const RepayUdharModal: React.FC<RepayUdharModalProps> = ({
   const [notes, setNotes] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
+  const initializedTxKeyRef = useRef<string | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
-    if (!isOpen || !transaction) return;
-    setAmount('');
-    setPaymentMethod('UPI');
-    setRepayDate(getCurrentISTDate());
-    setNotes('');
+    if (!isOpen || !transaction) {
+      initializedTxKeyRef.current = null;
+      return;
+    }
+    if (initializedTxKeyRef.current !== transaction.id) {
+      initializedTxKeyRef.current = transaction.id;
+      setAmount('');
+      setPaymentMethod('UPI');
+      setRepayDate(getCurrentISTDate());
+      setNotes('');
+    }
+  }, [isOpen, transaction]);
+
+  useEffect(() => {
+    if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isSubmitting) onClose();
+      if (e.key === 'Escape' && !isSubmitting) onCloseRef.current();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, transaction?.id, isSubmitting, onClose]);
+  }, [isOpen, isSubmitting]);
 
   if (!isOpen || !transaction) return null;
 
